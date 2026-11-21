@@ -1,0 +1,119 @@
+{
+  "request": {
+    "requestVersion": "3.0",
+    "behaviors": [
+      {
+        "behaviorId": "D01",
+        "cardVersion": "0.2"
+      }
+    ],
+    "ageGroup": {
+      "contractVersion": "1.0",
+      "id": "24_36"
+    },
+    "sceneContext": "Living room. Fictional 30-month-old Deniz builds a wooden block tower wile mother is nearby. Include a one-time name call, one response, and distinct natural play acts before and after the observation window.",
+    "additionalInstructions": "Every_path_150_seconds_branches_stay_separate_distinct_meaningful_event_per_clip_no_repeated_static_pose_no_slow_motion_same_child_mother_clothes_room_blocks_camera_initial_and_final_states_in_every_visual_prompt_separate_audio_instructions",
+    "production": {
+      "structure": "branched",
+      "targetDurationS": 150,
+      "maxClipDurationS": 8,
+      "acceptedDurationRangeS": {
+        "min": 120,
+        "max": 180
+      }
+    }
+  },
+  "graph": {
+    "schemaVersion": "1.2",
+    "scenarioId": "generated-1795276947060433-1",
+    "title": "İsme tepki verme senaryo taslağı",
+    "language": "tr",
+    "ageGroup": {
+      "contractVersion": "1.0",
+      "id": "24_36"
+    },
+    "behaviorId": "D01",
+    "cardVersion": "0.2",
+    "behaviors": [
+      {
+        "cardVersion": "0.2",
+        "behaviorId": "D01"
+      }
+    ],
+    "startSceneId": "start",
+    "scenes": [
+      {
+        "title": "Ortak başlangıç",
+        "description": "Oturma odasında, 30 aylik Deniz ahşap bloklarla kule inşa etmece oynuyor. Annesi, Deniz'in görüş alanının biraz dışında ve arkasına yakın bir konumda sessizce duruyor. Deniz oyna odaklanmış durumda ve başı bloklara dönük.",
+        "id": "start",
+        "behaviorIds": [
+          "D01"
+        ]
+      },
+      {
+        "title": "Tipik Yönelme",
+        "description": "Anne, Deniz'in adını doğal bir ses tonuyla bir kez söyler. Deniz, çağrıyı duymasının ardından elindeki blokları bırakmadan başını ve üst gövdesini net bir şekilde arkaya, annesinin bulunduğu yöne doğru çevirir.",
+        "id": "alternative_1",
+        "behaviorIds": [
+          "D01"
+        ]
+      },
+      {
+        "title": "Bitiş: Tipik Yönelme",
+        "description": "Deniz, annesine yöneldikten sonra oyununa geri döner ve blokları üst üste koymaya devam eder.",
+        "id": "ending_1",
+        "behaviorIds": [
+          "D01"
+        ]
+      },
+      {
+        "title": "Atipik Yönelmeme",
+        "description": "Anne, Deniz'in adını doğal bir ses tonuyla bir kez söyler. Deniz, çağrıya herhangi bir baş veya bakış hareketi tepkisi vermeden bloklarla oynamaya ve kuleyi incelemeye devam eder.",
+        "id": "alternative_2",
+        "behaviorIds": [
+          "D01"
+        ]
+      },
+      {
+        "title": "Bitiş: Atipik Yönelmeme",
+        "description": "Tanımlı gözlem penceresi süresince Deniz annesine doğru yönelme belirtisi göstermeden kendi oyuncağıyla ilgilenmeyi sürdürür.",
+        "id": "ending_2",
+        "behaviorIds": [
+          "D01"
+        ]
+      }
+    ],
+    "transitions": [
+      {
+        "label": "Tipik Yönelme",
+        "fromSceneId": "start",
+        "description": "Anne, Deniz'in adını doğal bir ses tonuyla bir kez söyler. Deniz, çağrıyı duymasının ardından elindeki blokları bırakmadan başını ve üst gövdesini net bir şekilde arkaya, annesinin bulunduğu yöne doğru çevirir.",
+        "toSceneId": "alternative_1"
+      },
+      {
+        "label": "Bitiş",
+        "fromSceneId": "alternative_1",
+        "description": "Deniz, annesine yöneldikten sonra oyununa geri döner ve blokları üst üste koymaya devam eder.",
+        "toSceneId": "ending_1"
+      },
+      {
+        "label": "Atipik Yönelmeme",
+        "fromSceneId": "start",
+        "description": "Anne, Deniz'in adını doğal bir ses tonuyla bir kez söyler. Deniz, çağrıya herhangi bir baş veya bakış hareketi tepkisi vermeden bloklarla oynamaya ve kuleyi incelemeye devam eder.",
+        "toSceneId": "alternative_2"
+      },
+      {
+        "label": "Bitiş",
+        "fromSceneId": "alternative_2",
+        "description": "Tanımlı gözlem penceresi süresince Deniz annesine doğru yönelme belirtisi göstermeden kendi oyuncağıyla ilgilenmeyi sürdürür.",
+        "toSceneId": "ending_2"
+      }
+    ],
+    "endSceneIds": [
+      "ending_1",
+      "ending_2"
+    ],
+    "authoringNote": "Kaynak beyanı: gerçek model çıktısı; bu servis çıkarım çalıştırmaz. Planlanan alternatiflerdir; gözlenmiş davranış veya video ground_truth değildir. İçeriğin doğruluğu bu dönüşümle onaylanmaz."
+  },
+  "planId": "generated-duration-draft-regression"
+}

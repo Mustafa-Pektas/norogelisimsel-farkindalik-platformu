@@ -1,5 +1,6 @@
+const { createDurationDraft, validateDurationDraft } = require('./scenario_duration_draft');
 const { InputError, validateRequest, requestBehaviors, hasBehavior } = require('./scenario_input_generation');
-const { validateAgeGroup } = require('./scenario_age_group');
+const { validateAgeGroup, AGE_GROUPS } = require('./scenario_age_group');
 const text = value => typeof value === 'string' && value.trim().length > 0;
 function check(condition, message) { if (!condition) throw new InputError(message); }
 function keys(value, allowed) {
@@ -65,11 +66,11 @@ function validatePlanRequest(input) {
 const string = { type: 'string' };
 const clipFields = { id: string, sceneId: string, orderInScene: { type: 'integer' },
   targetDurationS: { type: 'number' }, plannedAction: string, initialState: string,
-  finalState: string, productionPrompt: string, voiceoverInstructions: string };
+  finalState: string, productionPrompt: string, voiceoverInstructions: string, extraStimulusStartS: { type: 'number' } };
 const planSchema = { type: 'object', properties: {
   schemaVersion: string, planId: string, scenarioId: string, authoringNote: string,
   continuityNotes: string, visualSuggestions: string,
-  clips: { type: 'array', items: { type: 'object', properties: clipFields, required: Object.keys(clipFields) } },
+  clips: { type: 'array', items: { type: 'object', properties: clipFields, required: Object.keys(clipFields).filter(k => k !== 'extraStimulusStartS') } },
 }, required: ['schemaVersion', 'planId', 'scenarioId', 'authoringNote', 'continuityNotes', 'visualSuggestions', 'clips'] };
 // Yalnız güvenilir kart belgesi ayrıştırılır; modelin serbest zaman metni okunmaz.
 function requiredD01ObservationSeconds(card) {
@@ -79,12 +80,80 @@ function requiredD01ObservationSeconds(card) {
   }
   return Number(matches[0][1]);
 }
+function graphPaths(graph) {
+  const paths = [];
+  function walk(id, prefix) {
+    check(!prefix.includes(id), 'Cyclic duration budget path.');
+    const current = [...prefix, id];
+    if (graph.endSceneIds.includes(id)) {
+      check(paths.length < 1000, 'Too many duration budget paths.');
+      paths.push(current); return;
+    }
+    const edges = graph.transitions.filter(e => e.fromSceneId === id);
+    check(edges.length > 0, 'Duration budget path has no ending.');
+    for (const e of edges) walk(e.toSceneId, current);
+  }
+  walk(graph.startSceneId, []); return paths;
+}
+const durationBudgetSchema = { type: 'object', properties: {
+  scenes: { type: 'array', items: { type: 'object', properties: {
+    sceneId: string, targetDurationS: { type: 'number' }, clipCount: { type: 'integer' },
+  }, required: ['sceneId','targetDurationS','clipCount'] } },
+  paths: { type: 'array', items: { type: 'object', properties: {
+    sceneIds: { type: 'array', items: string }, targetDurationS: { type: 'number' }, clipCount: { type: 'integer' },
+  }, required: ['sceneIds','targetDurationS','clipCount'] } },
+}, required: ['scenes','paths'] };
+function durationDraftFor(input, card) {
+  try {
+    return createDurationDraft(input, { d01WindowS: hasBehavior(input.request, 'D01') && input.request.production
+      ? requiredD01ObservationSeconds(card) : undefined });
+  } catch (error) { throw new InputError(error.message, 400, 'duration_draft_infeasible'); }
+}
+function durationDraftPrompt(input, card) {
+  const draft = durationDraftFor(input, card);
+  if (!draft) return '';
+  return `CODE-COMPUTED DURATION DRAFT IS AUTHORITATIVE:
+The durationDraft in the user payload is calculated by backend code, not a request for model arithmetic.
+Copy EVERY supplied clip id, sceneId, orderInScene and targetDurationS exactly once. Do not add/delete/rename clips, move them to another scene, reorder their logical positions or change durations. Copy durationBudget and d01CallTiming exactly from this draft.
+Only fill distinct meaningful plannedAction, initialState, finalState, productionPrompt and separate voiceoverInstructions, plus plan-level continuity/visual metadata. Phase/start/end fields are scheduling guidance; do not add these fields to the clip response schema.
+Use preparation_play before the call. In call_response_observation, the first clip contains the fixed call prefix; the card observation interval follows its end across these clips. A shared_call ends exactly at the response fork. response_observation has no extra call. Both alternatives share the same post-call observation interval.
+Observation duration is fixed by the card: ${draft.observationWindowS ?? 'not applicable'} seconds; do not stretch it to fill the target. Remaining time is play_continuation and closure after observation. No clinical response-latency threshold is implied.
+Each slot needs a distinct scene-consistent event and a start-to-end state transition linked to its neighbors. Never fill slots with repeated actions/poses, static waiting, slow motion, loops or extra calls/stimuli. Do not change the scenario or graph. If meaningful events cannot fit the fixed slots, do not invent a completed observation.
+Each path is already allocated ${draft.targetDurationS} seconds within the requested acceptance range. Backend independently rebuilds the draft and rejects deviations, including an in-range total with different slots.`;
+}
+function validateDurationBudget(plan, input) {
+  if (!Number.isInteger(input.request.production?.targetDurationS)) return;
+  const budget = plan.durationBudget;
+  check(keys(budget, ['scenes','paths']) && Array.isArray(budget.scenes) && Array.isArray(budget.paths), 'Duration budget scenes/paths missing.');
+  const paths = graphPaths(input.graph);
+  check(budget.scenes.length === input.graph.scenes.length && budget.paths.length === paths.length, 'Duration budget coverage differs from graph.');
+  const equalSeconds = (a,b) => Number.isFinite(a) && Math.abs(a-b) <= Number.EPSILON*Math.max(1,Math.abs(a),Math.abs(b))*plan.clips.length;
+  const scenes = new Set(), declaredPaths = new Set();
+  for (const b of budget.scenes) {
+    check(keys(b,['sceneId','targetDurationS','clipCount']) && !scenes.has(b.sceneId) && input.graph.scenes.some(s=>s.id===b.sceneId), 'Duration scene budget invalid/duplicate.');
+    scenes.add(b.sceneId);
+    const clips = plan.clips.filter(c=>c.sceneId===b.sceneId);
+    check(Number.isInteger(b.clipCount) && b.clipCount===clips.length && equalSeconds(b.targetDurationS,clips.reduce((sum,c)=>sum+c.targetDurationS,0)), 'Declared scene budget differs from actual clips.');
+  }
+  for (const b of budget.paths) {
+    check(keys(b,['sceneIds','targetDurationS','clipCount']) && Array.isArray(b.sceneIds), 'Duration path budget invalid.');
+    const key = JSON.stringify(b.sceneIds);
+    check(!declaredPaths.has(key) && paths.some(p=>JSON.stringify(p)===key), 'Duration path budget invalid/duplicate.');
+    declaredPaths.add(key);
+    const clips = b.sceneIds.flatMap(id=>plan.clips.filter(c=>c.sceneId===id));
+    check(Number.isInteger(b.clipCount) && b.clipCount===clips.length && equalSeconds(b.targetDurationS,clips.reduce((sum,c)=>sum+c.targetDurationS,0)), 'Declared path budget differs from actual clips.');
+  }
+}
 function planSchemaFor(input) {
   const ageGroup = input.request.ageGroup;
   const properties = ageGroup ? { ...planSchema.properties,
     ageGroup: { type: 'object', properties: { contractVersion: string, id: string }, required: ['contractVersion', 'id'] },
-  } : planSchema.properties;
-  const required = ageGroup ? [...planSchema.required, 'ageGroup'] : planSchema.required;
+  } : { ...planSchema.properties };
+  const required = ageGroup ? [...planSchema.required, 'ageGroup'] : [...planSchema.required];
+  if (Number.isInteger(input.request.production?.targetDurationS)) {
+    properties.durationBudget = durationBudgetSchema;
+    required.push('durationBudget');
+  }
   if (!hasBehavior(input.request, 'D01')) return { ...planSchema, properties, required };
   return { ...planSchema, properties: { ...properties,
     d01CallTiming: { type: 'array', description: 'Her benzersiz çağrı klibi için tek kayıt; dallar aynı çağrı klibini paylaşıyorsa kaydı tekrarlama.', items: {
@@ -105,6 +174,7 @@ function validateD01Observation(plan, input, card) {
       'D01 çağrı bitişi, mevcut klibin içinde pozitif sayısal saniye olmalıdır.');
     check((input.graph.scenes.find(scene => scene.id === clip.sceneId).behaviorIds || [input.graph.behaviorId]).includes('D01'),
       'Çağrı klibi D01 ile ilişkili bir sahneye bağlanmalıdır.');
+    check((input.graph.scenes.find(s => s.id === clip.sceneId).behaviorIds || [input.graph.behaviorId]).every(id => id === 'D01'), 'D01 call scene mixes tasks; separate stimulus boundary required.');
     calls.set(call.clipId, call.callEndS);
   }
   const paths = [];
@@ -122,13 +192,19 @@ function validateD01Observation(plan, input, card) {
       check(!clips.some(clip => calls.has(clip.id)), 'D01 içermeyen yolda çağrı zamanlaması var.');
       return;
     }
-    let count = 0, seconds = 0;
+    let count = 0, seconds = 0, stopped = false;
     for (const clip of clips) {
+      const scene = input.graph.scenes.find(s => s.id === clip.sceneId);
+      const behaviors = scene.behaviorIds || [input.graph.behaviorId];
+      if (count === 1 && (behaviors.some(id => id !== 'D01') || !behaviors.includes('D01'))) stopped = true;
+      const stopAt = clip.extraStimulusStartS ?? clip.targetDurationS;
+      check(Number.isFinite(stopAt) && stopAt >= 0 && stopAt <= clip.targetDurationS, 'Invalid extra stimulus timing.');
       if (calls.has(clip.id)) {
         count++;
         check(count === 1, `D01 yolunda birden fazla çağrı var: ${path.join(' → ')}.`);
-        seconds = clip.targetDurationS - calls.get(clip.id);
-      } else if (count === 1) seconds += clip.targetDurationS;
+        seconds = Math.max(0, stopAt - calls.get(clip.id));
+      } else if (count === 1 && !stopped) seconds += stopAt;
+      if (clip.extraStimulusStartS != null) stopped = true;
     }
     check(count === 1, `D01 yolunda çağrı zamanlaması eksik: ${path.join(' → ')}.`);
     // Yalnız kayan nokta toplama hatası payı; süreler değiştirilmez/yuvarlanmaz.
@@ -141,11 +217,50 @@ function validateD01Observation(plan, input, card) {
   check(paths.length > 0, 'D01 gözlem yolu bulunamadı.');
   return paths;
 }
+// Structural branch alignment, not a clinical response-latency threshold.
+function validateD01ResponseTiming(plan, graph, requiredWindow = 0) {
+  const calls = new Map((plan.d01CallTiming || []).map(c => [c.clipId, c.callEndS]));
+  const ordered = id => plan.clips.filter(c => c.sceneId === id).sort((a,b) => a.orderInScene-b.orderInScene);
+  const d01 = id => (graph.scenes.find(s => s.id === id).behaviorIds || [graph.behaviorId]).includes('D01');
+  function walk(id, ancestors, callEnd, time) {
+    check(!ancestors.includes(id), 'Cyclic response timeline.');
+    for (const clip of ordered(id)) {
+      if (calls.has(clip.id)) callEnd = time + calls.get(clip.id);
+      time += clip.targetDurationS;
+    }
+    const edges = graph.transitions.filter(e => e.fromSceneId === id);
+    if (edges.length > 1 && edges.every(e => d01(e.toSceneId))) {
+      if (callEnd != null) {
+        const tolerance = Number.EPSILON * Math.max(1, time) * plan.clips.length;
+        check(Math.abs(time-callEnd) <= tolerance,
+          `D01 response fork at ${time} s must align with call end ${callEnd} s; move preparation before call, never delay response branches.`);
+      } else {
+        const firstCalls = edges.map(e => ordered(e.toSceneId)[0]).filter(c => c && calls.has(c.id));
+        if (firstCalls.length || edges.some(e => ordered(e.toSceneId).some(c => calls.has(c.id)))) {
+          check(firstCalls.length === edges.length && firstCalls.every(c => calls.get(c.id) === calls.get(firstCalls[0].id)),
+            'D01 alternatives must begin with the same call-prefix timing.');
+        }
+      }
+    }
+    if (edges.length > 1 && edges.every(e => d01(e.toSceneId))) {
+      for (const edge of edges) {
+        const response = ordered(edge.toSceneId);
+        const ownCall = response.find(c => calls.has(c.id));
+        if (callEnd != null || ownCall) {
+          const postCall = response.reduce((sum,c) => sum+c.targetDurationS,0) - (ownCall ? calls.get(ownCall.id) : 0);
+          check(postCall >= requiredWindow, 'D01 response/observation branch must contain the card window before play continuation or closure.');
+        }
+      }
+    }
+    for (const e of edges) walk(e.toSceneId, [...ancestors,id], callEnd, time);
+  }
+  walk(graph.startSceneId, [], null, 0);
+}
 function buildPlanPrompts(input, card) {
   const required = hasBehavior(input.request, 'D01') ? requiredD01ObservationSeconds(card) : null;
   const planVersion = input.request.ageGroup ? '1.1' : '1.0';
   const ageGroupMetadata = input.request.ageGroup
-    ? `Age-group contract metadata must match the graph exactly: ${JSON.stringify(input.request.ageGroup)}. Do not invent a representative month.` : '';
+    ? `Age-group contract metadata must match the graph exactly: ${JSON.stringify(input.request.ageGroup)}. Do not invent a representative month. Card pilot scope is not character age; prose must match the selected age group.` : '';
   const d02 = hasBehavior(input.request, 'D02') ? `
 D02 NESNE VE HEDEF SÜREKLİLİĞİ:
 D02 ile ilişkili sahne ve kliplerde iki sabit nesneyi birbirinden ayırt edilebilir kimlik ve görünür konumlarıyla belirt; hangi nesnenin işaret edilen hedef olduğunu açıkça yaz.
@@ -156,6 +271,11 @@ Bu üretim yönergesidir; nesne/konum/hedef uyumunu anlamsal olarak doğrulamaz 
 ` : '';
   const d01 = hasBehavior(input.request, 'D01') ? `
 D01 ÇAĞRI VE GÖZLEM PLANI:
+Preparation play must precede the call. Alternative responses and observation occupy the SAME post-call timeline, followed by natural play continuation and closure.
+If the call is shared, end the shared scene exactly at call completion and branch there; do not place neutral play between call and response fork.
+Alternatively put the same call prefix in the FIRST clip of each alternative, with identical call-end offsets; subsequent time belongs to response/observation.
+These are editing/graph alignment constraints, not clinical latency thresholds. Never lengthen neutral post-call common play to satisfy total duration.
+Count observation only until the next task or additional stimulus. D02/D03 time is excluded. If an extra stimulus starts inside a D01 clip, set extraStimulusStartS to its clip-local start. Do not claim completion without the required interval.
 d01CallTiming listesine çağrı içeren HER BENZERSİZ KLİP için yalnız bir kayıt yaz:
 {"clipId":"gerçek klip kimliği","callEndS":sayısal klip içi bitiş saniyesi}.
 Aynı ortak klip birden fazla alternatif yolunda kullanılıyorsa clipId kaydını dallar için TEKRARLAMA.
@@ -181,7 +301,7 @@ başlangıcından değil çağrı bitiminden itibaren planla; çağrı öncesi s
 Çağrı klibinde kalan çağrı-sonrası süreyi ve devam kliplerindeki süreyi her alternatif yol için ayrı hesapla;
 birbirini dışlayan dalların sürelerini toplayarak pencereyi doldurmuş sayma. Her klip en fazla 8 saniyedir.
 Pencere tek klibe sığmıyorsa aynı yolun devam kliplerini kullan; devam kliplerinde çağrı tekrarlanmaz.
-Çağrı bitişini tam son kareye zorla yerleştirme; doğal çağrı için pay bırak. Hedef süreler ve ses zamanı
+Shared call ending at a scene boundary is an editing boundary; allow a natural call duration. For calls inside alternatives, retain post-call observation time. Hedef süreler ve ses zamanı
 plan önerileridir; gerçek zamanlar ve süreklilik üretilen videoda ölçülüp doğrulanmalıdır.
 Yönelme erken gerçekleşse de gözlem fırsatını planla; temel yönelme baş/bakış yönünün çağıran kişiye dönmesidir,
 göz teması veya tüm bedenin dönmesi gerekmez. Sesli/sözel yanıt varsa bunu yönelmeden ayrı olay olarak belirt;
@@ -196,6 +316,8 @@ authoringNote içindeki genel anlatı bir özettir; ek sahne, uyaran veya tekrar
 Her sahneyi en az bir kliple kapsa; sahne içinde orderInScene 1'den başlayıp kesintisiz olsun.
 Her klip 0 < targetDurationS <= ${input.request.production?.maxClipDurationS || 8} saniye; toplam senaryo 8 saniye değildir. Eylemler süreye sığsın.
 İstenen üretim düzeni/süre HEDEFLERİ: ${JSON.stringify(input.request.production || null)}. Bunlar gerçek video ölçümü değildir.
+acceptedDurationRangeS varsa min/max kapal? kabul aral???d?r; targetDurationS tercih edilen hedeftir. Aral?k yoksa mevcut hedef tolerans? ge?erlidir.
+${durationDraftPrompt(input, card)}
 Graf sahnelerinin behaviorIds ilişkilerini sceneId üzerinden kliplere taşı; hiçbir seçilen kartı atlama.
 schemaVersion ${planVersion}; planId ve scenarioId istektekilerle aynı. Klip kimlikleri benzersiz olsun. ${ageGroupMetadata}
 Yaş, isim/karakter, ortam ve olaylar verilen istek ve graf metninden gelsin; istenmedikçe sabit yaş veya 26 sahne kullanma.
@@ -211,6 +333,10 @@ demekle yetinme. Her promptta aynı karakter görünümü/yaşı, kıyafet, oyun
 ortam yerleşimi ve kamera/kadraj özelliklerini tutarlı biçimde taşı. İstekte verilmiş özellikleri değiştirme.
 plannedAction, initialState, finalState ve voiceoverInstructions aynı olay sırası ve durumlarla uyumlu olsun;
 önceki klibin bitişini sonraki klibin başlangıcına taşı, yapılmış eylemi yeniden başlatma.
+${input.request.production ? 'Do not allocate or recompute durations: copy the code-computed durationDraft for each path; never add mutually exclusive paths together.' : 'Toplam sureyi her baslangictan bitise giden yol icin ayri hesapla; birbirini dislayan dallari toplama.'}
+Hedefi tekrar eden aynı duruş/eylem klipleriyle doldurma. Her klibin plannedAction alanı o sahne için ayrı,
+anlatıdaki anlamlı bir olay veya geçiş olsun; başlangıç/bitiş durumları komşu kliplerle nedensel devam etsin.
+Sırf süreyi uzatmak için tekrarlı bekleme, yapay yavaşlatma, döngü, zaman atlaması veya yeni uyaran ekleme.
 Seslendirme ve söylenecek sözleri yalnız ayrı voiceoverInstructions alanında planla;
 görsel promptta konuşma metni üretme. Sessizlik gerekiyorsa bunu belirt. Ses/video üretme.
 Karttaki çağrı, ek uyaran, temas, gözlem penceresi ve geçersizlik koşullarını koru.
@@ -222,7 +348,21 @@ ${d01}
 Bu JSON'un biçim/süre/referans doğrulaması yalnız yapısaldır; olay sayısı, alanlar arası anlam,
 görsel süreklilik ve kart uygunluğu insan incelemesi gerektirir. authoringNote bunu açıkça ayırsın.
 Güncel ortak kurallar:\n${card.commonRules}\nSeçilen kart:\n${card.section}`,
-    user: JSON.stringify(input) };
+    user: JSON.stringify(input.request.production ? { ...input, durationDraft: durationDraftFor(input, card) } : input) };
+}
+function validateCharacterAge(plan, ageGroup) {
+  const group = ageGroup && AGE_GROUPS[ageGroup.id];
+  if (group) {
+    const fields = [plan.continuityNotes, plan.visualSuggestions, ...plan.clips.flatMap(c =>
+      [c.plannedAction, c.initialState, c.finalState, c.productionPrompt])];
+    const pattern = /(\d+)\s*(?:[-\u2013\u2014]\s*(\d+)\s*)?(ayl[\u0131i]k|ay\s+aras[\u0131i]|ay|months?(?:[- ]old)?|ya[\u015fs](?:[\u0131i]nda)?|years?(?:[- ]old)?)/giu;
+    for (const value of fields.filter(v => typeof v === 'string')) for (const match of value.matchAll(pattern)) {
+      const factor = /^(ya|year)/i.test(match[3]) ? 12 : 1;
+      const lo = Number(match[1])*factor, hi = Number(match[2] ?? match[1])*factor;
+      check(lo >= group.minMonths && hi >= lo && hi <= group.maxMonths &&
+        (match[2] != null || group.includesMax || hi < group.maxMonths), `Character age conflicts with selected ageGroup=${ageGroup.id}: ${match[0]}.`);
+    }
+  }
 }
 function validatePlan(raw, input, card) {
   let plan;
@@ -236,19 +376,56 @@ function validatePlan(raw, input, card) {
     'Plan/istek/graf referansları uyuşmuyor.');
   for (const k of ['authoringNote', 'continuityNotes', 'visualSuggestions']) check(text(plan[k]), `Plan alanı eksik: ${k}.`);
   check(Array.isArray(plan.clips) && plan.clips.length > 0, 'Plan klipleri eksik.');
+  validateCharacterAge(plan, input.request.ageGroup);
   const ids = new Set(), orders = new Map(input.graph.scenes.map(s => [s.id, new Set()]));
   for (const c of plan.clips) {
-    check(keys(c, Object.keys(clipFields)) && Object.keys(clipFields).every(k => k in c), 'Klip alanları eksik/geçersiz.');
+    check(keys(c, Object.keys(clipFields)) && Object.keys(clipFields).filter(k => k !== 'extraStimulusStartS').every(k => k in c), 'Klip alanları eksik/geçersiz.');
     for (const k of ['id', 'sceneId', 'plannedAction', 'initialState', 'finalState', 'productionPrompt', 'voiceoverInstructions']) check(text(c[k]), `Klip metni eksik: ${k}.`);
     check(!ids.has(c.id) && orders.has(c.sceneId), 'Klip kimliği tekrarlı veya sahne referansı geçersiz.'); ids.add(c.id);
     check(Number.isFinite(c.targetDurationS) && c.targetDurationS > 0 &&
       c.targetDurationS <= (input.request.production?.maxClipDurationS || 8), 'Klip süresi 0–8 / seçilen üst süre sınırına uymuyor.');
+    check(c.extraStimulusStartS == null || (Number.isFinite(c.extraStimulusStartS) && c.extraStimulusStartS >= 0 && c.extraStimulusStartS <= c.targetDurationS), 'Invalid extra stimulus timing.');
     const set = orders.get(c.sceneId);
     check(Number.isInteger(c.orderInScene) && c.orderInScene > 0 && !set.has(c.orderInScene), 'Klip sırası geçersiz/tekrarlı.'); set.add(c.orderInScene);
   }
   for (const set of orders.values()) check(set.size > 0 && [...set].every(n => n <= set.size), 'Eksik sahne veya kesintili klip sırası.');
-  if (hasBehavior(input.request, 'D01')) validateD01Observation(plan, input, card);
+  const requestedTarget = input.request.production?.targetDurationS;
+  if (Number.isInteger(requestedTarget)) {
+    const byScene = new Map(input.graph.scenes.map(scene => [scene.id,
+      plan.clips.filter(clip => clip.sceneId === scene.id).sort((a, b) => a.orderInScene - b.orderInScene)]));
+    const legacyMinimum = requestedTarget >= 120 && requestedTarget <= 180
+      ? Math.max(120, requestedTarget - (input.request.production.maxClipDurationS || 8))
+      : requestedTarget - (input.request.production.maxClipDurationS || 8);
+    const legacyMaximum = requestedTarget >= 120 && requestedTarget <= 180
+      ? Math.min(180, requestedTarget + (input.request.production.maxClipDurationS || 8))
+      : requestedTarget + (input.request.production.maxClipDurationS || 8);
+    const minimum = input.request.production.acceptedDurationRangeS?.min ?? legacyMinimum;
+    const maximum = input.request.production.acceptedDurationRangeS?.max ?? legacyMaximum;
+    let pathCount = 0;
+    function checkPath(sceneId, ancestors, prefix) {
+      check(!ancestors.has(sceneId), 'Klip planı süre hesabında graf döngüsü desteklenmiyor.');
+      const path = [...prefix, sceneId];
+      if (input.graph.endSceneIds.includes(sceneId)) {
+        pathCount++;
+        const seconds = path.flatMap(id => byScene.get(id) || [])
+          .reduce((sum, clip) => sum + clip.targetDurationS, 0);
+        const tolerance = Number.EPSILON * Math.max(1, Math.abs(seconds), requestedTarget) * plan.clips.length;
+        check(seconds + tolerance >= minimum && seconds - tolerance <= maximum,
+          `Seçilen yolun klip hedefleri ${seconds} sn; istek hedefi ${requestedTarget} sn (izin verilen ${minimum}–${maximum} sn).`);
+        return;
+      }
+      const next = input.graph.transitions.filter(edge => edge.fromSceneId === sceneId);
+      check(next.length > 0, `Bitişe ulaşmayan graf yolu: ${path.join(' → ')}.`);
+      for (const edge of next) checkPath(edge.toSceneId, new Set([...ancestors, sceneId]), path);
+    }
+    checkPath(input.graph.startSceneId, new Set(), []);
+    check(pathCount > 0, 'Klip planı için bitiş yolu bulunamadı.');
+  }
+  try { validateDurationDraft(plan, durationDraftFor(input, card)); }
+  catch (error) { throw new InputError(error.message, 502); }
+  validateDurationBudget(plan, input);
+  if (hasBehavior(input.request, 'D01')) { validateD01Observation(plan, input, card); validateD01ResponseTiming(plan, input.graph, requiredD01ObservationSeconds(card)); }
   return plan; // Eksik içerik eklenmez; metinler değiştirilmez.
 }
 module.exports = { validatePlanRequest, planSchema, planSchemaFor, buildPlanPrompts, validatePlan,
-  requiredD01ObservationSeconds, validateD01Observation };
+  requiredD01ObservationSeconds, validateD01Observation, validateCharacterAge, validateD01ResponseTiming, validateDurationBudget, durationDraftFor };
