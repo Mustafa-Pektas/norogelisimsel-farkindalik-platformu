@@ -43,11 +43,19 @@ function validateRequest(body) {
         : 'Çoklu davranış isteği, kart sürümleri, 12–36 tam ay ve bağlam geçerli olmalıdır.');
     }
     const p = body.production;
-    if (p != null && (!object(p) || Object.keys(p).some(key => !['structure','targetDurationS','maxClipDurationS','targetSceneCount'].includes(key)) ||
+    if (p != null && (!object(p) || Object.keys(p).some(key => !['structure','targetDurationS','maxClipDurationS','targetSceneCount','acceptedDurationRangeS'].includes(key)) ||
         !['branched','linear26'].includes(p.structure) || !Number.isInteger(p.targetDurationS) || p.targetDurationS <= 0 ||
         !Number.isInteger(p.maxClipDurationS) || p.maxClipDurationS <= 0 || p.maxClipDurationS > 8 ||
         (p.structure === 'linear26' ? p.targetSceneCount !== 26 : 'targetSceneCount' in p))) {
       throw new InputError('Üretim hedefi geçersiz; klip üst sınırı 8 saniyedir.');
+    }
+    if (p?.acceptedDurationRangeS != null) {
+      const range = p.acceptedDurationRangeS;
+      if (!object(range) || Object.keys(range).some(key => !['min','max'].includes(key)) ||
+          !Number.isInteger(range.min) || !Number.isInteger(range.max) || range.min <= 0 ||
+          range.min > p.targetDurationS || range.max < p.targetDurationS || range.min > range.max) {
+        throw new InputError('acceptedDurationRangeS must contain positive integer min/max values including targetDurationS.');
+      }
     }
     return Object.freeze({ requestVersion: body.requestVersion, behaviors: Object.freeze(body.behaviors.map(ref =>
       Object.freeze({ behaviorId: ref.behaviorId, cardVersion: ref.cardVersion }))),

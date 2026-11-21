@@ -129,3 +129,21 @@ test('Controlled normal handler sends draft to content filler and echoes origina
   assert.equal(calls,1);assert.equal(res.statusCode ?? 200,200);assert.equal(res.body.success,true);
   assert.deepEqual(res.body.input,existing);assert.ok(!Object.hasOwn(res.body.input,'durationDraft'));
 });
+
+test('Targeted endpoint rejects changed slots; invalid request ranges never reach provider', async () => {
+  class Response extends EventEmitter {status(n){this.statusCode=n;return this;} json(b){this.body=b;}}
+  const badPlan = new Response(); let calls=0;
+  await createScenarioInputHandler({clipPlan:true,modelName:'controlled',generate:async(_model,prompts)=>{
+    calls++;const p=fill(JSON.parse(prompts.user).durationDraft);
+    p.clips[0].targetDurationS-=1; return JSON.stringify(p);
+  }})({body:existing},badPlan);
+  assert.equal(calls,1);assert.equal(badPlan.statusCode,502);
+  assert.equal(badPlan.body.success,false);assert.equal(badPlan.body.plan,undefined);
+  assert.ok(badPlan.body.rawResponse.includes('targetDurationS'));
+  for(const range of [{min:0,max:180},{min:151,max:180},{min:120,max:149},{min:120.5,max:180},{min:120,max:180,extra:true}]) {
+    const i=structuredClone(existing);i.request.production.acceptedDurationRangeS=range;
+    const res=new Response();let invoked=0;
+    await createScenarioInputHandler({clipPlan:true,modelName:'controlled',generate:async()=>{invoked++;}})({body:i},res);
+    assert.equal(invoked,0);assert.equal(res.statusCode,400);assert.equal(res.body.success,false);
+  }
+});

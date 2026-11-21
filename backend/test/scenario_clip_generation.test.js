@@ -16,7 +16,7 @@ test.before(async () => { sourceCard = await loadCard(request); });
 function plan() { return { schemaVersion: '1.0', planId: input.planId, scenarioId: graph.scenarioId,
   authoringNote: 'İncelenmemiş üretim taslağı.', continuityNotes: 'Aynı Deniz ve ev.',
   visualSuggestions: 'Üretilmiş görsel öneri: krem kıyafet.',
-  d01CallTiming: [{ clipId: 'start-1', callEndS: 3 }],
+  d01CallTiming: [{ clipId: 'start-2', callEndS: 6 }],
   clips: graph.scenes.flatMap(s => [1, 2].map(orderInScene => ({ id: `${s.id}-${orderInScene}`,
     sceneId: s.id, orderInScene, targetDurationS: 6, plannedAction: s.description,
     initialState: ' Önce ', finalState: ' Sonra ', productionPrompt: ' Tam görsel metin ',
@@ -28,6 +28,7 @@ class Response extends EventEmitter {
 }
 function shortObservationPlan(endingDuration = 3) {
   const value = plan();
+  value.d01CallTiming = [{ clipId: 'start-1', callEndS: 3 }];
   value.authoringNote = 'Gözlem penceresi tamamlandı.'; // Bu serbest iddia doğrulama yerine geçmez.
   value.clips = value.clips.filter(c => c.sceneId !== 'start' || c.orderInScene === 1);
   for (const c of value.clips) {
@@ -49,6 +50,9 @@ test('Gerçek örneğin kontrollü karşılığı: 4−3+5+3=9 sn reddedilir; ha
 });
 test('Sınırda 10 sn her dal için ayrı kabul edilir; yalnız bir dal 9 sn ise plan reddedilir', () => {
   const value = shortObservationPlan(4);
+  // Shared call ends at the fork; each alternative supplies the full 10s.
+  value.clips.find(c => c.id === 'start-1').targetDurationS = 3;
+  for (const c of value.clips.filter(c => c.orderInScene === 1 && c.sceneId !== 'start')) c.targetDurationS = 6;
   validatePlan(JSON.stringify(value), input, sourceCard);
   assert.deepEqual(validateD01Observation(value, input, sourceCard).map(p => p.postCallDurationS), [10, 10]);
   value.clips.find(c => c.id === 'b-2').targetDurationS = 3;
@@ -152,7 +156,8 @@ test('Alternatif sayısı sabit değildir; ortak başlangıç tek sahne olarak k
   const before = JSON.stringify(value.graph);
   validatePlanRequest(value);
   const result = plan();
-  result.clips.push({ ...result.clips[0], id: 'third-1', sceneId: 'third' });
+  result.clips.push({ ...result.clips[0], id: 'third-1', sceneId: 'third' },
+    { ...result.clips[1], id: 'third-2', sceneId: 'third' });
   validatePlan(JSON.stringify(result), value, sourceCard);
   assert.equal(JSON.stringify(value.graph), before);
   assert.equal(value.graph.scenes.filter(s => s.id === 'start').length, 1);
