@@ -50,11 +50,11 @@ function validateRequest(body) {
       throw new InputError('Üretim hedefi geçersiz; klip üst sınırı 8 saniyedir.');
     }
     if (p?.acceptedDurationRangeS != null) {
-      const range = p.acceptedDurationRangeS;
-      if (!object(range) || Object.keys(range).some(key => !['min','max'].includes(key)) ||
-          !Number.isInteger(range.min) || !Number.isInteger(range.max) || range.min <= 0 ||
-          range.min > p.targetDurationS || range.max < p.targetDurationS || range.min > range.max) {
-        throw new InputError('acceptedDurationRangeS must contain positive integer min/max values including targetDurationS.');
+      const r = p.acceptedDurationRangeS;
+      if (!object(r) || Object.keys(r).some(k => !['min', 'max'].includes(k)) ||
+          !Number.isInteger(r.min) || !Number.isInteger(r.max) || r.min <= 0 ||
+          r.min > p.targetDurationS || r.max < p.targetDurationS) {
+        throw new InputError('acceptedDurationRangeS hedefi kapsayan pozitif min/max olmal?d?r.');
       }
     }
     return Object.freeze({ requestVersion: body.requestVersion, behaviors: Object.freeze(body.behaviors.map(ref =>
@@ -355,7 +355,7 @@ function safeProviderDiagnostic(error, phase = 'provider') {
 }
 function createScenarioInputHandler({ generate, modelName, cardsPath = defaultCardsPath,
   clipPlan = false, comparison = false, capacity = null, timeoutMs = 90000, timers = { setTimeout, clearTimeout },
-  now, reportMeasurement,
+  now, reportMeasurement, archivePlanResponse,
   reportProviderError = diagnostic => console.warn('[scenario-input/provider-error]', JSON.stringify(diagnostic)) }) {
   return async (req, res) => {
     const measurement = createGenerationMeasurement({
@@ -423,6 +423,7 @@ function createScenarioInputHandler({ generate, modelName, cardsPath = defaultCa
           release?.();
         }
         if (disconnected || stopped) throw new InputError('Bekleme sonlandı; geç cevap uygulanmadı.', 499);
+        if (planning && archivePlanResponse) await archivePlanResponse({ input, rawResponse: raw });
         phase = 'validate';
         if (experiment) {
           const scenarioInput = experiment.validateComparisonOutput(raw, request);

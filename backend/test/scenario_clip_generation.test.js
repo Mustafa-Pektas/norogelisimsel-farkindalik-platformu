@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { validatePlanRequest, validatePlan, buildPlanPrompts, validateD01Observation, requiredD01ObservationSeconds } = require('../scenario_clip_generation');
-const { createScenarioInputHandler, loadCard } = require('../scenario_input_generation');
+const { validatePlanRequest, validatePlan, buildPlanPrompts, validateD01Observation, requiredD01ObservationSeconds, validateCharacterAge, validateD01ResponseTiming, durationDraftFor } = require('../scenario_clip_generation');
+const { createScenarioInputHandler, loadCard, validateRequest } = require('../scenario_input_generation');
 const request = { behaviorId: 'D01', cardVersion: '0.2', ageMonths: 31,
   sceneContext: 'Deniz evde küplerle oynuyor.', additionalInstructions: null };
 const graph = { schemaVersion: '1.0', scenarioId: 'server-story', title: 'Taslak', language: 'tr',
@@ -28,7 +28,7 @@ class Response extends EventEmitter {
 }
 function shortObservationPlan(endingDuration = 3) {
   const value = plan();
-  value.d01CallTiming = [{ clipId: 'start-1', callEndS: 3 }];
+  value.d01CallTiming = [{clipId:'start-1',callEndS:3}];
   value.authoringNote = 'Gözlem penceresi tamamlandı.'; // Bu serbest iddia doğrulama yerine geçmez.
   value.clips = value.clips.filter(c => c.sceneId !== 'start' || c.orderInScene === 1);
   for (const c of value.clips) {
@@ -50,10 +50,7 @@ test('Gerçek örneğin kontrollü karşılığı: 4−3+5+3=9 sn reddedilir; ha
 });
 test('Sınırda 10 sn her dal için ayrı kabul edilir; yalnız bir dal 9 sn ise plan reddedilir', () => {
   const value = shortObservationPlan(4);
-  // Shared call ends at the fork; each alternative supplies the full 10s.
-  value.clips.find(c => c.id === 'start-1').targetDurationS = 3;
-  for (const c of value.clips.filter(c => c.orderInScene === 1 && c.sceneId !== 'start')) c.targetDurationS = 6;
-  validatePlan(JSON.stringify(value), input, sourceCard);
+  validateD01Observation(value, input, sourceCard);
   assert.deepEqual(validateD01Observation(value, input, sourceCard).map(p => p.postCallDurationS), [10, 10]);
   value.clips.find(c => c.id === 'b-2').targetDurationS = 3;
   assert.throws(() => validatePlan(JSON.stringify(value), input, sourceCard), /start → b; 9 sn/);
@@ -110,6 +107,48 @@ test('Graf/istek referansları, erişim ve bitiş kuralları doğrulanır; dalla
     const value = structuredClone(input); mutate(value); assert.throws(() => validatePlanRequest(value));
   }
 });
+function budgetFor(value, g = graph) {
+  const paths = [];
+  function walk(id, prefix) {
+    const current = [...prefix,id];
+    if (g.endSceneIds.includes(id)) { paths.push(current); return; }
+    for (const edge of g.transitions.filter(e=>e.fromSceneId===id)) walk(edge.toSceneId,current);
+  }
+  walk(g.startSceneId,[]);
+  const summary = ids => {
+    const clips = value.clips.filter(c=>ids.includes(c.sceneId));
+    return {targetDurationS:clips.reduce((sum,c)=>sum+c.targetDurationS,0),clipCount:clips.length};
+  };
+  return {scenes:g.scenes.map(s=>({sceneId:s.id,...summary([s.id])})),paths:paths.map(sceneIds=>({sceneIds,...summary(sceneIds)}))};
+}
+function draftedPlan(i) {
+  const draft = durationDraftFor(i,sourceCard), value = plan();
+  value.clips = draft.clips.map(slot=>({...value.clips[0],id:slot.id,sceneId:slot.sceneId,
+    orderInScene:slot.orderInScene,targetDurationS:slot.targetDurationS,plannedAction:'Distinct event '+slot.id}));
+  value.d01CallTiming = structuredClone(draft.d01CallTiming);
+  value.durationBudget = structuredClone(draft.durationBudget);
+  return value;
+}
+test('Fixed target draft accepts exact slots and rejects both short paths and in-range duration changes', () => {
+  const i=structuredClone(input);
+  i.request.production={structure:'branched',targetDurationS:150,maxClipDurationS:8};
+  const value=draftedPlan(i);
+  validatePlan(JSON.stringify(value),i,sourceCard);
+  const short=structuredClone(value);
+  for(const c of short.clips.filter(c=>c.sceneId==='b')) c.targetDurationS=1;
+  assert.throws(()=>validatePlan(JSON.stringify(short),i,sourceCard),/hedefi 150 sn/);
+  i.request.production.acceptedDurationRangeS={min:120,max:180};
+  validatePlan(JSON.stringify(value),i,sourceCard);
+  const changed=structuredClone(value);
+  for(const c of changed.clips.filter(c=>c.sceneId==='b')) c.targetDurationS-=1;
+  assert.throws(()=>validatePlan(JSON.stringify(changed),i,sourceCard),/draft mismatch/);
+  const requestBody={requestVersion:'2.0',behaviors:[{behaviorId:'D01',cardVersion:'0.2'}],ageMonths:31,
+    sceneContext:request.sceneContext,production:i.request.production};
+  for(const range of [{min:151,max:180},{min:120,max:149},{min:0,max:180}]) {
+    requestBody.production={...i.request.production,acceptedDurationRangeS:range};
+    assert.throws(()=>validateRequest(requestBody),/acceptedDurationRangeS/);
+  }
+});
 test('Sürümlü yaş grubu graf ve klip planında tam eşleşir; eski ay şeması değişmeden kalır', async () => {
   for (const id of ['12_18', '18_24', '24_36']) {
     const ageGroup = { contractVersion: '1.0', id };
@@ -156,8 +195,7 @@ test('Alternatif sayısı sabit değildir; ortak başlangıç tek sahne olarak k
   const before = JSON.stringify(value.graph);
   validatePlanRequest(value);
   const result = plan();
-  result.clips.push({ ...result.clips[0], id: 'third-1', sceneId: 'third' },
-    { ...result.clips[1], id: 'third-2', sceneId: 'third' });
+  result.clips.push({ ...result.clips[0], id: 'third-1', sceneId: 'third' }, { ...result.clips[1], id: 'third-2', sceneId: 'third' });
   validatePlan(JSON.stringify(result), value, sourceCard);
   assert.equal(JSON.stringify(value.graph), before);
   assert.equal(value.graph.scenes.filter(s => s.id === 'start').length, 1);
@@ -272,5 +310,133 @@ test('Timeout, bağlantı kapanışı ve sağlayıcı hatası örnek plan üretm
     if (mode === 'disconnect') assert.equal(res.bodies.length, 0);
     else { assert.equal(res.bodies[0].success, false); assert.equal(res.statusCode, mode === 'timeout' ? 504 : 502); }
     assert.equal(res.listenerCount('close'), 0);
+  }
+});
+
+test('Raw plan archived before rejected validation', async () => {
+  const raw = JSON.stringify({ broken: true });
+  let captured;
+  const res = new Response();
+  await createScenarioInputHandler({ clipPlan: true, modelName: 'controlled',
+    generate: async () => raw, archivePlanResponse: async value => { captured = value; }
+  })({ body: input }, res);
+  assert.equal(captured.rawResponse, raw);
+  assert.deepEqual(captured.input, input);
+  assert.equal(res.statusCode, 502);
+});
+
+test('Age prose conflict is rejected, matching range is accepted', () => {
+  const i = structuredClone(input); i.request.ageGroup = { contractVersion: '1.0', id: '12_18' };
+  const p = plan(); p.schemaVersion = '1.1'; p.ageGroup = i.request.ageGroup;
+  p.clips[0].productionPrompt = '30-36 ayl\u0131k Deniz';
+  assert.throws(() => validatePlan(JSON.stringify(p), i, sourceCard), /Character age/);
+  p.clips[0].productionPrompt = '12-18 ayl\u0131k Deniz';
+  validatePlan(JSON.stringify(p), i, sourceCard);
+});
+test('D01 excludes following D02 task and explicitly timed extra stimulus', () => {
+  const i = structuredClone(input);
+  i.graph.scenes.find(s => s.id === 'b').behaviorIds = ['D02'];
+  assert.throws(() => validatePlan(JSON.stringify(plan()), i, sourceCard), /yetersiz/);
+  const p = plan(); p.clips.find(c => c.id === 'start-2').extraStimulusStartS = 0;
+  assert.throws(() => validatePlan(JSON.stringify(p), input, sourceCard), /ek uyaran zamanlaması çelişkili/);
+});
+
+test('Separate extra stimulus: omission is absence; zero/before/equal call end is contradictory, later still cuts observation', () => {
+  const p = plan();
+  p.d01CallTiming = [{clipId:'a-1',callEndS:2}, {clipId:'b-1',callEndS:2}];
+  validatePlan(JSON.stringify(p), input, sourceCard);
+  const call = p.clips.find(c => c.id === 'a-1');
+  for (const time of [0, 1, 2]) {
+    call.extraStimulusStartS = time;
+    assert.throws(() => validatePlan(JSON.stringify(p), input, sourceCard),
+      /a-1; extraStimulusStartS=.*callEndS=2.*0 yok anlamına gelmez/);
+    assert.equal(call.extraStimulusStartS, time);
+  }
+  call.extraStimulusStartS = 3;
+  assert.throws(() => validatePlan(JSON.stringify(p), input, sourceCard), /1 sn, gerekli 10 sn/);
+  delete call.extraStimulusStartS;
+  p.clips.find(c => c.id === 'a-2').extraStimulusStartS = 6;
+  validatePlan(JSON.stringify(p), input, sourceCard);
+  p.clips.find(c => c.id === 'a-2').extraStimulusStartS = 0;
+  assert.throws(() => validatePlan(JSON.stringify(p), input, sourceCard), /4 sn, gerekli 10 sn/);
+  const schema = require('../scenario_clip_generation').planSchemaFor(input).properties.clips.items;
+  assert(!schema.required.includes('extraStimulusStartS'));
+  assert.match(schema.properties.extraStimulusStartS.description, /Omit this field/);
+  assert.match(buildPlanPrompts(input,sourceCard).system, /NEVER the primary name call/);
+  assert.match(buildPlanPrompts(input,sourceCard).system, /OMIT extraStimulusStartS entirely/);
+});
+
+// Synthetic regression; original recordings stay outside the commit.
+const reported = require('./fixtures/d01_timeline_regression.json');
+const reportedGraph = { behaviorId:'D01', startSceneId:'start', endSceneIds:['ending_1','ending_2'],
+  scenes:['start','alternative_1','alternative_2','ending_1','ending_2'].map(id => ({id})),
+  transitions:[['start','alternative_1'],['start','alternative_2'],['alternative_1','ending_1'],['alternative_2','ending_2']]
+    .map(([fromSceneId,toSceneId]) => ({fromSceneId,toSceneId})) };
+test('Recorded failure regression: both synthetic ASCII age expressions conflict with 18_24', () => {
+  for (const value of [reported.continuityNotes,reported.productionPrompt]) {
+    assert.throws(() => validateCharacterAge({continuityNotes:value,clips:[]}, reported.ageGroup), /ageGroup=18_24: 24-36 ay/);
+  }
+});
+test('Recorded failure regression: sufficient 138s does not validate a fork 115s after call end', () => {
+  assert.equal(reported.clips.filter(c => c.sceneId==='start').reduce((s,c)=>s+c.targetDurationS,0),128);
+  assert.deepEqual(validateD01Observation(reported,{graph:reportedGraph},sourceCard).map(p=>p.postCallDurationS),[138,138]);
+  assert.throws(() => validateD01ResponseTiming(reported,reportedGraph), /fork at 128 s.*call end 13 s/);
+});
+test('Aligned shared call or equal per-alternative call prefixes; no clinical latency constant', () => {
+  validateD01ResponseTiming(plan(),graph);
+  const p=plan();p.d01CallTiming=[{clipId:'a-1',callEndS:2},{clipId:'b-1',callEndS:2}];
+  validateD01ResponseTiming(p,graph);
+  p.d01CallTiming[1].callEndS=3;
+  assert.throws(()=>validateD01ResponseTiming(p,graph),/same call-prefix timing/);
+});
+
+test('Targeted prompt provides authoritative code slots without changing the request', () => {
+  const i=structuredClone(input);
+  i.request.production={structure:'branched',targetDurationS:150,maxClipDurationS:8,acceptedDurationRangeS:{min:120,max:180}};
+  const before=JSON.stringify(i);
+  const {system,user}=buildPlanPrompts(i,sourceCard);
+  assert.match(system,/CODE-COMPUTED DURATION DRAFT IS AUTHORITATIVE/);
+  assert.match(system,/Copy EVERY supplied clip id/);
+  assert.match(system,/Copy durationBudget and d01CallTiming exactly/);
+  assert.match(system,/preparation_play before the call/);
+  assert.match(system,/Remaining time is play_continuation and closure after observation/);
+  assert.match(system,/repeated actions\/poses, static waiting, slow motion, loops/);
+  const payload=JSON.parse(user), {durationDraft,...unchanged}=payload;
+  assert.deepEqual(unchanged,i);assert.equal(JSON.stringify(i),before);
+  assert.deepEqual(durationDraft,durationDraftFor(i,sourceCard));
+  assert.ok(durationDraft.durationBudget.paths.every(p=>p.targetDurationS===150));
+  const schema=require('../scenario_clip_generation').planSchemaFor(i);
+  assert.ok(schema.required.includes('durationBudget'));
+  const legacy=require('../scenario_clip_generation').planSchemaFor(input);
+  assert.ok(!legacy.required.includes('durationBudget'));
+  assert.ok(!Object.hasOwn(legacy.properties,'durationBudget'));
+});
+test('Controlled 47s path is rejected even when model claims 150s; acceptance stays 120-180', () => {
+  const i=structuredClone(input);
+  i.request.production={structure:'branched',targetDurationS:150,maxClipDurationS:8,acceptedDurationRangeS:{min:120,max:180}};
+  const p=plan();
+  p.clips=graph.scenes.flatMap(scene=>[8,8,scene.id==='start'?8:7].map((targetDurationS,index)=>({
+    ...p.clips[0], id:scene.id+'-'+(index+1),sceneId:scene.id,orderInScene:index+1,targetDurationS})));
+  p.d01CallTiming=[{clipId:'start-3',callEndS:8}];p.durationBudget=budgetFor(p);
+  for(const b of p.durationBudget.paths) b.targetDurationS=150;
+  assert.throws(()=>validatePlan(JSON.stringify(p),i,sourceCard),/47 sn.*120.*180/);
+});
+test('Independent scene/path sums reject false budgets, missing/duplicate coverage and clip counts', () => {
+  const i=structuredClone(input);
+  i.request.production={structure:'branched',targetDurationS:24,maxClipDurationS:8};
+  const p=draftedPlan(i);
+  assert.deepEqual(validatePlan(JSON.stringify(p),i,sourceCard),p);
+  for (const mutate of [
+    q=>delete q.durationBudget,
+    q=>q.durationBudget.scenes[0].targetDurationS++,
+    q=>q.durationBudget.scenes[0].clipCount++,
+    q=>q.durationBudget.paths[0].targetDurationS++,
+    q=>q.durationBudget.paths[0].clipCount++,
+    q=>q.durationBudget.paths[1]=q.durationBudget.paths[0],
+    q=>q.durationBudget.scenes[1]=q.durationBudget.scenes[0],
+    q=>q.durationBudget.paths[0].sceneIds.reverse(),
+  ]) {
+    const changed=structuredClone(p);mutate(changed);
+    assert.throws(()=>validatePlan(JSON.stringify(changed),i,sourceCard),/budget/i);
   }
 });

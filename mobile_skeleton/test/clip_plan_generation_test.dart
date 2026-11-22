@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:neuro_awareness_app/models/scenario_clip_plan.dart';
+import 'package:neuro_awareness_app/models/scenario_graph.dart';
 import 'package:neuro_awareness_app/models/scenario_generation_request.dart';
 import 'package:neuro_awareness_app/models/scenario_input.dart';
 import 'package:neuro_awareness_app/models/scenario_workspace_draft.dart';
@@ -36,7 +38,7 @@ Map<String, dynamic> planJson(ClipPlanGenerationRequest input) => {
   'schemaVersion': '1.0', 'planId': input.planId, 'scenarioId': input.graph.scenarioId,
   'authoringNote': 'İncelenmemiş üretim taslağı.', 'continuityNotes': ' Aynı çocuk ve ortam. ',
   'visualSuggestions': 'Üretilmiş görsel öneri: krem kıyafet.',
-  'd01CallTiming': [<String, dynamic>{'clipId': '${input.graph.startSceneId}-1', 'callEndS': 3}],
+  'd01CallTiming': [<String, dynamic>{'clipId': '${input.graph.startSceneId}-2', 'callEndS': 6}],
   'clips': [for (final scene in input.graph.scenes) for (var order = 1; order <= 2; order++) {
     'id': '${scene.id}-$order', 'sceneId': scene.id, 'orderInScene': order, 'targetDurationS': 6,
     'plannedAction': scene.description, 'initialState': ' Önce ', 'finalState': ' Sonra ',
@@ -46,6 +48,7 @@ Map<String, dynamic> planJson(ClipPlanGenerationRequest input) => {
 };
 Map<String, dynamic> shortPlan(ClipPlanGenerationRequest input, double endingDuration) {
   final value = planJson(input);
+  value['d01CallTiming'] = [<String,dynamic>{'clipId':'${input.graph.startSceneId}-1','callEndS':3}];
   value['authoringNote'] = 'Gözlem penceresi tamamlandı.'; // İddia, süre kontrolü değildir.
   value['clips'] = [for (final raw in value['clips'] as List)
     if (raw['orderInScene'] == 1) {...(raw as Map<String, dynamic>),
@@ -57,6 +60,11 @@ Map<String, dynamic> shortPlan(ClipPlanGenerationRequest input, double endingDur
 ClipPlanGenerationRequest inputFor(String planId) => ClipPlanGenerationRequest(request: request, graph: graph, planId: planId);
 
 class _DraftStore extends ScenarioDraftStore {
+  @override
+  Future<void> save(ScenarioWorkspaceDraft draft) async {
+    // Plan üretimi artık çalışma alanını da kaydeder; platform sınırı bellek içindedir.
+    ScenarioWorkspaceDraft.fromJsonString(draft.toJsonString());
+  }
   @override
   Future<ScenarioWorkspaceDraft?> load() async => ScenarioWorkspaceDraft(
     inputType: 'scenario', scenarioJson: editor, graphJson: '', ageText: '31',
@@ -99,7 +107,7 @@ Future<void> tap(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
 }
 Future<void> mount(WidgetTester tester, ClipPlanGenerationService service,
-    {Size size = const Size(1100, 1000), double scale = 1, ClipVideoStore? videoStore}) async {
+    {Size size = const Size(1100, 1000), double scale = 1, ClipVideoStore? videoStore, ScenarioDraftStore? draftStore}) async {
   // No native directories or asynchronous disk IO inside the widget FakeAsync.
   final store = videoStore ?? (FakeGraphStore(ScenarioClipPlan.fromJson(planJson(inputFor('generated-test-empty-store'))))..bindings.clear());
   await tester.binding.setSurfaceSize(size);
@@ -109,14 +117,171 @@ Future<void> mount(WidgetTester tester, ClipPlanGenerationService service,
     home: Builder(builder: (context) => Scaffold(body: TextButton(
       key: const ValueKey('open'), child: const Text('Aç'), onPressed: () => Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => ScenarioGraphImportScreen(
-          draftStore: _DraftStore(), clipPlanService: service, clipVideoStore: store))),
+          draftStore: draftStore ?? _DraftStore(), clipPlanService: service, clipVideoStore: store))),
     ))),
   )));
   await tap(tester, 'open');
   await tap(tester, 'scenario-import-validate');
 }
 
+class _RangeDraftStore extends ScenarioDraftStore {
+  ScenarioWorkspaceDraft? value;
+  @override
+  Future<ScenarioWorkspaceDraft?> load() async => value;
+  @override
+  Future<void> save(ScenarioWorkspaceDraft draft) async { value = ScenarioWorkspaceDraft.fromJsonString(draft.toJsonString()); }
+}
+
 void main() {
+  test('durationBudget is compatible with existing mobile parser and HTTP transport', () async {
+    final input = inputFor('generated-duration-budget-compat');
+    final json = planJson(input);
+    json['durationBudget'] = {'scenes':[for(final scene in graph.scenes)
+      {'sceneId':scene.id,'targetDurationS':12,'clipCount':2}],
+      'paths':[for(final n in [1,2]) {'sceneIds':['start','alternative_$n','ending_$n'],'targetDurationS':36,'clipCount':6}]};
+    final raw=jsonEncode(json);
+    final parsed=ScenarioClipPlan.fromJsonString(raw);
+    parsed.validateAgainst(graph); parsed.validateResponseTiming(graph);
+    expect(parsed.clips.length, (json['clips'] as List).length);
+    // Additional server-validated metadata is ignored by the domain model; raw HTTP reply is preserved.
+    expect(parsed.toJson().containsKey('durationBudget'), isFalse);
+    final client=MockClient((sent) async => http.Response.bytes(utf8.encode(jsonEncode({'success':true,'rawResponse':raw,'input':input.toJson()})),200));
+    final job=HttpScenarioGenerationService(clientFactory:()=>client,resolveServerUrl:()async=>'http://controlled.invalid').startPlan(input);
+    expect(await job.response,raw); await job.dispose();
+  });
+
+  test('Real output projection: age mismatch and delayed fork are independent failures', () {
+    final report = jsonDecode(File('../backend/test/fixtures/reported_d01_1795289851828778.json').readAsStringSync()) as Map<String,dynamic>;
+    final g = graph.toJson();g['schemaVersion']='1.2';g.remove('ageMonths');g['ageGroup']=report['ageGroup'];
+    g['behaviors']=[{'behaviorId':'D01','cardVersion':'0.2'}];
+    for (final scene in g['scenes'] as List) {scene['behaviorIds']=['D01'];}
+    final grouped = ScenarioGraph.fromJsonString(jsonEncode(g));
+    // Only structural scaffolding for missing fields; never saved as a repaired user plan.
+    final json = <String,dynamic>{'schemaVersion':'1.1','planId':report['planId'],'scenarioId':graph.scenarioId,
+      'ageGroup':report['ageGroup'],'authoringNote':'Regression scaffold', 'continuityNotes':report['continuityNotes'],
+      'd01CallTiming':report['d01CallTiming'], 'clips':[for (final c in report['clips']) {...c,
+        'plannedAction':'Regression scaffold','initialState':'Regression scaffold','finalState':'Regression scaffold',
+        'productionPrompt':c['id']=='clip_start_1'?report['productionPrompt']:'Regression scaffold',
+        'voiceoverInstructions':'Regression scaffold'}]};
+    final p=ScenarioClipPlan.fromJsonString(jsonEncode(json));
+    expect(() => p.validateAgainst(grouped), throwsA(isA<FormatException>().having((e) => e.message, 'age mismatch', contains('ageGroup=18_24'))));
+    expect(p.d01ObservationDurations(grouped).values.toSet(), {138.0});
+    expect(() => p.validateResponseTiming(grouped), throwsA(isA<FormatException>().having((e) => e.message, 'timeline mismatch', contains('fork at 128.0 s'))));
+    expect(report['d01CallTiming'][0]['callEndS'],5);
+    expect(report['clips'].length,24);
+  });
+
+  testWidgets('Saved age and explicit duration choices survive plan save and reopening', (tester) async {
+    final original = ScenarioGenerationRequest(behaviorId: 'D01', cardVersion: '0.2', ageMonths: 31,
+      sceneContext: 'Ev', production: ScenarioProductionSettings(structure: 'branched', targetDurationS: 36,
+        maxClipDurationS: 8, acceptedDurationMinS: 30, acceptedDurationMaxS: 40));
+    final store = _RangeDraftStore()..value = ScenarioWorkspaceDraft(inputType: 'scenario',
+      scenarioJson: original.prepareInput(jsonEncode({...jsonDecode(content), 'structure':'branched', 'commonBehaviorIds':['D01'], 'alternatives':[for (final a in jsonDecode(content)['alternatives']) {...a, 'behaviorIds':['D01']}]}), scenarioId: 'new-story', edited: false).json,
+      graphJson: '', ageText: '31', contextText: 'Ev', instructionsText: '',
+      editorRequest: original, editorScenarioId: 'new-story');
+    final service = _Plans(); await mount(tester, service, draftStore: store);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('scenario-plan-request-settings'))).data, contains('30-40'));
+    await tap(tester, 'scenario-request-clip-plan');
+    expect(service.requests.single.request.toJson(), original.toJson());
+    service.jobs.single.answer.complete(jsonEncode(planJson(service.requests.single)));
+    await tester.pumpAndSettle();
+    expect(store.value!.savedPlan, isNotNull);
+    await tester.pumpWidget(const SizedBox.shrink()); await tester.pumpAndSettle();
+    await mount(tester, service, draftStore: store);
+    expect(find.byKey(const ValueKey('scenario-view-clip-plan')), findsOneWidget);
+    expect(store.value!.savedPlan!.request.toJson(), original.toJson());
+  });
+
+  test('Next task cannot fill D01 window', () {
+    final g = graph.toJson(); g['schemaVersion'] = '1.1';
+    g['behaviors'] = [{'behaviorId':'D01','cardVersion':'0.2'}, {'behaviorId':'D02','cardVersion':'0.2'}];
+    for (final scene in g['scenes'] as List) { scene['behaviorIds'] = scene['id'] == 'start' ? ['D01'] : ['D02']; }
+    final multi = ScenarioGraph.fromJsonString(jsonEncode(g));
+    final plan = ScenarioClipPlan.fromJson(planJson(inputFor('generated-task-boundary')));
+    expect(() => plan.d01ObservationDurations(multi), throwsFormatException);
+  });
+
+  test('Path duration has optional explicit bounds; visual prompt carries state but no audio', () {
+    final plan = ScenarioClipPlan.fromJson(planJson(inputFor('generated-path-check')));
+    expect(plan.validateProduction(graph, null).values.toSet(), {36.0});
+    expect(() => plan.validateProduction(graph, ScenarioProductionSettings(structure: 'branched',
+      targetDurationS: 150, maxClipDurationS: 8, acceptedDurationMinS: 120, acceptedDurationMaxS: 180)), throwsFormatException);
+    final longJson = planJson(inputFor('generated-135'));
+    longJson['clips'] = [for (final scene in graph.scenes) for (var n=1;n<=6;n++)
+      {'id':'${scene.id}-$n', 'sceneId':scene.id, 'orderInScene':n, 'targetDurationS':7.5,
+        'plannedAction':'Event $n', 'initialState':'Before', 'finalState':'After',
+        'productionPrompt':'Visual', 'voiceoverInstructions':'Audio'}];
+    final longPlan = ScenarioClipPlan.fromJson(longJson);
+    expect(longPlan.validateProduction(graph, ScenarioProductionSettings(structure:'branched',
+      targetDurationS:150, maxClipDurationS:8, acceptedDurationMinS:120, acceptedDurationMaxS:180)).values.toSet(), {135.0});
+    expect(() => longPlan.validateProduction(graph, ScenarioProductionSettings(structure:'branched',
+      targetDurationS:150, maxClipDurationS:8)), throwsFormatException);
+    final c = plan.clips.first, prompt = plan.visualPromptFor(plan.clips.first);
+    for (final text in [plan.continuityNotes, c.plannedAction, c.initialState, c.finalState, c.productionPrompt, '6.0']) {
+      expect(prompt, contains(text));
+    }
+    expect(prompt, isNot(contains(c.voiceoverInstructions!)));
+  });
+  test('D01 extra stimulus stops observation and survives serialization', () {
+    final value = planJson(inputFor('generated-stimulus'));
+    (value['clips'] as List)[1]['extraStimulusStartS'] = 0;
+    final plan = ScenarioClipPlan.fromJson(value);
+    expect(plan.toJson()['clips'][1]['extraStimulusStartS'], 0);
+    expect(() => plan.validateAgainst(graph), throwsFormatException);
+  });
+  test('Separate extra stimulus omits absence and rejects zero/before/equal call end explicitly', () {
+    final value = planJson(inputFor('generated-stimulus-contract'));
+    final clips = value['clips'] as List;
+    final callId = '${graph.startSceneId}-2';
+    final call = clips.firstWhere((c) => c['id'] == callId) as Map<String, dynamic>;
+    ScenarioClipPlan.fromJson(value).validateAgainst(graph);
+    expect(ScenarioClipPlan.fromJson(value).toJson()['clips'][1].containsKey('extraStimulusStartS'), false);
+    for (final time in [0, 3, 6]) {
+      call['extraStimulusStartS'] = time;
+      final plan = ScenarioClipPlan.fromJson(value);
+      expect(plan.toJson()['clips'][1]['extraStimulusStartS'], time);
+      expect(() => plan.validateAgainst(graph), throwsA(isA<FormatException>().having(
+        (e) => e.message, 'chronology', allOf(contains(callId), contains('callEndS=6'), contains('0 yok anlamına gelmez')))));
+    }
+    call.remove('extraStimulusStartS');
+    final next = clips.firstWhere((c) => c['sceneId'] != graph.startSceneId) as Map<String,dynamic>;
+    next['extraStimulusStartS'] = 0;
+    expect(() => ScenarioClipPlan.fromJson(value).validateAgainst(graph), throwsFormatException);
+    next.remove('extraStimulusStartS');
+    ScenarioClipPlan.fromJson(value).validateAgainst(graph);
+  });
+  test('Character age prose cannot contradict age group metadata', () {
+    final g = graph.toJson(); g['schemaVersion'] = '1.2'; g.remove('ageMonths');
+    g['ageGroup'] = {'contractVersion': '1.0', 'id': '12_18'};
+    g['behaviors'] = [{'behaviorId': 'D01', 'cardVersion': '0.2'}];
+    for (final scene in g['scenes'] as List) { scene['behaviorIds'] = ['D01']; }
+    final grouped = ScenarioGraph.fromJsonString(jsonEncode(g));
+    final value = planJson(inputFor('generated-age-check')); value['schemaVersion'] = '1.1';
+    value['ageGroup'] = g['ageGroup'];
+    (value['clips'] as List)[0]['productionPrompt'] = '30-36 ayl\u0131k Deniz';
+    expect(() => ScenarioClipPlan.fromJson(value).validateAgainst(grouped), throwsFormatException);
+    (value['clips'] as List)[0]['productionPrompt'] = '12-18 ayl\u0131k Deniz';
+    ScenarioClipPlan.fromJson(value).validateAgainst(grouped);
+  });
+
+  testWidgets('Legacy plan request remains unchanged without range control', (tester) async {
+    final service = _Plans(); await mount(tester, service);
+    expect(find.byKey(const ValueKey('scenario-plan-weekly-range')), findsNothing);
+    await tap(tester, 'scenario-request-clip-plan');
+    expect(service.requests.single.request.toJson(), request.toJson());
+    service.jobs.single.answer.completeError(ScenarioGenerationFailure('controlled stop'));
+    await tester.pumpAndSettle();
+  });
+  test('Explicit duration range survives request persistence; legacy remains absent', () {
+    final legacy = ScenarioProductionSettings(structure: 'branched', targetDurationS: 150, maxClipDurationS: 8);
+    expect(legacy.toJson().containsKey('acceptedDurationRangeS'), isFalse);
+    final ranged = ScenarioProductionSettings(structure: 'branched', targetDurationS: 150,
+      maxClipDurationS: 8, acceptedDurationMinS: 120, acceptedDurationMaxS: 180);
+    expect(ScenarioProductionSettings.fromJson(ranged.toJson()).toJson(), ranged.toJson());
+    expect(() => ScenarioProductionSettings(structure: 'branched', targetDurationS: 150,
+      maxClipDurationS: 8, acceptedDurationMinS: 151, acceptedDurationMaxS: 180), throwsFormatException);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   test('Plan istek/graf metadata eşleşmesi ve ayrı ses/görsel alanları kayıpsızdır', () {
     final input = inputFor('generated-test-1');
@@ -203,6 +368,21 @@ void main() {
     expect(tester.widgetList<SelectableText>(find.byType(SelectableText)).map((widget) => widget.data), contains(raw));
     expect(service.jobs.single.disposals, 1);
   });
+  testWidgets('Yeni plan isteği başlarken önceki ham plan cevabı temizlenir', (tester) async {
+    final service = _Plans(); await mount(tester, service);
+    await tap(tester, 'scenario-request-clip-plan');
+    final oldRaw = jsonEncode(planJson(service.requests.single));
+    service.jobs.single.answer.complete(oldRaw);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('scenario-view-clip-plan')), findsOneWidget);
+
+    await tap(tester, 'scenario-request-clip-plan');
+    service.jobs.last.answer.completeError(ScenarioGenerationFailure('Gemini HTTP 503'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('clip-plan-error')), findsOneWidget);
+    expect(find.text('Klip planının tam ham cevabı'), findsNothing);
+    expect(find.textContaining(oldRaw), findsNothing);
+  });
 
   test('HTTP iptal ve timeout: geç cevap reddedilir, sunucu iptali iddia edilmez', () async {
     for (final cancel in [false, true]) {
@@ -260,12 +440,11 @@ void main() {
     for (final c in ScenarioClipPlan.fromJsonString(raw).clips) {
       expect(clipboard, contains(c.productionPrompt)); expect(clipboard, contains(c.voiceoverInstructions!));
     }
-    await tap(tester, 'clip-scene:${graph.startSceneId}');
     final firstClip = ScenarioClipPlan.fromJsonString(raw).clips.first;
     await tester.ensureVisible(find.text(firstClip.voiceoverInstructions!)); await tester.pumpAndSettle();
     expect(find.text(firstClip.voiceoverInstructions!), findsOneWidget);
     await tap(tester, 'copy-clip-prompt:${firstClip.id}');
-    expect(clipboard, firstClip.productionPrompt);
+    expect(clipboard, ScenarioClipPlan.fromJsonString(raw).visualPromptFor(firstClip));
     await tester.tap(find.byType(BackButton)); await tester.pumpAndSettle();
     expect(tester.widget<TextField>(find.byKey(const ValueKey('scenario-import-json'))).controller!.text, unchanged);
   });

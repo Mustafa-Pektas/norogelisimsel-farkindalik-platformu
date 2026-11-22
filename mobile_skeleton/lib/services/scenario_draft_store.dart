@@ -2,7 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/scenario_workspace_draft.dart';
 
-/// Tek çalışma alanının yerel metin taslağı; model/video/analiz kaydı değildir.
+/// Tek çalışma alanının içeriği ve kimlikleri korunmuş graf/klip planı.
 class ScenarioDraftStore {
   const ScenarioDraftStore({this.preferences = SharedPreferences.getInstance});
   static const storageKey = 'scenario_workspace_draft_v1';

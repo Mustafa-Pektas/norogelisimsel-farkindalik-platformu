@@ -8,9 +8,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/scenario_clip_plan.dart';
+import '../models/reusable_video.dart';
 import '../models/scenario_graph.dart';
 import '../services/clip_video_store.dart';
 import '../services/graph_playback_controller.dart';
+import '../models/video_catalog.dart';
+import '../services/catalog_video_matching_service.dart';
 import 'clip_video_preview_screen.dart';
 import 'graph_playback_screen.dart';
 
@@ -28,6 +31,7 @@ class ClipProductionPlanScreen extends StatefulWidget {
     this.rawPlanJson,
     this.sourceContext,
     this.createPlaybackPlayer,
+    this.catalogScenario = false,
   });
 
   static const d01GraphAssetPath = 'assets/scenarios/d01_scenario_graph.json';
@@ -59,6 +63,8 @@ class ClipProductionPlanScreen extends StatefulWidget {
   final ClipVideoStore? videoStore;
   final Future<XFile?> Function()? pickVideo;
   final GraphClipPlayer Function(File)? createPlaybackPlayer;
+  /// Kayıtlı video senaryosu üretim/gözlem zamanlaması iddiası taşımaz.
+  final bool catalogScenario;
 
   @override
   State<ClipProductionPlanScreen> createState() => _ClipProductionPlanScreenState();
@@ -76,6 +82,10 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
   String? _busyClip;
   String? _currentPlanId;
   int _loadEpoch = 0;
+  bool _matchingVideos = false;
+  CatalogMatchReport? _matchReport;
+  String? _matchError;
+  LoadedClipPlan? _loadedPlan;
 
   @override
   void initState() {
@@ -90,20 +100,28 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
     _bindings = {};
     _videoExists = {};
     _videoMessages.clear();
+    _matchReport = null;
+    _matchError = null;
     final provided = widget.providedPlan;
     late final LoadedClipPlan data;
     if (provided != null) {
       provided.graph.validate();
       provided.plan.validateAgainst(provided.graph);
-      provided.plan.d01ObservationDurations(provided.graph, requireTiming: true);
+      if (!widget.catalogScenario) {
+        provided.plan.d01ObservationDurations(provided.graph, requireTiming: true);
+      }
       data = provided;
     } else {
       data = await ClipProductionPlanScreen.loadPlanAssets(
         _bundle!, graphAssetPath: widget.graphAssetPath, planAssetPath: widget.planAssetPath,
       );
     }
+    _loadedPlan = data;
     final graph = data.graph;
     final plan = data.plan;
+    if (widget.catalogScenario) {
+      await _matchCatalog(data, epoch);
+    }
     try {
       final bindings = await _videoStore.loadPlan(plan.planId);
       final exists = <String, bool>{};
@@ -128,8 +146,50 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
     return (graph: graph, plan: plan);
   }
 
-  Future<void> _selectVideo(String planId, String clipId) async {
-    if (!_bindingsReady || _busyClip != null) return;
+  Future<void> _matchCatalog(LoadedClipPlan data, int epoch) async {
+    try {
+      final catalog = VideoCatalog.fromJsonString(await _bundle!.loadString(VideoCatalog.assetPath));
+      if (!mounted || epoch != _loadEpoch) return;
+      final report = await const CatalogVideoMatchingService().match(
+        graph: data.graph, plan: data.plan, catalog: catalog, bundle: _bundle!, store: _videoStore,
+        isCancelled: () => !mounted || epoch != _loadEpoch,
+      );
+      if (mounted && epoch == _loadEpoch) {
+        _matchReport = report;
+        _matchError = null;
+      }
+    } catch (_) {
+      if (mounted && epoch == _loadEpoch) {
+        _matchError = 'Video kataloğu veya eşlemeler okunamadı. Önceki kayıtlar korundu; tekrar deneyebilirsiniz.';
+      }
+    }
+  }
+
+  Future<void> _matchVideos(LoadedClipPlan data) async {
+    if (_matchingVideos || _busyClip != null || !_bindingsReady) return;
+    setState(() { _matchingVideos = true; _matchError = null; });
+    final epoch = _loadEpoch;
+    try {
+      await _matchCatalog(data, epoch);
+      final bindings = await _videoStore.loadPlan(data.plan.planId);
+      final exists = <String, bool>{};
+      for (final entry in bindings.entries) {
+        exists[entry.key] = await _videoStore.fileExists(entry.value);
+      }
+      if (mounted && epoch == _loadEpoch) {
+        setState(() { _bindings = Map.of(bindings); _videoExists = exists; });
+      }
+    } catch (_) {
+      if (mounted && epoch == _loadEpoch) {
+        setState(() { _matchError = 'Video eşlemeleri okunamadı; yeniden yüklemeyi deneyin.'; });
+      }
+    } finally {
+      if (mounted) setState(() { _matchingVideos = false; });
+    }
+  }
+
+  Future<void> _selectVideo(String planId, String clipId, {bool reusable = false}) async {
+    if (!_bindingsReady || _busyClip != null || _matchingVideos) return;
     setState(() {
       _busyClip = clipId;
       _videoMessages.remove(clipId);
@@ -137,18 +197,57 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
     var selecting = true;
     final epoch = _loadEpoch;
     try {
+      VideoReuseScope? scope;
+      if (reusable) {
+        final data = _loadedPlan!;
+        final catalog = VideoCatalog.fromJsonString(await _bundle!.loadString(VideoCatalog.assetPath));
+        final matcher = const CatalogVideoMatchingService();
+        final selection = matcher.resolve(data.graph, data.plan, catalog)[clipId];
+        if (!mounted) return;
+        if (selection == null) {
+          setState(() { _videoMessages[clipId] = 'Kategori veya sahne sayısı katalog sözleşmesine uymuyor. Yalnız bu klibe video bağlayabilirsiniz.'; });
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_videoMessages[clipId]!)));
+          return;
+        }
+        final proposed = matcher.scopeFor(catalog, selection);
+        var categoryId = selection.category.id;
+        final approved = await showDialog<bool>(context: context, builder: (dialogContext) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('Yeniden kullanım kategorisini onayla'),
+            content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('${catalog.behaviorId} / ${catalog.cardVersion} · Dal içindeki ${proposed.slot + 1}/${proposed.clipCount}. klip'),
+              DropdownButton<String>(value: categoryId, isExpanded: true,
+                items: [for (final category in catalog.categories) DropdownMenuItem(value: category.id, child: Text(category.label))],
+                onChanged: (value) => update(() { categoryId = value!; })),
+              Text(categoryId == selection.category.id
+                ? 'Videonun bu kategoriye ve sahne sırasına uygunluğunu onaylıyorum. Bu klinik doğrulama değildir.'
+                : 'Seçilen kategori bu sahneyle uyumsuz. Video kataloğa kaydedilemez.'),
+            ])),
+            actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Vazgeç')),
+              FilledButton(key: const ValueKey('confirm-video-category'),
+                onPressed: categoryId != selection.category.id ? null : () => Navigator.pop(dialogContext, true),
+                child: const Text('Onayla ve video seç'))],
+          )));
+        if (approved != true || !mounted || epoch != _loadEpoch) return;
+        scope = proposed;
+      }
       final selected = await (widget.pickVideo?.call() ?? ImagePicker().pickVideo(source: ImageSource.gallery));
       if (selected == null || !mounted || epoch != _loadEpoch || _currentPlanId != planId) return;
       selecting = false;
-      final result = await _videoStore.attach(
+      final result = scope == null ? await _videoStore.attach(
         planId: planId, clipId: clipId, source: File(selected.path), fileName: selected.name,
-      );
+      ) : await _videoStore.attachReusable(planId: planId, clipId: clipId,
+        source: File(selected.path), fileName: selected.name, scope: scope);
       if (mounted && epoch == _loadEpoch && _currentPlanId == planId) {
         setState(() {
           _bindings[clipId] = result.binding;
           _videoExists[clipId] = true;
           if (result.warning != null) _videoMessages[clipId] = result.warning!;
         });
+        if (scope != null) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Video klibe bağlandı ve kategori onayıyla kataloğa kaydedildi.')));
+        }
       }
     } catch (_) {
       if (mounted && _currentPlanId == planId) {
@@ -157,6 +256,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
               ? 'Video seçilemedi. Galeri iznini kontrol edip tekrar deneyin; önceki eşleme korundu.'
               : 'Video kopyalanamadı veya eşleme kaydedilemedi. Önceki eşleme korundu.';
         });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_videoMessages[clipId]!)));
       }
     } finally {
       if (mounted) setState(() { _busyClip = null; });
@@ -164,7 +264,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
   }
 
   Future<void> _removeVideo(String planId, String clipId) async {
-    if (!_bindingsReady || _busyClip != null) return;
+    if (!_bindingsReady || _busyClip != null || _matchingVideos) return;
     setState(() {
       _busyClip = clipId;
       _videoMessages.remove(clipId);
@@ -199,7 +299,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
       children: [
         const Divider(),
         Text(status, key: ValueKey('clip-video-status:$clipId'), style: const TextStyle(fontWeight: FontWeight.bold)),
-        SelectableText('Plan: $planId · Klip: $clipId'),
+        if (!widget.catalogScenario) SelectableText('Plan: $planId · Klip: $clipId'),
         if (binding != null) SelectableText(binding.fileName, key: ValueKey('clip-video-name:$clipId')),
         const Text('İncelenmedi: video bağlanması davranışı, süreyi veya sürekliliği doğrulamaz.'),
         if (binding != null) const Text('Başka bir video seçerek değiştirebilirsiniz.'),
@@ -225,14 +325,18 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
               ),
             OutlinedButton.icon(
               key: ValueKey('select-clip-video:$clipId'),
-              onPressed: !_bindingsReady || _busyClip != null ? null : () => _selectVideo(planId, clipId),
+              onPressed: !_bindingsReady || _busyClip != null || _matchingVideos ? null : () => _selectVideo(planId, clipId),
               icon: const Icon(Icons.video_library_outlined),
               label: const Text('Video seç'),
             ),
+            OutlinedButton.icon(
+              key: ValueKey('select-reusable-video:$clipId'),
+              onPressed: !_bindingsReady || _busyClip != null || _matchingVideos ? null : () => _selectVideo(planId, clipId, reusable: true),
+              icon: const Icon(Icons.library_add_outlined), label: const Text('Kategori onayıyla kataloğa da ekle')),
             if (binding != null)
               TextButton(
                 key: ValueKey('remove-clip-video:$clipId'),
-                onPressed: !_bindingsReady || _busyClip != null ? null : () => _removeVideo(planId, clipId),
+                onPressed: !_bindingsReady || _busyClip != null || _matchingVideos ? null : () => _removeVideo(planId, clipId),
                 child: const Text('Bağlantıyı kaldır'),
               ),
           ],
@@ -269,7 +373,8 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
       _videoStore = widget.videoStore ?? ClipVideoStore(documentsDirectory: getApplicationDocumentsDirectory);
     }
     if (oldWidget.providedPlan != widget.providedPlan || oldWidget.graphAssetPath != widget.graphAssetPath ||
-        oldWidget.planAssetPath != widget.planAssetPath || oldWidget.videoStore != widget.videoStore) {
+        oldWidget.planAssetPath != widget.planAssetPath || oldWidget.videoStore != widget.videoStore ||
+        oldWidget.catalogScenario != widget.catalogScenario) {
       _loading = _load();
     }
   }
@@ -278,7 +383,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.white,
     appBar: AppBar(
-      title: const Text('Klip Üretim Planı'),
+      title: Text(widget.catalogScenario ? 'Kayıtlı D01 senaryosu' : 'Klip Üretim Planı'),
       backgroundColor: _navy,
       foregroundColor: Colors.white,
     ),
@@ -317,6 +422,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           final data = snapshot.data!;
+          if (widget.catalogScenario) return _catalogView(data);
           final durationTarget = _productionTarget(widget.sourceContext);
           final clipLimit = _productionClipLimit(widget.sourceContext);
           return SingleChildScrollView(
@@ -327,7 +433,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
                 Text(
                   widget.providedPlan == null
                     ? 'Elle hazırlanmış üretim planıdır; video veya gözlem kanıtı değildir'
-                    : 'Sunucudan üretilmiş plan taslağı; içerik onayı veya hazır video değildir. Her klibe bu plan için video seçin; hazır D01/D02 videoları otomatik atanmaz.',
+                    : 'Sunucudan üretilmiş plan taslağı; içerik ayrıca incelenmelidir. Kayıtlı videoları kategoriye göre eşleyebilir veya her klip için video seçebilirsiniz.',
                   style: const TextStyle(fontWeight: FontWeight.bold, color: _navy),
                 ),
                 const SizedBox(height: 8),
@@ -335,6 +441,21 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
                   'Hazır D01 için “Grafı dene” kontrolü yalnız debug derlemesinde görünür. '
                   'Bu görünürlük kullanıcı yetkilendirmesi değildir; üretilen planın içeriği ayrıca incelenmelidir.',
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const ValueKey('match-catalog-videos'),
+                  onPressed: !_bindingsReady || _matchingVideos || _busyClip != null ? null : () => _matchVideos(data),
+                  icon: const Icon(Icons.video_library_outlined),
+                  label: const Text('Kayıtlı videoları otomatik eşle'),
+                ),
+                if (_matchingVideos) const LinearProgressIndicator(),
+                if (_matchError != null) Text(_matchError!, key: const ValueKey('catalog-match-error')),
+                if (_matchReport case final report?) ...[
+                  Text('${report.matched} video eşlendi · ${report.preserved} kayıt korundu · ${report.issues.length} e?leme sorunu',
+                    key: const ValueKey('catalog-match-summary')),
+                  for (final entry in report.issues.entries)
+                    Text('${entry.key}: ${entry.value}', key: ValueKey('catalog-match-issue:${entry.key}')),
+                ],
                 const SizedBox(height: 8),
                 Text('${data.graph.scenes.length} sahne · ${data.plan.clips.length} klip kaydı · zorunlu klip üst sınırı $clipLimit sn',
                   key: const ValueKey('clip-plan-count-summary')),
@@ -364,6 +485,8 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
                           if (_bindings[clip.id] == null || _videoExists[clip.id] != true)
                             ListTile(
                               key: ValueKey('clip-missing-mapping:${clip.id}'),
+                              trailing: const Icon(Icons.description_outlined),
+                              onTap: () => _showMissingClip(data, clip),
                               title: Text('Sahne: ${scene.id} · Sıra: ${clip.orderInScene} · Klip: ${clip.id}'),
                               subtitle: Text('Plan: ${data.plan.planId} · ${_bindings[clip.id] == null ? 'Eşleme yok' : 'Kayıtlı dosya bulunamadı'}'),
                             ),
@@ -375,7 +498,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
                     children: [
                       OutlinedButton.icon(
                         key: const ValueKey('open-graph-playback'),
-                        onPressed: _busyClip != null || !_bindingsReady ? null : () {
+                        onPressed: _busyClip != null || _matchingVideos || !_bindingsReady ? null : () {
                           Navigator.of(context).push(MaterialPageRoute<void>(
                             builder: (_) => GraphPlaybackScreen(
                               graph: data.graph,
@@ -403,6 +526,9 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
                   ),
                 ]),
                 if (data.plan.visualSuggestions != null)
+                  if ((widget.sourceContext?['planRevision'] as int? ?? 0) > 0)
+                    Text('Düzenlenmiş üretim revizyonu ${widget.sourceContext!['planRevision']}',key:const ValueKey('plan-revision-label')),
+                if (data.plan.visualSuggestions != null)
                   ExpansionTile(title: const Text('Üretilmiş görsel öneriler — incelenmedi'),
                     children: [SelectableText(data.plan.visualSuggestions!)]),
                 if (_bindingError != null) ...[
@@ -415,6 +541,8 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
                     child: const Text('Video eşlemelerini yeniden yükle'),
                   ),
                 ],
+                if (_responseTimingWarning(data.plan, data.graph) != null)
+                  Text(_responseTimingWarning(data.plan, data.graph)!, key: const ValueKey('d01-response-timeline-warning')),
                 ExpansionTile(
                   title: const Text('Planlama ve gözlem sınırları'),
                   children: [
@@ -454,7 +582,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
                         ),
                         children: [
                           for (final clip in data.plan.clipsForScene(scene.id))
-                            _ClipDetails(clip: clip, behaviorIds: data.graph.behaviorIdsFor(scene),
+                            _ClipDetails(plan: data.plan, clip: clip, behaviorIds: data.graph.behaviorIdsFor(scene),
                               videoControls: _videoControls(data.plan.planId, clip.id)),
                         ],
                       ),
@@ -467,12 +595,101 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
       ),
     ),
   );
+
+  void _showMissingClip(LoadedClipPlan data, PlannedClip clip) {
+    showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Eksik klibi hazırla'),
+      content: SizedBox(width: 600, child: SingleChildScrollView(child: _ClipDetails(plan: data.plan,
+        clip: clip, behaviorIds: data.graph.behaviors.map((b) => b.behaviorId).toList(),
+        videoControls: Wrap(spacing: 8, children: [
+          OutlinedButton(onPressed: () {
+            Navigator.pop(dialogContext);
+            _selectVideo(data.plan.planId, clip.id);
+          }, child: const Text('Yalnız bu klibe video ekle')),
+          OutlinedButton(key: ValueKey('missing-reusable-video:${clip.id}'), onPressed: () {
+            Navigator.pop(dialogContext);
+            _selectVideo(data.plan.planId, clip.id, reusable: true);
+          }, child: const Text('Kategori onayıyla kataloğa da ekle')),
+        ]),
+      ))),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Kapat'))],
+    ));
+  }
+
+  Widget _catalogView(LoadedClipPlan data) {
+    final missing = data.plan.clips.where((clip) => _bindings[clip.id] == null || _videoExists[clip.id] != true).toList();
+    String label(PlannedClip clip) => data.graph.scenes.firstWhere((scene) => scene.id == clip.sceneId).title ?? clip.sceneId;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(data.graph.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        const Text('Ortak başlangıcı izleyin, ardından bir devam seçin. Seçtiğiniz dal son videoya kadar ilerler.'),
+        const SizedBox(height: 8),
+        const Text('Kayıtlı sentetik kliplerdir; içerik ve süreklilik ayrıca incelenmelidir.'),
+        const SizedBox(height: 12),
+        Text('${data.plan.clips.length - missing.length}/${data.plan.clips.length} kayıtlı video hazır'),
+        if (_matchReport case final report?) ...[
+          Text('${report.matched} video eşlendi · ${report.preserved} kayıt korundu · ${report.issues.length} e?leme sorunu',
+            key: const ValueKey('catalog-match-summary')),
+          for (final entry in report.issues.entries)
+            Text('${label(data.plan.clips.firstWhere((clip) => clip.id == entry.key))}: ${entry.value}',
+              key: ValueKey('catalog-match-issue:${entry.key}')),
+        ],
+        if (_matchError != null) Text(_matchError!, key: const ValueKey('catalog-match-error')),
+        if (_bindingError != null) Text(_bindingError!),
+        if (_matchingVideos) const LinearProgressIndicator(),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          key: const ValueKey('open-graph-playback'),
+          onPressed: !_bindingsReady || _matchingVideos || _busyClip != null || missing.isNotEmpty ? null : () {
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GraphPlaybackScreen(
+              graph: data.graph, plan: data.plan, videoStore: _videoStore,
+              createPlayer: widget.createPlaybackPlayer, title: data.graph.title,
+              showTechnicalDetails: false,
+              notice: 'Kayıtlı sentetik senaryo; davranış analizi veya klinik değerlendirme değildir.',
+            )));
+          },
+          icon: const Icon(Icons.play_arrow), label: const Text('Senaryoyu oynat'),
+        ),
+        OutlinedButton.icon(
+          key: const ValueKey('match-catalog-videos'),
+          onPressed: !_bindingsReady || _matchingVideos || _busyClip != null ? null : () => _matchVideos(data),
+          icon: const Icon(Icons.video_library_outlined), label: const Text('Kayıtlı videoları otomatik eşle'),
+        ),
+        if (!_bindingsReady) OutlinedButton(onPressed: () {
+          final loading = _load(); setState(() { _loading = loading; });
+        }, child: const Text('Video eşlemelerini yeniden yükle')),
+        if (_bindingsReady && missing.isNotEmpty) ExpansionTile(
+          key: const ValueKey('plan-missing-video-bindings'), initiallyExpanded: true,
+          title: const Text('Eksik veya bulunamayan videolar'),
+          children: [for (final clip in missing) ListTile(
+            key: ValueKey('clip-missing-mapping:${clip.id}'),
+                              trailing: const Icon(Icons.description_outlined),
+                              onTap: () => _showMissingClip(data, clip), title: Text(label(clip)),
+            subtitle: const Text('Aşağıdaki video listesinden dosyayı seçebilir veya eşlemeyi yeniden deneyebilirsiniz.'),
+          )],
+        ),
+        ExpansionTile(title: const Text('Bağlı videoları gözden geçir'), children: [
+          for (final clip in data.plan.clips) Padding(padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(label(clip), style: const TextStyle(fontWeight: FontWeight.bold)),
+              _videoControls(data.plan.planId, clip.id),
+            ])),
+        ]),
+        ExpansionTile(title: const Text('Eşleme hakkında'), children: [
+          Padding(padding: const EdgeInsets.all(12), child: Text(data.plan.authoringNote)),
+        ]),
+      ]),
+    );
+  }
 }
 
 const _navy = Color(0xFF142540);
 
 class _ClipDetails extends StatelessWidget {
-  const _ClipDetails({required this.clip, required this.videoControls, required this.behaviorIds});
+  const _ClipDetails({required this.plan, required this.clip, required this.videoControls, required this.behaviorIds});
+  final ScenarioClipPlan plan;
   final PlannedClip clip;
   final Widget videoControls;
   final List<String> behaviorIds;
@@ -506,15 +723,31 @@ class _ClipDetails extends StatelessWidget {
         _field('Başlangıç durumu', clip.initialState),
         _field('Bitiş durumu', clip.finalState),
         videoControls,
-        _field('Tam üretim promptu', clip.productionPrompt),
+        _field('Tam üretim promptu', plan.visualPromptFor(clip)),
         if (clip.voiceoverInstructions != null)
           _field('Ayrı seslendirme yönergeleri', clip.voiceoverInstructions!),
+        if (clip.voiceoverInstructions == null)
+          const Text('Bu eski kayıtta ayrı seslendirme yönergesi yok.'),
+        if (clip.voiceoverInstructions != null)
+          OutlinedButton.icon(key: ValueKey('copy-clip-voiceover:${clip.id}'),
+            onPressed: () async {
+              try {
+                await Clipboard.setData(ClipboardData(text: clip.voiceoverInstructions!));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Seslendirme yönergesi kopyalandı.')));
+                }
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Seslendirme yönergesi kopyalanamadı. Tekrar deneyin.')));
+                }
+              }
+            }, icon: const Icon(Icons.copy), label: const Text('Seslendirme yönergesini kopyala')),
         const SizedBox(height: 8),
         OutlinedButton.icon(
           key: ValueKey('copy-clip-prompt:${clip.id}'),
           onPressed: () async {
             try {
-              await Clipboard.setData(ClipboardData(text: clip.productionPrompt));
+              await Clipboard.setData(ClipboardData(text: plan.visualPromptFor(clip)));
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Üretim promptu kopyalandı.')),
@@ -686,7 +919,12 @@ String planPromptText(ScenarioGraph graph, ScenarioClipPlan plan) {
       for (final clip in plan.clipsForScene(scene.id))
         'Sahne: ${scene.id} / Davranışlar: ${graph.behaviorIdsFor(scene).join(', ')} / Klip: ${clip.id} / Sıra: ${clip.orderInScene} / Hedef süre: ${clip.targetDurationS} s\n'
         'Eylem:\n${clip.plannedAction}\nBaşlangıç:\n${clip.initialState}\nBitiş:\n${clip.finalState}\n'
-        'Görsel üretim promptu:\n${clip.productionPrompt}\n'
+        'Görsel üretim promptu:\n${plan.visualPromptFor(clip)}\n'
         'Ayrı seslendirme yönergeleri:\n${clip.voiceoverInstructions ?? 'Belirtilmedi'}',
   ].join('\n\n');
+}
+
+String? _responseTimingWarning(ScenarioClipPlan plan, ScenarioGraph graph) {
+  try { plan.validateResponseTiming(graph); return null; }
+  on FormatException catch (error) { return 'Tepki zaman cizelgesi onaylanmadi: ${error.message}'; }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
+import 'screens/synthetic_video_studio_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,7 +15,8 @@ void main() {
 }
 
 class NeuroAwarenessApp extends StatelessWidget {
-  const NeuroAwarenessApp({super.key});
+  const NeuroAwarenessApp({super.key, this.studio = const SyntheticVideoStudioScreen()});
+  final SyntheticVideoStudioScreen studio;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +33,7 @@ class NeuroAwarenessApp extends StatelessWidget {
         scaffoldBackgroundColor: const Color(0xFFF8F9FA),
         fontFamily: 'Roboto',
       ),
-      home: const HomeScreen(),
+      home: HomeScreen(studio: studio),
     );
   }
 }

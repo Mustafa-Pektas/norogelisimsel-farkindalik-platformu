@@ -66,7 +66,8 @@ function validatePlanRequest(input) {
 const string = { type: 'string' };
 const clipFields = { id: string, sceneId: string, orderInScene: { type: 'integer' },
   targetDurationS: { type: 'number' }, plannedAction: string, initialState: string,
-  finalState: string, productionPrompt: string, voiceoverInstructions: string, extraStimulusStartS: { type: 'number' } };
+  finalState: string, productionPrompt: string, voiceoverInstructions: string, extraStimulusStartS: {
+    type: 'number', description: 'Only a separate additional stimulus, never the primary name call. Clip-local start in seconds; 0 means a real stimulus at clip start, not absence. Omit this field when there is no additional stimulus. In a call clip it must be strictly after callEndS.' } };
 const planSchema = { type: 'object', properties: {
   schemaVersion: string, planId: string, scenarioId: string, authoringNote: string,
   continuityNotes: string, visualSuggestions: string,
@@ -172,6 +173,8 @@ function validateD01Observation(plan, input, card) {
     const clip = plan.clips.find(c => c.id === call.clipId);
     check(clip && Number.isFinite(call.callEndS) && call.callEndS > 0 && call.callEndS <= clip.targetDurationS,
       'D01 çağrı bitişi, mevcut klibin içinde pozitif sayısal saniye olmalıdır.');
+    check(clip.extraStimulusStartS == null || clip.extraStimulusStartS > call.callEndS,
+      `D01 ek uyaran zamanlaması çelişkili: ${call.clipId}; extraStimulusStartS=${clip.extraStimulusStartS}, callEndS=${call.callEndS}. Ek uyaran asıl isim çağrısından ayrıdır ve çağrı bitişinden sonra başlamalıdır. Ek uyaran yoksa alanı atlayın; 0 yok anlamına gelmez.`);
     check((input.graph.scenes.find(scene => scene.id === clip.sceneId).behaviorIds || [input.graph.behaviorId]).includes('D01'),
       'Çağrı klibi D01 ile ilişkili bir sahneye bağlanmalıdır.');
     check((input.graph.scenes.find(s => s.id === clip.sceneId).behaviorIds || [input.graph.behaviorId]).every(id => id === 'D01'), 'D01 call scene mixes tasks; separate stimulus boundary required.');
@@ -275,7 +278,7 @@ Preparation play must precede the call. Alternative responses and observation oc
 If the call is shared, end the shared scene exactly at call completion and branch there; do not place neutral play between call and response fork.
 Alternatively put the same call prefix in the FIRST clip of each alternative, with identical call-end offsets; subsequent time belongs to response/observation.
 These are editing/graph alignment constraints, not clinical latency thresholds. Never lengthen neutral post-call common play to satisfy total duration.
-Count observation only until the next task or additional stimulus. D02/D03 time is excluded. If an extra stimulus starts inside a D01 clip, set extraStimulusStartS to its clip-local start. Do not claim completion without the required interval.
+Count observation only until the next task or additional stimulus. D02/D03 time is excluded. extraStimulusStartS describes only a SEPARATE additional stimulus, NEVER the primary name call. If there is no additional stimulus, OMIT extraStimulusStartS entirely; do not emit 0 as a placeholder for absence. Zero means a real additional stimulus at clip start. If a separate additional stimulus starts inside a D01 clip, set its clip-local start; in a call clip it must be strictly AFTER callEndS, otherwise the timing is contradictory and rejected. Do not claim completion without the required interval.
 d01CallTiming listesine çağrı içeren HER BENZERSİZ KLİP için yalnız bir kayıt yaz:
 {"clipId":"gerçek klip kimliği","callEndS":sayısal klip içi bitiş saniyesi}.
 Aynı ortak klip birden fazla alternatif yolunda kullanılıyorsa clipId kaydını dallar için TEKRARLAMA.

@@ -188,7 +188,7 @@ void main() {
     await tester.tap(sceneTitle);
     await tester.pumpAndSettle();
     final clip = plan.clipsForScene('oyuncakla_oyun').single;
-    for (final value in [clip.plannedAction, clip.initialState, clip.finalState, clip.productionPrompt]) {
+    for (final value in [clip.plannedAction, clip.initialState, clip.finalState, plan.visualPromptFor(clip)]) {
       expect(find.text(value), findsOneWidget);
     }
     expect(find.text('1. klip · Hedef süre: 6.0 sn'), findsOneWidget);
@@ -196,7 +196,7 @@ void main() {
     await tester.ensureVisible(copy);
     await tester.tap(copy);
     await tester.pumpAndSettle();
-    expect(copied, clip.productionPrompt);
+    expect(copied, plan.visualPromptFor(clip));
     expect(find.text('Üretim promptu kopyalandı.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

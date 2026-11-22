@@ -129,7 +129,8 @@ void main() {
     store.fail = true;
     await tap(tester, 'select-clip-video:${clip.id}');
     expect(find.text('new.mov'), findsOneWidget);
-    expect(find.textContaining('Video kopyalanamadı veya eşleme kaydedilemedi.'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(ValueKey('clip-video-message:${clip.id}'))).data,
+      contains('Video kopyalanamadı veya eşleme kaydedilemedi.'));
     await tap(tester, 'remove-clip-video:${clip.id}');
     expect(find.text('new.mov'), findsOneWidget);
     expect(find.textContaining('Bağlantı kaldırılamadı'), findsOneWidget);

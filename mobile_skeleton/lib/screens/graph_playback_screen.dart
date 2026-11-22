@@ -58,6 +58,7 @@ class GraphPlaybackScreen extends StatefulWidget {
     this.prepareNextClip = true,
     this.title = 'Grafı dene',
     this.notice = 'Geliştirici denemesi; video içeriği ve sürekliliği doğrulanmadı',
+    this.showTechnicalDetails = true,
   });
 
   final ScenarioGraph graph;
@@ -67,6 +68,7 @@ class GraphPlaybackScreen extends StatefulWidget {
   final bool prepareNextClip;
   final String title;
   final String notice;
+  final bool showTechnicalDetails;
 
   @override
   State<GraphPlaybackScreen> createState() => _GraphPlaybackScreenState();
@@ -187,9 +189,11 @@ class _GraphPlaybackScreenState extends State<GraphPlaybackScreen>
               children: [
                 Text(widget.notice),
                 const SizedBox(height: 12),
-                Text(scene.title ?? scene.id,
+                if (widget.showTechnicalDetails) Text(scene.title ?? scene.id,
                     style: const TextStyle(fontWeight: FontWeight.bold)),
-                Text('Sahne: ${_flow.sceneId} · Klip: ${_flow.clip.id}',
+                Text(widget.showTechnicalDetails
+                    ? 'Sahne: ${_flow.sceneId} · Klip: ${_flow.clip.id}'
+                    : scene.title ?? scene.id,
                     key: const ValueKey('graph-playback-current')),
                 const SizedBox(height: 12),
                 if (phase == GraphPlaybackPhase.loading) ...[

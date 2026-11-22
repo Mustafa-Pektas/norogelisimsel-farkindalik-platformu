@@ -8,7 +8,8 @@ import 'synthetic_video_studio_screen.dart';
 import '../widgets/api_key_dialog.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.studio = const SyntheticVideoStudioScreen()});
+  final SyntheticVideoStudioScreen studio;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -106,7 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ? VideoAnalysisScreen(tabVisibility: _videoTabVisibility)
                 : const SizedBox.shrink(),
             _visitedTabs.contains(2)
-                ? const SyntheticVideoStudioScreen()
+                ? widget.studio
                 : const SizedBox.shrink(),
           ],
         ),

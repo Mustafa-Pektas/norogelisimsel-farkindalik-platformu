@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:neuro_awareness_app/models/reusable_video.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -14,6 +15,9 @@ class EmptyClipVideoStore extends ClipVideoStore {
   EmptyClipVideoStore() : super(documentsDirectory: () async {
     throw StateError('Controlled plan tests must not access the real documents directory.');
   });
+
+  @override
+  Future<List<ReusableVideo>> loadLibrary() async => [];
 
   final loadedPlanIds = <String>[];
 
@@ -34,6 +38,9 @@ class FakeGraphStore extends ClipVideoStore {
           relativePath: 'clip_videos/import_TEST$i/video.mov', fileName: '${clip.id}.mov');
     }
   }
+
+  @override
+  Future<List<ReusableVideo>> loadLibrary() async => [];
 
   final bindings = <String, ClipVideoBinding>{};
   String? missingFile;

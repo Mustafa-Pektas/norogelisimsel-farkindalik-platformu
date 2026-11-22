@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'scenario_graph.dart';
+import 'scenario_generation_request.dart';
 import 'scenario_age_group.dart';
 import 'behavior_cards.dart';
 
@@ -16,6 +17,7 @@ class PlannedClip {
     required this.finalState,
     required this.productionPrompt,
     this.voiceoverInstructions,
+    this.extraStimulusStartS,
   }) {
     for (final entry in {
       'Klip kimliği': id,
@@ -30,6 +32,7 @@ class PlannedClip {
     if (voiceoverInstructions != null) {
       _text(voiceoverInstructions!, 'Seslendirme yönergeleri');
     }
+    if (extraStimulusStartS != null && (!extraStimulusStartS!.isFinite || extraStimulusStartS! < 0 || extraStimulusStartS! > targetDurationS)) throw const FormatException('Invalid extra stimulus timing.');
     if (orderInScene <= 0) {
       throw FormatException('orderInScene pozitif tam sayı olmalıdır ($id).');
     }
@@ -60,6 +63,7 @@ class PlannedClip {
       initialState: _string(json, 'initialState'),
       finalState: _string(json, 'finalState'),
       productionPrompt: _string(json, 'productionPrompt'),
+      extraStimulusStartS: (json['extraStimulusStartS'] as num?)?.toDouble(),
       voiceoverInstructions: json['voiceoverInstructions'] == null ? null : _string(json, 'voiceoverInstructions'),
     );
   }
@@ -75,6 +79,7 @@ class PlannedClip {
   final String finalState;
   final String productionPrompt;
   final String? voiceoverInstructions;
+  final double? extraStimulusStartS;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -85,6 +90,7 @@ class PlannedClip {
     'initialState': initialState,
     'finalState': finalState,
     'productionPrompt': productionPrompt,
+    if (extraStimulusStartS != null) 'extraStimulusStartS': extraStimulusStartS,
     if (voiceoverInstructions != null) 'voiceoverInstructions': voiceoverInstructions,
   };
 }
@@ -221,6 +227,89 @@ class ScenarioClipPlan {
       ..sort((a, b) => a.orderInScene.compareTo(b.orderInScene)),
   );
 
+  String visualPromptFor(PlannedClip clip) => [
+    'Shared character/environment continuity: $continuityNotes',
+    if (visualSuggestions != null) 'Visual suggestions: $visualSuggestions',
+    'Clip duration: ${clip.targetDurationS} s',
+    'Initial state: ${clip.initialState}',
+    'Action: ${clip.plannedAction}',
+    'Final state: ${clip.finalState}',
+    'Visual prompt: ${clip.productionPrompt}',
+    'Generate visuals only; audio instructions are supplied separately.',
+  ].join('\n\n');
+
+  Map<String, double> validateProduction(ScenarioGraph graph, ScenarioProductionSettings? production) {
+    final result = <String, double>{};
+    void walk(String id, List<String> prefix) {
+      if (prefix.contains(id)) throw const FormatException('Cyclic production path.');
+      final path = [...prefix, id];
+      if (!graph.endSceneIds.contains(id)) {
+        final edges = graph.transitions.where((e) => e.fromSceneId == id);
+        if (edges.isEmpty) throw const FormatException('Path has no ending.');
+        for (final e in edges) { walk(e.toSceneId, path); }
+        return;
+      }
+      final seconds = path.expand(clipsForScene).fold<double>(0, (s,c) => s+c.targetDurationS);
+      result[path.join(' -> ')] = seconds;
+      if (production == null) return;
+      final target = production.targetDurationS;
+      final pad = production.maxClipDurationS;
+      final bounded = target >= 120 && target <= 180;
+      final lower = production.acceptedDurationMinS ?? (bounded && target-pad < 120 ? 120 : target-pad);
+      final upper = production.acceptedDurationMaxS ?? (bounded && target+pad > 180 ? 180 : target+pad);
+      final tolerance = 2.220446049250313e-16 * (seconds.abs() > target ? seconds.abs() : target) * clips.length;
+      if (seconds+tolerance < lower || seconds-tolerance > upper) {
+        throw FormatException('Path duration $seconds s outside $lower-$upper s.');
+      }
+      if (clips.any((c) => c.targetDurationS > pad)) throw const FormatException('Clip exceeds requested limit.');
+    }
+    walk(graph.startSceneId, []);
+    return Map.unmodifiable(result);
+  }
+
+  // Editing alignment only; no clinical response deadline is inferred.
+  void validateResponseTiming(ScenarioGraph graph) {
+    if (!graph.hasBehavior('D01')) return;
+    final calls = {for (final c in d01CallTiming ?? <D01PlannedCall>[]) c.clipId:c.callEndS};
+    bool d01(String id) => graph.behaviorIdsFor(graph.scenes.firstWhere((s) => s.id == id)).contains('D01');
+    void walk(String id, List<String> ancestors, double? callEnd, double time) {
+      if (ancestors.contains(id)) throw const FormatException('Cyclic response timeline.');
+      for (final c in clipsForScene(id)) {
+        if (calls.containsKey(c.id)) callEnd = time + calls[c.id]!;
+        time += c.targetDurationS;
+      }
+      final edges = graph.transitions.where((e) => e.fromSceneId == id).toList();
+      if (edges.length > 1 && edges.every((e) => d01(e.toSceneId))) {
+        if (callEnd != null) {
+          final tolerance = 2.220446049250313e-16 * (time > 1 ? time : 1) * clips.length;
+          if ((time-callEnd).abs() > tolerance) { throw FormatException(
+            'D01 response fork at $time s must align with call end $callEnd s; move preparation before call.'); }
+        } else {
+          final firstCalls = edges.map((e) => clipsForScene(e.toSceneId).first).where((c) => calls.containsKey(c.id)).toList();
+          if ((firstCalls.isNotEmpty || edges.any((e) => clipsForScene(e.toSceneId).any((c) => calls.containsKey(c.id)))) && (firstCalls.length != edges.length ||
+              firstCalls.any((c) => calls[c.id] != calls[firstCalls.first.id]))) {
+            throw const FormatException('D01 alternatives must begin with the same call-prefix timing.');
+          }
+        }
+      }
+      if (edges.length > 1 && edges.every((e) => d01(e.toSceneId))) {
+        final required = BehaviorCards.all.firstWhere((c) => c.id == 'D01').pilotWindowSeconds;
+        if (required <= 0) throw const FormatException('D01 observation window missing.');
+        for (final edge in edges) {
+          final response = clipsForScene(edge.toSceneId);
+          final ownCalls = response.where((c) => calls.containsKey(c.id));
+          if (callEnd != null || ownCalls.isNotEmpty) {
+            final seconds = response.fold<double>(0,(sum,c) => sum+c.targetDurationS) -
+              (ownCalls.isEmpty ? 0 : calls[ownCalls.first.id]!);
+            if (seconds < required) throw const FormatException('D01 response/observation branch must contain card window before closure.');
+          }
+        }
+      }
+      for (final e in edges) { walk(e.toSceneId, [...ancestors,id], callEnd,time); }
+    }
+    walk(graph.startSceneId, [], null, 0);
+  }
+
   void validateAgainst(ScenarioGraph graph) {
     if (scenarioId != graph.scenarioId) {
       throw FormatException('Klip planı başka senaryoya ait: $scenarioId.');
@@ -229,6 +318,21 @@ class ScenarioClipPlan {
         (graph.ageGroup == null && schemaVersion != currentSchemaVersion) ||
         (graph.ageGroup != null && schemaVersion != ageGroupSchemaVersion)) {
       throw const FormatException('Klip planının yaş grubu grafla uyuşmuyor.');
+    }
+    if (ageGroup != null) {
+      final fields = [continuityNotes, ?visualSuggestions,
+        for (final c in clips) ...[c.plannedAction, c.initialState, c.finalState, c.productionPrompt]];
+      final pattern = RegExp(r'(\d+)\s*(?:[-\u2013\u2014]\s*(\d+)\s*)?(ayl[\u0131i]k|ay\s+aras[\u0131i]|ay|months?(?:[- ]old)?|ya[\u015fs](?:[\u0131i]nda)?|years?(?:[- ]old)?)', caseSensitive: false, unicode: true);
+      for (final field in fields) {
+        for (final m in pattern.allMatches(field)) {
+          final factor = RegExp(r'^(ya|year)', caseSensitive: false).hasMatch(m[3]!) ? 12 : 1;
+          final lo = int.parse(m[1]!)*factor, hi = int.parse(m[2] ?? m[1]!)*factor;
+          if (lo < ageGroup!.minMonths || hi < lo || hi > ageGroup!.maxMonths ||
+              (m[2] == null && !ageGroup!.contains(hi))) {
+            throw FormatException('Character age conflicts with selected ageGroup=${ageGroup!.id}: ${m[0]}.');
+          }
+        }
+      }
     }
     final sceneIds = graph.scenes.map((scene) => scene.id).toSet();
     for (final clip in clips) {
@@ -273,15 +377,21 @@ class ScenarioClipPlan {
       throw const FormatException('D01 kart/senaryo/zamanlama bilgisi uyuşmuyor.');
     }
     final required = card.pilotWindowSeconds.toDouble();
+    if (!required.isFinite || required <= 0) throw const FormatException('D01 observation window missing.');
     final calls = <String, double>{};
     for (final call in timing) {
       final matches = clips.where((clip) => clip.id == call.clipId);
       if (matches.isEmpty || calls.containsKey(call.clipId) || call.callEndS > matches.single.targetDurationS) {
         throw const FormatException('D01 çağrı klibi veya klip içi bitiş zamanı geçersiz.');
       }
+      final extra = matches.single.extraStimulusStartS;
+      if (extra != null && extra <= call.callEndS) {
+        throw FormatException('D01 ek uyaran zamanlaması çelişkili: ${call.clipId}; extraStimulusStartS=$extra, callEndS=${call.callEndS}. Ek uyaran asıl isim çağrısından ayrıdır ve çağrı bitişinden sonra başlamalıdır. Ek uyaran yoksa alanı atlayın; 0 yok anlamına gelmez.');
+      }
       if (!graph.behaviorIdsFor(graph.scenes.firstWhere((scene) => scene.id == matches.single.sceneId)).contains('D01')) {
         throw const FormatException('Çağrı klibi D01 ile ilişkili sahnede olmalıdır.');
       }
+      if (graph.behaviorIdsFor(graph.scenes.firstWhere((s) => s.id == matches.single.sceneId)).any((id) => id != 'D01')) throw const FormatException('D01 call scene mixes tasks; separate stimulus boundary required.');
       calls[call.clipId] = call.callEndS;
     }
     final result = <String, double>{};
@@ -309,17 +419,23 @@ class ScenarioClipPlan {
       }
       var count = 0;
       var seconds = 0.0;
+      var stopped = false;
       for (final clip in sequence) {
+        final ids = graph.behaviorIdsFor(graph.scenes.firstWhere((s) => s.id == clip.sceneId));
+        if (count == 1 && (ids.any((id) => id != 'D01') || !ids.contains('D01'))) stopped = true;
+        final stopAt = clip.extraStimulusStartS ?? clip.targetDurationS;
+        if (!stopAt.isFinite || stopAt < 0 || stopAt > clip.targetDurationS) throw const FormatException('Invalid extra stimulus timing.');
         final end = calls[clip.id];
         if (end != null) {
           count++;
           if (count > 1) {
             throw const FormatException('D01 yolunda birden fazla çağrı var.');
           }
-          seconds = clip.targetDurationS - end;
-        } else if (count == 1) {
-          seconds += clip.targetDurationS;
+          seconds = stopAt > end ? stopAt - end : 0;
+        } else if (count == 1 && !stopped) {
+          seconds += stopAt;
         }
+        if (clip.extraStimulusStartS != null) stopped = true;
       }
       if (count != 1) {
         throw const FormatException('D01 yolunda çağrı zamanlaması eksik.');

@@ -145,10 +145,12 @@ class _HttpScenarioJob implements ScenarioGenerationJob, ScenarioGenerationMetad
         if (raw is! String) throw const FormatException('Ham plan cevabı eksik.');
         final plan = ScenarioClipPlan.fromJsonString(raw);
         plan.validateAgainst(planRequest!.graph);
+        plan.validateProduction(planRequest!.graph, request.production);
         if (plan.clips.any((clip) => clip.targetDurationS > (request.production?.maxClipDurationS ?? 8))) {
           throw const FormatException('Klip süresi seçilen üst sınırı aşıyor.');
         }
         plan.d01ObservationDurations(planRequest!.graph, requireTiming: true);
+        plan.validateResponseTiming(planRequest!.graph);
         if (plan.planId != planRequest!.planId || plan.visualSuggestions == null ||
             plan.clips.any((clip) => clip.voiceoverInstructions == null)) {
           throw const FormatException('Plan kimliği, görsel öneriler veya seslendirme alanları eksik.');

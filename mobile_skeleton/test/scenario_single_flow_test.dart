@@ -18,25 +18,28 @@ import 'package:neuro_awareness_app/services/http_scenario_generation_service.da
 import 'package:neuro_awareness_app/services/scenario_draft_store.dart';
 import 'package:neuro_awareness_app/services/server_api_service.dart';
 import 'support/fake_graph_playback.dart';
+import 'support/catalog_fixtures.dart';
 
 final _request = ScenarioGenerationRequest(behaviorId: 'D01', cardVersion: '0.2', ageGroup: ScenarioAgeGroup.months24To36,
   sceneContext: '  Deniz evde küplerle oynar.  ', additionalInstructions: 'Sabit kamera.');
 final _protocol = List.filled(64, 'a').join();
-String _raw(String arm) => ' \n${jsonEncode({
+String _raw(String arm, {bool catalog = false}) => ' \n${jsonEncode({
   'structure': 'branched', 'commonBehaviorIds': ['D01'],
   'commonStart': '$arm: Deniz oynar; annesi bir kez Deniz der.',
   'alternatives': [
-    {'behaviorIds': ['D01'], 'title': 'Yönelme', 'continuation': 'Annesine döner.', 'ending': 'Tekrar çağrı olmadan biter.'},
-    {'behaviorIds': ['D01'], 'title': 'Oyun', 'continuation': 'Oyuna devam eder.', 'ending': 'Tekrar çağrı olmadan biter.'},
+    {'behaviorIds': ['D01'], 'title': catalog ? 'Tipik' : 'Yönelme', 'continuation': 'Annesine döner.', 'ending': 'Tekrar çağrı olmadan biter.'},
+    {'behaviorIds': ['D01'], 'title': catalog ? 'Atipik' : 'Oyun', 'continuation': 'Oyuna devam eder.', 'ending': 'Tekrar çağrı olmadan biter.'},
   ],
 })}\n ';
 
 class _Store extends ScenarioDraftStore {
   ScenarioWorkspaceDraft? value;
+  bool failNextSave = false;
   @override
   Future<ScenarioWorkspaceDraft?> load() async => value;
   @override
   Future<void> save(ScenarioWorkspaceDraft draft) async {
+    if (failNextSave) { failNextSave = false; throw StateError('Controlled save failure'); }
     value = ScenarioWorkspaceDraft.fromJsonString(draft.toJsonString());
   }
   @override
@@ -44,6 +47,8 @@ class _Store extends ScenarioDraftStore {
 }
 
 class _Server {
+  _Server({this.catalog = false});
+  final bool catalog;
   final bodies = <Map<String, dynamic>>[], paths = <String>[];
   static const key = 'controlled-session-only';
   Map<String, dynamic> info(String arm) => {
@@ -65,7 +70,7 @@ class _Server {
       Map<String, dynamic> reply;
       if (sent.url.path == '/api/generate-scenario-input') {
         expect(body, _request.toJson());
-        reply = {'success': true, 'request': body, 'rawResponse': _raw('normal'),
+        reply = {'success': true, 'request': body, 'rawResponse': _raw('normal', catalog: catalog),
           'model': 'controlled-model', 'outputContract': ScenarioGenerationResult.contract,
           'settings': info('A')['settings'], 'measurement': {'requestId': 'normal-job', 'outputTokens': null}};
       } else if (sent.url.path == '/api/compare-scenario') {
@@ -73,7 +78,7 @@ class _Server {
         final arm = body['arm'] as String;
         reply = {'success': true, 'request': body['request'],
           if (body['action'] == 'preview') 'preview': info(arm)
-          else ...{'comparison': info(arm), 'rawResponse': _raw(arm),
+          else ...{'comparison': info(arm), 'rawResponse': _raw(arm, catalog: catalog),
             'measurement': {'requestId': 'job-$arm', 'promptTokens': null, 'outputTokens': 0}}};
       } else {
         expect(sent.url.path, '/api/generate-clip-plan');
@@ -82,10 +87,11 @@ class _Server {
         final plan = {'schemaVersion': '1.1', 'ageGroup': _request.ageGroup!.toJson(), 'planId': body['planId'], 'scenarioId': graph['scenarioId'],
           'authoringNote': 'İncelenmemiş taslak.', 'continuityNotes': 'Aynı çocuk, ortam, oyuncak ve kamera.',
           'visualSuggestions': 'Üretilmiş öneri: açık renk kıyafet.',
-          'd01CallTiming': [{'clipId': 'clip-${graph['startSceneId']}', 'callEndS': 3}],
-          'clips': [for (final scene in graph['scenes'] as List) {
-            'id': 'clip-${scene['id']}', 'sceneId': scene['id'], 'orderInScene': 1,
-            'targetDurationS': 8, 'plannedAction': scene['description'],
+          'd01CallTiming': [{'clipId': 'clip-${graph['startSceneId']}', 'callEndS': 8}],
+          'clips': [for (final scene in graph['scenes'] as List)
+            for (var order=1;order<=((scene['id'] as String).startsWith('alternative_')?2:1);order++) {
+            'id': 'clip-${scene['id']}${order==1?'':'-2'}', 'sceneId': scene['id'], 'orderInScene': order,
+            'targetDurationS': (scene['id'] as String).startsWith('alternative_')?6:8, 'plannedAction': scene['description'],
             'initialState': 'Başlangıç', 'finalState': 'Bitiş',
             'productionPrompt': '  Tam prompt ${scene['id']}  ',
             'voiceoverInstructions': 'Ayrı ses yönergesi.',
@@ -123,6 +129,75 @@ Future<void> _close(WidgetTester tester) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() { SharedPreferences.setMockInitialValues({}); ServerApiService.selectedArm = 'ALL'; });
+  testWidgets('Normal üretim -> kaydet -> graf -> plan -> eksik katalog açık -> kontrollü dal bitişi', (tester) async {
+    await _size(tester);
+    final server = _Server(catalog: true), drafts = _Store();
+    final videos = FakeGraphStore(generatedCatalogPlan().plan)..bindings.clear();
+    final bundle = CatalogFixtureBundle();
+    late GraphPlaybackHarness harness;
+    await tester.pumpWidget(DefaultAssetBundle(bundle: bundle, child: MaterialApp(
+      home: SyntheticVideoStudioScreen(initialOntologyCode: 'D01', initialAgeMonths: 31,
+        comparisonService: server.service(), scenarioDraftStore: drafts, playbackVideoStore: videos,
+        createPlaybackPlayer: (file) => harness.create(file)))));
+    await tester.pumpAndSettle();
+    await _tap(tester, 'studio-engine-server');
+    await _field(tester, 'scenario-request-context', _request.sceneContext);
+    await _field(tester, 'scenario-request-instructions', _request.additionalInstructions!);
+    await _field(tester, 'studio-team-access-key', _Server.key);
+    await _tap(tester, 'studio-generate-scenario');
+    await _tap(tester, 'studio-continue-result'); await _tap(tester, 'scenario-accept-result');
+    await _tap(tester, 'scenario-import-validate'); await _tap(tester, 'scenario-draft-save');
+    expect(drafts.value, isNotNull);
+    drafts.failNextSave = true;
+    await _tap(tester, 'scenario-request-clip-plan');
+    expect(find.byKey(const ValueKey('scenario-draft-error')), findsOneWidget);
+    expect(drafts.value!.savedPlan, isNull);
+    expect(tester.widget<OutlinedButton>(find.byKey(const ValueKey('scenario-view-clip-plan'))).onPressed, isNull);
+    await _tap(tester, 'scenario-draft-save'); // Aynı planı üretim yapmadan yeniden kaydet.
+    await _tap(tester, 'scenario-view-clip-plan');
+    final screen = tester.widget<ClipProductionPlanScreen>(find.byType(ClipProductionPlanScreen));
+    final data = screen.providedPlan!;
+    expect(drafts.value!.savedPlan!.plan.planId, data.plan.planId);
+    expect(drafts.value!.savedPlan!.graph.scenarioId, data.graph.scenarioId);
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add((call.arguments as Map)['text'] as String);
+      return null;
+    });
+    await _tap(tester, 'clip-missing-mapping:clip-alternative_1');
+    await _tap(tester, 'copy-clip-prompt:clip-alternative_1');
+    await _tap(tester, 'copy-clip-voiceover:clip-alternative_1');
+    expect(copied, [data.plan.visualPromptFor(data.plan.clips.firstWhere((c) => c.id == 'clip-alternative_1')), 'Ayrı ses yönergesi.']);
+    await tester.tap(find.text('Kapat').last); await tester.pumpAndSettle();
+    harness = GraphPlaybackHarness(data.graph, data.plan);
+    expect(data.graph.scenarioId, drafts.value!.editorScenarioId);
+    await _tap(tester, 'match-catalog-videos');
+    expect(find.text('0 video eşlendi · 0 kayıt korundu · 7 e?leme sorunu'), findsOneWidget);
+    expect(videos.bindings,isEmpty);
+    // Separate controlled playback boundary, not silent catalogue padding or real video acceptance.
+    videos.bindings.addAll(FakeGraphStore(data.plan).bindings);
+    await _tap(tester, 'open-graph-playback'); await _tap(tester, 'graph-playback-start');
+    harness.latestPlayerForClip('clip-start').finish(); await tester.pumpAndSettle();
+    await _tap(tester, 'graph-playback-choice:1');
+    harness.latestPlayerForClip('clip-alternative_2').finish(); await tester.pumpAndSettle();
+    harness.latestPlayerForClip('clip-alternative_2-2').finish(); await tester.pumpAndSettle();
+    harness.latestPlayerForClip('clip-ending_2').finish(); await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('graph-playback-completed')), findsOneWidget);
+    expect(harness.events.where((event) => event.startsWith('play:')), [
+      'play:clip-start', 'play:clip-alternative_2', 'play:clip-alternative_2-2', 'play:clip-ending_2']);
+    expect(server.paths, ['/api/generate-scenario-input', '/api/generate-clip-plan']);
+    await _close(tester); expect(harness.live, 0);
+    await tester.pumpWidget(MaterialApp(home: ScenarioGraphImportScreen(initialScenarioContent: true,
+      draftStore: drafts, clipVideoStore: videos)));
+    await tester.pumpAndSettle();
+    await _tap(tester, 'scenario-view-clip-plan');
+    final reopened = tester.widget<ClipProductionPlanScreen>(find.byType(ClipProductionPlanScreen)).providedPlan!;
+    expect(reopened.plan.planId, data.plan.planId);
+    expect(reopened.graph.toJson(), data.graph.toJson());
+    expect(videos.bindings.length, 7);
+    expect(server.paths.length, 2); // Yeniden üretim yapılmadı.
+    await _close(tester);
+  });
   test('Sonuç kimliği tek cevaba aittir; kayıt aynı kimliği ve bilinmeyen ölçümü korur', () {
     final result = ScenarioGenerationResult.fromServer(_request, {'rawResponse': _raw('A')});
     final restored = ScenarioGenerationResult.fromJson(jsonDecode(jsonEncode(result.toJson())) as Map<String, dynamic>);

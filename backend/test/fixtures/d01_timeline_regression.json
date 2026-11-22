@@ -1,0 +1,161 @@
+{
+  "source": "Synthetic regression preserving the 128s fork / 13s call-end arithmetic; not a provider recording.",
+  "ageGroup": {
+    "contractVersion": "1.0",
+    "id": "18_24"
+  },
+  "continuityNotes": "24-36 ay grubundaki kurmaca karakter.",
+  "productionPrompt": "24-36 ay arasi kurmaca karakter.",
+  "d01CallTiming": [
+    {
+      "clipId": "synthetic-2",
+      "callEndS": 5
+    }
+  ],
+  "clips": [
+    {
+      "id": "synthetic-1",
+      "sceneId": "start",
+      "orderInScene": 1,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-2",
+      "sceneId": "start",
+      "orderInScene": 2,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-3",
+      "sceneId": "start",
+      "orderInScene": 3,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-4",
+      "sceneId": "start",
+      "orderInScene": 4,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-5",
+      "sceneId": "start",
+      "orderInScene": 5,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-6",
+      "sceneId": "start",
+      "orderInScene": 6,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-7",
+      "sceneId": "start",
+      "orderInScene": 7,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-8",
+      "sceneId": "start",
+      "orderInScene": 8,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-9",
+      "sceneId": "start",
+      "orderInScene": 9,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-10",
+      "sceneId": "start",
+      "orderInScene": 10,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-11",
+      "sceneId": "start",
+      "orderInScene": 11,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-12",
+      "sceneId": "start",
+      "orderInScene": 12,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-13",
+      "sceneId": "start",
+      "orderInScene": 13,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-14",
+      "sceneId": "start",
+      "orderInScene": 14,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-15",
+      "sceneId": "start",
+      "orderInScene": 15,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-16",
+      "sceneId": "start",
+      "orderInScene": 16,
+      "targetDurationS": 8
+    },
+    {
+      "id": "synthetic-17",
+      "sceneId": "alternative_1",
+      "orderInScene": 1,
+      "targetDurationS": 6
+    },
+    {
+      "id": "synthetic-18",
+      "sceneId": "alternative_1",
+      "orderInScene": 2,
+      "targetDurationS": 6
+    },
+    {
+      "id": "synthetic-19",
+      "sceneId": "ending_1",
+      "orderInScene": 1,
+      "targetDurationS": 6
+    },
+    {
+      "id": "synthetic-20",
+      "sceneId": "ending_1",
+      "orderInScene": 2,
+      "targetDurationS": 5
+    },
+    {
+      "id": "synthetic-21",
+      "sceneId": "alternative_2",
+      "orderInScene": 1,
+      "targetDurationS": 6
+    },
+    {
+      "id": "synthetic-22",
+      "sceneId": "alternative_2",
+      "orderInScene": 2,
+      "targetDurationS": 6
+    },
+    {
+      "id": "synthetic-23",
+      "sceneId": "ending_2",
+      "orderInScene": 1,
+      "targetDurationS": 6
+    },
+    {
+      "id": "synthetic-24",
+      "sceneId": "ending_2",
+      "orderInScene": 2,
+      "targetDurationS": 5
+    }
+  ]
+}

@@ -1,5 +1,7 @@
+import 'package:image_picker/image_picker.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
@@ -10,6 +12,7 @@ import '../models/scenario_graph.dart';
 import '../models/scenario_clip_plan.dart';
 import '../services/clip_plan_generation_service.dart';
 import '../services/clip_video_store.dart';
+import '../services/graph_playback_controller.dart';
 import '../services/http_scenario_generation_service.dart';
 import 'clip_production_plan_screen.dart';
 import '../models/scenario_input.dart';
@@ -35,9 +38,12 @@ class ScenarioGraphImportScreen extends StatefulWidget {
     this.clipPlanService = const HttpScenarioGenerationService(),
     this.clipVideoStore,
     this.incomingResult,
+    this.createPlaybackPlayer,
+    this.pickClipVideo,
   });
 
   /// Doğrudan Stüdyo girişi içerikle başlar; eski hazır graf yolu korunur.
+  final Future<XFile?> Function()? pickClipVideo;
   final bool initialScenarioContent;
 
   /// Eski çağrıların kaynak uyumluluğu için; ekran senaryo üretimi başlatmaz.
@@ -46,6 +52,7 @@ class ScenarioGraphImportScreen extends StatefulWidget {
   final ClipPlanGenerationService clipPlanService;
   final ClipVideoStore? clipVideoStore;
   final ScenarioGenerationResult? incomingResult;
+  final GraphClipPlayer Function(File)? createPlaybackPlayer;
 
   static const d01InputAssetPath = 'assets/scenarios/d01_scenario_input.json';
   static const convertedSourceLabel = 'Senaryo içeriğinden dönüştürüldü';
@@ -79,6 +86,8 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
   ScenarioClipPlan? _clipPlan;
   String? _planRaw;
   String? _clipPlanRaw;
+  String? _sourcePlanRaw;
+  int _planRevision = 0;
   String? _planError;
   String? _planNotice;
   bool _openingPlan = false;
@@ -116,6 +125,9 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
   }
 
   ScenarioWorkspaceDraft _snapshot() => ScenarioWorkspaceDraft(
+    savedPlan: _clipPlan != null && _planGraph == _validated && _planSourceRequest == _planRequest
+      ? SavedClipWorkspace(graph: _planGraph!, plan: _clipPlan!, request: _planSourceRequest!,
+          sourcePlanRaw:_sourcePlanRaw, revision:_planRevision) : null,
     inputType: _type.name,
     scenarioJson: _isScenario ? _json.text : _drafts[_InputType.scenario]!,
     graphJson: _isScenario ? _drafts[_InputType.graph]! : _json.text,
@@ -174,6 +186,31 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
           _formatNormalization = null;
           _savedRevision = widget.incomingResult == null ? _workspaceRevision : null;
           _draftNotice = 'Kayıtlı taslak yüklendi. Grafı yeniden doğrulayın; iş durumu geri yüklenmedi.';
+          final saved = draft.savedPlan;
+          if (saved != null) {
+            final current = _isScenario
+                ? const ScenarioGraphConverter().convert(ScenarioInput.fromJsonString(_json.text))
+                : ScenarioGraph.fromJsonString(_json.text);
+            if (jsonEncode(current.toJson()) != jsonEncode(saved.graph.toJson())) {
+              throw const FormatException('Kayıtlı plan ve içerik uyuşmuyor.');
+            }
+            _acceptWeeklyRange = saved.request.production?.acceptedDurationMinS == 120 &&
+                saved.request.production?.acceptedDurationMaxS == 180;
+            _validated = saved.graph;
+            _scenarioInput = _isScenario ? ScenarioInput.fromJsonString(_json.text) : null;
+            final request = _planRequest;
+            if (request == null || jsonEncode(request.toJson()) != jsonEncode(saved.request.toJson())) {
+              throw const FormatException('Kayıtlı plan ve kaynak isteği uyuşmuyor.');
+            }
+            _clipPlan = saved.plan;
+            _planGraph = saved.graph;
+            _clipPlanRaw = saved.plan.toJsonString();
+            _sourcePlanRaw = saved.sourcePlanRaw;
+            _planRevision = saved.revision;
+            _planRaw = _clipPlanRaw;
+            _planSourceRequest = request;
+            _draftNotice = 'Senaryo, graf ve klip planı aynı kimliklerle yüklendi.';
+          }
         });
       } finally {
         _restoringDraft = false;
@@ -569,6 +606,11 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
           'otomatik içerik tamamlama yapılmadı.';
     }
     setState(() {
+      final candidate = graph;
+      if (candidate != null && _planGraph != null &&
+          jsonEncode(candidate.toJson()) == jsonEncode(_planGraph!.toJson())) {
+        graph = _planGraph;
+      }
       _validated = graph;
       _scenarioInput = graph == null ? null : input;
       _error = error;
@@ -624,6 +666,19 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
     return 'Kaynak (girdi beyanı): $source';
   }
 
+  String _planSettingsLabel() {
+    final request = _planRequest, p = request?.production;
+    final age = request?.ageGroup?.label ?? '${request?.ageMonths} ay';
+    if (p == null) return 'Yas grubu: $age | Sure hedefi/araligi: belirtilmedi';
+    final target = p.targetDurationS, pad = p.maxClipDurationS;
+    final bounded = target >= 120 && target <= 180;
+    final min = p.acceptedDurationMinS ?? (bounded && target-pad < 120 ? 120 : target-pad);
+    final max = p.acceptedDurationMaxS ?? (bounded && target+pad > 180 ? 180 : target+pad);
+    return 'Yas grubu: $age | Hedef: $target sn | Kabul: $min-$max sn';
+  }
+
+  bool _acceptWeeklyRange = false;
+  ScenarioGenerationRequest? _rangedSource, _rangedRequest;
   ScenarioGenerationRequest? get _planRequest {
     final request = (_isScenario ? _editorRequest : null) ?? _requestDraft;
     final graph = _validated;
@@ -634,17 +689,31 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
         (_editorResult != null && graph.scenarioId != _editorResult!.scenarioId)) {
       return null;
     }
-    return request;
+    if (!_acceptWeeklyRange || (request.production?.acceptedDurationMinS == 120 && request.production?.acceptedDurationMaxS == 180)) return request;
+    if (_rangedSource != request) {
+      final json = request.toJson();
+      json['production'] = {...?request.production?.toJson(), 'structure': request.production?.structure ?? 'branched',
+        'targetDurationS': 150, 'maxClipDurationS': request.production?.maxClipDurationS ?? 8,
+        'acceptedDurationRangeS': {'min': 120, 'max': 180}};
+      _rangedSource = request;
+      _rangedRequest = ScenarioGenerationRequest.fromJson(json);
+    }
+    return _rangedRequest;
   }
 
   Future<void> _generatePlan() async {
     final graph = _validated;
     final request = _planRequest;
-    if (_busy || graph == null || request == null) return;
+    if (_busy || _draftLoading || _draftWriting || graph == null || request == null) return;
     final epoch = ++_planEpoch;
     final input = ClipPlanGenerationRequest(request: request, graph: graph,
       planId: 'generated-${DateTime.now().microsecondsSinceEpoch}-${++_generationSequence}');
-    setState(() { _planBusy = true; _planError = null; _planNotice = 'Sunucudan klip planı bekleniyor…'; });
+    setState(() {
+      _planBusy = true;
+      _planError = null;
+      _planRaw = null; // Önceki taslağın ham planı yeni isteğin cevabı gibi görünmesin.
+      _planNotice = 'Sunucudan klip planı bekleniyor…';
+    });
     ScenarioGenerationJob? job;
     try {
       final service = widget.clipPlanService;
@@ -657,18 +726,23 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
       setState(() { _planRaw = raw; });
       final plan = ScenarioClipPlan.fromJsonString(raw);
       plan.validateAgainst(graph);
+      plan.validateProduction(graph, request.production);
       if (plan.clips.any((clip) => clip.targetDurationS > (request.production?.maxClipDurationS ?? 8))) {
         throw const FormatException('Klip süresi seçilen üst sınırı aşıyor.');
       }
       plan.d01ObservationDurations(graph, requireTiming: true);
+      plan.validateResponseTiming(graph);
       if (plan.planId != input.planId || plan.visualSuggestions == null ||
           plan.clips.any((clip) => clip.voiceoverInstructions == null)) {
         throw const FormatException('Plan referansları veya ayrı ses/görsel alanları eksik.');
       }
       setState(() {
         _clipPlan = plan; _planGraph = graph; _clipPlanRaw = raw; _planSourceRequest = request;
+        _sourcePlanRaw = raw; _planRevision = 0;
+        ++_workspaceRevision;
         _planNotice = 'Plan yapısal olarak doğrulandı; içerik henüz onaylanmadı. İnceleyip dışa aktarın.';
       });
+      await _saveDraft();
     } catch (error) {
       if (!mounted || epoch != _planEpoch) return;
       setState(() {
@@ -697,15 +771,78 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
     if (job != null) unawaited(_closeGeneration(job, cancel: true));
   }
 
+  Future<void> _importWorkspace() async {
+    if (_busy || _draftLoading || _draftWriting) return;
+    try {
+      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      if (text == null) throw const FormatException('Panoda çalışma alanı JSON kaydı yok.');
+      final draft = ScenarioWorkspaceDraft.fromJsonString(text);
+      final saved = draft.savedPlan;
+      if (draft.inputType != 'graph' || saved == null ||
+          jsonEncode(ScenarioGraph.fromJsonString(draft.graphJson).toJson()) != jsonEncode(saved.graph.toJson()) ||
+          draft.editorRequest == null || jsonEncode(draft.editorRequest!.toJson()) != jsonEncode(saved.request.toJson())) {
+        throw const FormatException('Graf, plan ve kaynak isteği birlikte ve uyumlu olmalıdır.');
+      }
+      if (!mounted) return;
+      final confirm = await showDialog<bool>(context:context,builder:(context) => AlertDialog(
+        title:const Text('Kayıtlı çalışma alanını aç'),
+        content:const Text('Bu cihazdaki çalışma alanı içe aktarılan graf/planla değişir. Video eşlemeleri korunur. Yeni sağlayıcı çağrısı yapılmaz.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Vazgeç')),
+          FilledButton(key:const ValueKey('confirm-workspace-import'),onPressed:()=>Navigator.pop(context,true),child:const Text('Aç'))]));
+      if (confirm != true || !mounted) return;
+      setState(() { _draftWriting = true; });
+      await widget.draftStore.save(draft);
+      if (!mounted) return;
+      await _loadDraft();
+    } catch (error) {
+      if (mounted) setState(() { _draftError = error is FormatException ? error.message.toString() : 'Çalışma alanı açılamadı; mevcut kayıt korunur.'; });
+    } finally {
+      if (mounted) setState(() { _draftWriting = false; });
+    }
+  }
+
+  Future<void> _editPlan() async {
+    if (_busy || _draftWriting || _clipPlan == null) return;
+    final source = _snapshot().savedPlan!;
+    final controller = TextEditingController(text:source.plan.toJsonString(pretty:true));
+    String? error;
+    final edited = await showDialog<SavedClipWorkspace>(context:context,builder:(context) => StatefulBuilder(
+      builder:(context,update) => AlertDialog(title:const Text('Üretim revizyonu — düzenlenmiş'),
+        content:SizedBox(width:700,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          const Text('Yalnız eylem, başlangıç/bitiş, görsel ve ayrı ses metinlerini düzenleyin. Özgün ham yanıt, kimlikler, süreler ve çağrı zamanlaması korunur.'),
+          TextField(key:const ValueKey('clip-plan-edit-json'),controller:controller,minLines:8,maxLines:14,
+            keyboardType:TextInputType.multiline,decoration:const InputDecoration(labelText:'Üretim planı JSON')),
+          if(error != null) Text(error!,key:const ValueKey('clip-plan-edit-error')),
+        ]))),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Vazgeç')),
+          FilledButton(key:const ValueKey('clip-plan-edit-apply'),onPressed:(){
+            try { Navigator.pop(context,source.editProduction(controller.text)); }
+            catch(e) { update(() { error=e is FormatException ? e.message.toString() : 'Plan geçersiz.'; }); }
+          },child:const Text('Düzenlenmiş revizyonu uygula'))])));
+    // Dialog route disposes after its exit transition.
+    await Future<void>.delayed(const Duration(milliseconds:300));
+    controller.dispose();
+    if (edited == null || !mounted) return;
+    setState(() {
+      _clipPlan=edited.plan; _clipPlanRaw=edited.plan.toJsonString();
+      _sourcePlanRaw=edited.sourcePlanRaw; _planRevision=edited.revision; ++_workspaceRevision;
+    });
+    await _saveDraft();
+  }
+
   Future<void> _viewPlan() async {
-    if (_openingPlan || _busy || _clipPlan == null || _planGraph != _validated || _planSourceRequest != _planRequest) return;
+    if (_openingPlan || _busy || _savedRevision != _workspaceRevision || _clipPlan == null || _planGraph != _validated || _planSourceRequest != _planRequest) return;
     _openingPlan = true;
     try {
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
         ClipProductionPlanScreen(providedPlan: (graph: _planGraph!, plan: _clipPlan!), rawPlanJson: _clipPlanRaw,
           videoStore: widget.clipVideoStore,
-          sourceContext: _editorResult == null ? null : {..._editorResult!.toJson(),
-            'originalSource': 'model_output', 'source': _generationEdited ? 'model_output_edited' : 'model_output',
+          pickVideo: widget.pickClipVideo,
+          createPlaybackPlayer: widget.createPlaybackPlayer,
+          sourceContext: {'planSource':_planRevision > 0 ? 'model_output_edited' : 'model_output',
+            'planRevision':_planRevision,'sourcePlanRaw':_sourcePlanRaw,
+            if (_editorResult != null) ..._editorResult!.toJson(),
+            'request':_planSourceRequest!.toJson(),
+            'originalSource': 'model_output', 'source': _planRevision > 0 || _generationEdited ? 'model_output_edited' : 'model_output',
             'edited': _generationEdited, 'editorJson': _json.text, 'planId': _clipPlan!.planId,
             'inputType': _isScenario ? 'scenario' : 'graph', 'graph': _planGraph!.toJson()})));
     } finally {
@@ -846,8 +983,8 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
                   : 'Sahne ve bağlantıları içeren JSON’u doğrulayıp grafı açın.'),
               const SizedBox(height: 8),
               const Text(
-                'Taslağı bu cihazda saklamak için Taslağı kaydet’i kullanın. '
-                'Çalışan işler ve doğrulanmış graf geri yüklenmez.',
+                'İçeriği Taslağı kaydet ile saklayın. Üretilen klip planı, graf ve kimlikleri birlikte otomatik kaydedilir. '
+                'Çalışan işler geri yüklenmez.',
                 key: ValueKey('scenario-import-session'),
               ),
               if (_draftLoading)
@@ -861,14 +998,17 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
               if (_savedRevision != null && _savedRevision != _workspaceRevision)
                 const Text('Kaydedilmemiş değişiklikler var.', key: ValueKey('scenario-draft-dirty')),
               Wrap(spacing: 8, runSpacing: 8, children: [
+                OutlinedButton(key:const ValueKey('scenario-workspace-import'),
+                  onPressed:_busy || _draftLoading || _draftWriting ? null : _importWorkspace,
+                  child:const Text('Kayıtlı graf/planı panodan aç')),
                 OutlinedButton(
                   key: const ValueKey('scenario-draft-save'),
-                  onPressed: _draftLoading || _draftWriting ? null : _saveDraft,
+                  onPressed: _draftLoading || _draftWriting || _planBusy ? null : _saveDraft,
                   child: const Text('Taslağı kaydet'),
                 ),
                 TextButton(
                   key: const ValueKey('scenario-draft-delete'),
-                  onPressed: _draftLoading || _draftWriting ? null : _deleteDraft,
+                  onPressed: _draftLoading || _draftWriting || _planBusy ? null : _deleteDraft,
                   child: const Text('Kayıtlı taslağı sil'),
                 ),
               ]),
@@ -916,14 +1056,31 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
                     label: const Text('Grafı görüntüle'),
                   ),
                   if (graph != null && (kDebugMode || _editorRequest != null)) ...[
+                    Text(_planSettingsLabel(), key: const ValueKey('scenario-plan-request-settings')),
+                    if (_planRequest?.extended == true) CheckboxListTile(
+                      key: const ValueKey('scenario-plan-weekly-range'),
+                      title: const Text('150 sn hedef; kabul araligi 120-180 sn'),
+                      value: _acceptWeeklyRange,
+                      onChanged: _busy ? null : (value) => setState(() {
+                        _acceptWeeklyRange = value ?? false;
+                        ++_workspaceRevision;
+                      })),
                     OutlinedButton.icon(
                       key: const ValueKey('scenario-request-clip-plan'),
-                      onPressed: _busy || _planRequest == null ? null : _generatePlan,
+                      onPressed: _busy || _draftLoading || _draftWriting || _planRequest == null ? null : _generatePlan,
                       icon: const Icon(Icons.movie_outlined), label: const Text('Klip ve prompt planı hazırla'),
                     ),
                     if (_clipPlan != null && _planGraph == graph && _planSourceRequest == _planRequest)
+                      OutlinedButton(key:const ValueKey('scenario-edit-clip-plan'),
+                        onPressed:_busy || _draftWriting ? null : _editPlan,child:const Text('Üretim metinlerini düzenle')),
+                    if (_planRevision > 0)
+                      Text('Düzenlenmiş üretim revizyonu $_planRevision · Özgün model yanıtı ayrı korunur.',key:const ValueKey('clip-plan-revision-label')),
+                    if (_clipPlan != null && _planGraph == graph && _planSourceRequest == _planRequest)
                       OutlinedButton(key: const ValueKey('scenario-view-clip-plan'),
-                        onPressed: _busy ? null : _viewPlan, child: Text(_planError == null ? 'Klip planını incele' : 'Önceki geçerli planı incele')),
+                        onPressed: _busy || _savedRevision != _workspaceRevision ? null : _viewPlan,
+                        child: Text(_planError == null ? 'Klip planını incele' : 'Önceki geçerli planı incele')),
+                    if (_clipPlan != null && _planGraph == graph && !_planBusy && _savedRevision != _workspaceRevision)
+                      const Text('Planı açmadan önce Taslağı kaydet ile çalışma alanını kaydedin.'),
                   ],
                   if (_isScenario)
                     OutlinedButton.icon(
@@ -945,7 +1102,10 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
                 ExpansionTile(title: const Text('Klip planının tam ham cevabı'), children: [
                   SizedBox(height: 180, child: SingleChildScrollView(child: SelectableText(_planRaw!))),
                   TextButton(onPressed: () => _copyRawText(_planRaw!), child: const Text('Ham planı kopyala')),
-                  const Text('Plan bu oturumdadır; kalıcı taslak kaydına dahil değildir. İnceleme ekranından dışa aktarabilirsiniz.'),
+                  Text(_planError != null
+                    ? 'Reddedilen ham yanit: gecerli veya kaydedilmis plan degildir.'
+                    : 'Ham saglayici yaniti; kayit durumu plan inceleme ekraninda gosterilir.',
+                    key: const ValueKey('clip-plan-raw-validation')),
                 ]),
               if (_loadingExample) ...[
                 const SizedBox(height: 12),

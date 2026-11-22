@@ -6,23 +6,34 @@ import 'scenario_behavior_ref.dart';
 import 'scenario_age_group.dart';
 
 class ScenarioProductionSettings {
-  ScenarioProductionSettings({required this.structure, required this.targetDurationS, required this.maxClipDurationS}) {
+  ScenarioProductionSettings({required this.structure, required this.targetDurationS, required this.maxClipDurationS, this.acceptedDurationMinS, this.acceptedDurationMaxS}) {
     if (!['branched', 'linear26'].contains(structure) || targetDurationS <= 0 ||
-        maxClipDurationS <= 0 || maxClipDurationS > 8) {
+        maxClipDurationS <= 0 || maxClipDurationS > 8 ||
+        (acceptedDurationMinS == null) != (acceptedDurationMaxS == null) ||
+        (acceptedDurationMinS != null && (acceptedDurationMinS! <= 0 ||
+          acceptedDurationMinS! > targetDurationS || acceptedDurationMaxS! < targetDurationS))) {
       throw const FormatException('Üretim hedefi geçersiz; klipler en fazla 8 saniye olabilir.');
     }
   }
   final String structure;
   final int targetDurationS, maxClipDurationS;
+  final int? acceptedDurationMinS, acceptedDurationMaxS;
   Map<String, dynamic> toJson() => {'structure': structure, 'targetDurationS': targetDurationS,
-    'maxClipDurationS': maxClipDurationS, if (structure == 'linear26') 'targetSceneCount': 26};
+    'maxClipDurationS': maxClipDurationS,
+    if (acceptedDurationMinS != null) 'acceptedDurationRangeS': {'min': acceptedDurationMinS, 'max': acceptedDurationMaxS}, if (structure == 'linear26') 'targetSceneCount': 26};
   factory ScenarioProductionSettings.fromJson(Map<String, dynamic> value) {
     if (value['structure'] is! String || value['targetDurationS'] is! int || value['maxClipDurationS'] is! int ||
-        value.keys.any((key) => !['structure','targetDurationS','maxClipDurationS','targetSceneCount'].contains(key)) ||
+        value.keys.any((key) => !['structure','targetDurationS','maxClipDurationS','targetSceneCount','acceptedDurationRangeS'].contains(key)) ||
         (value['structure'] == 'linear26' ? value['targetSceneCount'] != 26 : value.containsKey('targetSceneCount'))) {
       throw const FormatException('Üretim hedefi alanları geçersiz.');
     }
-    return ScenarioProductionSettings(structure: value['structure'] as String,
+    final range = value['acceptedDurationRangeS'];
+    if (range != null && (range is! Map || range['min'] is! int || range['max'] is! int ||
+        range.keys.any((key) => !['min', 'max'].contains(key)))) {
+      throw const FormatException('acceptedDurationRangeS min/max tam say? olmal?d?r.');
+    }
+    return ScenarioProductionSettings(acceptedDurationMinS: range?['min'] as int?,
+      acceptedDurationMaxS: range?['max'] as int?, structure: value['structure'] as String,
       targetDurationS: value['targetDurationS'] as int, maxClipDurationS: value['maxClipDurationS'] as int);
   }
 }

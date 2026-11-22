@@ -1,3 +1,4 @@
+import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import '../services/graph_playback_controller.dart';
 import 'dart:async';
@@ -25,6 +26,7 @@ import '../services/synthetic_video_service.dart';
 import '../services/server_api_service.dart';
 import '../services/http_scenario_generation_service.dart';
 import 'scenario_graph_screen.dart';
+import 'catalog_scenario_screen.dart';
 
 class BundledGraphPlaybackExample {
   const BundledGraphPlaybackExample({
@@ -77,6 +79,7 @@ const d02PointingDirectionExample = BundledGraphPlaybackExample(
 );
 
 class SyntheticVideoStudioScreen extends StatefulWidget {
+  final Future<XFile?> Function()? pickClipVideo;
   final String? initialOntologyCode;
   final int? initialAgeMonths;
   final ClipVideoStore? playbackVideoStore;
@@ -96,6 +99,7 @@ class SyntheticVideoStudioScreen extends StatefulWidget {
     this.generationService,
     this.scenarioDraftStore,
     this.clipPlanService,
+    this.pickClipVideo,
   });
 
   @override
@@ -378,6 +382,8 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         initialScenarioContent: true, incomingResult: result,
         draftStore: widget.scenarioDraftStore ?? const ScenarioDraftStore(),
         clipVideoStore: widget.playbackVideoStore,
+        pickClipVideo: widget.pickClipVideo,
+        createPlaybackPlayer: widget.createPlaybackPlayer,
         clipPlanService: widget.clipPlanService ?? service ?? _httpService)));
     } finally { _openingWorkspace = false; }
   }
@@ -446,7 +452,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           title: const Text('Süre hedefi belirt'), value: _productionGoals,
           onChanged: _isGenerating ? null : (value) => setState(() { _productionGoals = value; _productionRequest = null; _productionError = null; })),
         if (_productionGoals || _productionStructure == 'linear26') ...[
-          _buildTimePickerField(title: 'Toplam süre hedefi', currentValue: _selectedTotalSec, options: const [30,60,120,210],
+          _buildTimePickerField(title: 'Toplam süre hedefi', currentValue: _selectedTotalSec, options: const [30,60,120,150,180,210],
             minCustomSec: 1, maxCustomSec: 3600, onSelected: (value) {
               if (!_isGenerating) setState(() { _selectedTotalSec = value; _productionRequest = null; _productionError = null; });
             }),
@@ -993,6 +999,18 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
 
             const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('1. Hazırla',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF142540)))),
+            Card(
+              child: ListTile(
+                key: const ValueKey('open-catalog-scenario'),
+                leading: const Icon(Icons.video_library_outlined),
+                title: const Text('Kayıtlı videolarla D01 senaryosu'),
+                subtitle: const Text('Senaryoyu seçin; videolar kategoriye göre eşlensin. Dalı seçerek sonuna kadar oynatın.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => CatalogScenarioScreen(videoStore: widget.playbackVideoStore,
+                    createPlaybackPlayer: widget.createPlaybackPlayer))),
+              ),
+            ),
             // Aynı form; sunucu anlatısı veya açıkça etiketlenmiş çevrimdışı şablon.
             _buildEngineSelectorCard(),
             const SizedBox(height: 14),

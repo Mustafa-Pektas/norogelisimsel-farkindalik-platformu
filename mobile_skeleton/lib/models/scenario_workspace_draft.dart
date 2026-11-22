@@ -1,17 +1,19 @@
 import 'dart:convert';
 
 import 'behavior_cards.dart';
+import 'scenario_graph.dart';
+import 'scenario_clip_plan.dart';
 import 'scenario_generation_request.dart';
 import 'scenario_generation_result.dart';
 import 'scenario_age_group.dart';
 
-/// Yalnız düzenlenebilir çalışma verisi. Graf, iş veya başarı durumu içermez.
+/// Düzenlenebilir içerik ve varsa doğrulanmış graf/klip planı; iş durumu saklanmaz.
 class ScenarioWorkspaceDraft {
   ScenarioWorkspaceDraft({required this.inputType, required this.scenarioJson,
     required this.graphJson, required this.ageText, required this.contextText,
     required this.instructionsText, this.behaviorId, this.cardVersion,
     this.generationRaw, this.responseRequest, this.responseScenarioId,
-    this.ageGroup,
+    this.ageGroup, this.savedPlan,
     this.editorRequest, this.editorScenarioId, this.demoRaw = '',
     this.responseResult, this.editorResult, this.pendingResult,
     this.demoDraft = false, this.demoEdited = false, this.generationEdited = false}) {
@@ -42,6 +44,7 @@ class ScenarioWorkspaceDraft {
     }
   }
 
+  final SavedClipWorkspace? savedPlan;
   final String inputType;
   final String scenarioJson;
   final String graphJson;
@@ -64,6 +67,7 @@ class ScenarioWorkspaceDraft {
   final ScenarioGenerationResult? responseResult, editorResult, pendingResult;
 
   String toJsonString() => jsonEncode({
+    'savedPlan': savedPlan?.toJson(),
     'version': 1, 'inputType': inputType, 'scenarioJson': scenarioJson, 'graphJson': graphJson,
     'ageText': ageText, 'contextText': contextText, 'instructionsText': instructionsText,
     'behaviorId': behaviorId, 'cardVersion': cardVersion,
@@ -97,7 +101,8 @@ class ScenarioWorkspaceDraft {
       if (value[key] is! bool) throw FormatException('Taslak alanı geçersiz: $key.');
       return value[key] as bool;
     }
-    return ScenarioWorkspaceDraft(inputType: string('inputType'), scenarioJson: string('scenarioJson'),
+    return ScenarioWorkspaceDraft(savedPlan: value['savedPlan'] == null ? null :
+      SavedClipWorkspace.fromJson(value['savedPlan'] as Map<String, dynamic>), inputType: string('inputType'), scenarioJson: string('scenarioJson'),
       graphJson: string('graphJson'), ageText: string('ageText'), contextText: string('contextText'),
       instructionsText: string('instructionsText'), behaviorId: optional('behaviorId'),
       cardVersion: optional('cardVersion'), generationRaw: optional('generationRaw'),
@@ -131,4 +136,70 @@ ScenarioGenerationRequest? _readRequest(dynamic value) {
     cardVersion: value['cardVersion'] as String, ageMonths: value['ageMonths'] as int,
     sceneContext: value['sceneContext'] as String,
     additionalInstructions: value['additionalInstructions'] as String?);
+}
+
+
+class SavedClipWorkspace {
+  SavedClipWorkspace({required this.graph, required this.plan, required this.request,
+    this.sourcePlanRaw, this.revision = 0}) {
+    graph.validate();
+    plan.validateAgainst(graph);
+    plan.validateProduction(graph, request.production);
+    plan.d01ObservationDurations(graph, requireTiming: true);
+    plan.validateResponseTiming(graph);
+    if (revision < 0 || (revision > 0 && sourcePlanRaw == null)) {
+      throw const FormatException('Düzenlenmiş planın özgün kaynağı eksik.');
+    }
+    if (sourcePlanRaw != null) {
+      final original = ScenarioClipPlan.fromJsonString(sourcePlanRaw!);
+      original.validateAgainst(graph);
+      original.validateProduction(graph, request.production);
+      original.d01ObservationDurations(graph, requireTiming:true);
+      original.validateResponseTiming(graph);
+      _sameSchedule(original, plan);
+      if (revision == 0 && jsonEncode(original.toJson()) != jsonEncode(plan.toJson())) {
+        throw const FormatException('Kaynak plan değişikliği düzenlenmiş revizyon olarak işaretlenmeli.');
+      }
+    }
+    if (graph.behaviorId != request.behaviorId || graph.cardVersion != request.cardVersion ||
+        graph.ageGroup != request.ageGroup || graph.ageMonths != request.ageMonths ||
+        jsonEncode(graph.behaviors.map((b) => b.toJson()).toList()) !=
+          jsonEncode(request.behaviors.map((b) => b.toJson()).toList())) {
+      throw const FormatException('Kayıtlı planın kaynak isteği uyuşmuyor.');
+    }
+  }
+  final ScenarioGraph graph;
+  final ScenarioClipPlan plan;
+  final ScenarioGenerationRequest request;
+  final String? sourcePlanRaw;
+  final int revision;
+  static void _sameSchedule(ScenarioClipPlan source, ScenarioClipPlan edited) {
+    Map<String,dynamic> schedule(ScenarioClipPlan p) {
+      final value = p.toJson();
+      for (final field in ['authoringNote','continuityNotes','visualSuggestions']) { value.remove(field); }
+      for (final clip in value['clips'] as List) {
+        for (final field in ['plannedAction','initialState','finalState','productionPrompt','voiceoverInstructions']) {
+          (clip as Map).remove(field);
+        }
+      }
+      return value;
+    }
+    if (jsonEncode(schedule(source)) != jsonEncode(schedule(edited))) {
+      throw const FormatException('Yalnız üretim metinleri düzenlenebilir; kimlik, sıra, süre, yaş ve D01 zamanlaması korunmalıdır.');
+    }
+  }
+  SavedClipWorkspace editProduction(String json) {
+    if (sourcePlanRaw == null) throw const FormatException('Özgün ham plan kaynağı yok; kaynaklı çalışma alanını içe aktarın.');
+    final edited = ScenarioClipPlan.fromJsonString(json);
+    _sameSchedule(plan, edited);
+    return SavedClipWorkspace(graph:graph,plan:edited,request:request,
+      sourcePlanRaw:sourcePlanRaw,revision:revision+1);
+  }
+  Map<String, dynamic> toJson() => {'graph': graph.toJson(), 'plan': jsonDecode(plan.toJsonString()), 'request': request.toJson(),
+    if (sourcePlanRaw != null) 'sourcePlanRaw':sourcePlanRaw, if (revision > 0) 'revision':revision};
+  factory SavedClipWorkspace.fromJson(Map<String, dynamic> value) => SavedClipWorkspace(
+    sourcePlanRaw:value['sourcePlanRaw'] as String?, revision:(value['revision'] as int?) ?? 0,
+    graph: ScenarioGraph.fromJsonString(jsonEncode(value['graph'])),
+    plan: ScenarioClipPlan.fromJsonString(jsonEncode(value['plan'])),
+    request: _readRequest(value['request'])!);
 }

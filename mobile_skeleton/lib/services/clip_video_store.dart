@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
+import '../models/reusable_video.dart';
 
 /// Yalnızca yerel dosya eşlemesi; video/gözlem doğrulaması içermez.
 class ClipVideoBinding {
@@ -118,8 +120,25 @@ class ClipVideoStore {
     }
   }
 
+  Future<List<ReusableVideo>> _readLibrary(Directory root) async {
+    final file = File('${root.path}/$indexFileName');
+    if (!await file.exists()) return [];
+    final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    if (json['schemaVersion'] != '1.0') throw const FormatException('Katalog sürümü geçersiz.');
+    return [for (final entry in (json['userVideos'] as List? ?? []))
+      ReusableVideo.fromJson(entry as Map<String, dynamic>)];
+  }
+
+  Future<List<ReusableVideo>> loadLibrary() => _serial(() async =>
+    List.unmodifiable(await _readLibrary(await documentsDirectory())));
+
+  Future<File> reusableFile(ReusableVideo video) async =>
+    File('${(await documentsDirectory()).path}/${video.relativePath}');
+
   Future<String?> _deleteOwnedCopy(ClipVideoBinding? binding) async {
     if (binding == null) return null;
+    // Katalog onayı bağımsız bir sahipliktir; klip kaldırılınca video kaybolmaz.
+    if ((await _readLibrary(await documentsDirectory())).any((v) => v.relativePath == binding.relativePath)) return null;
     try {
       final file = await fileFor(binding);
       if (await file.exists()) await file.delete();
@@ -130,7 +149,8 @@ class ClipVideoStore {
     }
   }
 
-  Future<String?> _save(Directory root, Iterable<ClipVideoBinding> bindings) async {
+  Future<String?> _save(Directory root, Iterable<ClipVideoBinding> bindings, {List<ReusableVideo>? library}) async {
+    library ??= await _readLibrary(root);
     await root.create(recursive: true);
     final temporaryDirectory = await root.createTemp('clip_binding_txn_');
     final temporary = File('${temporaryDirectory.path}/index.json');
@@ -138,6 +158,7 @@ class ClipVideoStore {
       await temporary.writeAsString(const JsonEncoder.withIndent('  ').convert({
         'schemaVersion': '1.0',
         'bindings': [for (final binding in bindings) binding.toJson()],
+        'userVideos': [for (final video in library) video.toJson()],
       }), flush: true);
       await _publishIndex(temporary, File('${root.path}/$indexFileName'));
     } catch (_) {
@@ -152,9 +173,17 @@ class ClipVideoStore {
     required String clipId,
     required File source,
     required String fileName,
-  }) => _serial(() async {
+  }) => _attach(planId: planId, clipId: clipId, source: source, fileName: fileName);
+
+  Future<ClipVideoAttachResult> attachReusable({required String planId, required String clipId,
+    required File source, required String fileName, required VideoReuseScope scope}) =>
+    _attach(planId: planId, clipId: clipId, source: source, fileName: fileName, scope: scope);
+
+  Future<ClipVideoAttachResult> _attach({required String planId, required String clipId,
+    required File source, required String fileName, VideoReuseScope? scope}) => _serial(() async {
     final root = await documentsDirectory();
     final all = await _read(root);
+    final library = await _readLibrary(root);
     final old = all[(planId, clipId)];
     final expectedBytes = await source.length();
     if (expectedBytes <= 0) throw const FileSystemException('Seçilen video boş.');
@@ -174,7 +203,12 @@ class ClipVideoStore {
         throw const FileSystemException('Video kopyası tamamlanamadı.');
       }
       all[(planId, clipId)] = binding;
-      warning = await _save(root, all.values);
+      if (scope != null) {
+        library.add(ReusableVideo(scope: scope, relativePath: relative, fileName: name,
+          sha256: (await sha256.bind(target.openRead()).first).toString()));
+      }
+      // Eşleme ve kategori onayı aynı indeks rename işlemiyle görünür olur.
+      warning = await _save(root, all.values, library: library);
     } catch (_) {
       await _cleanTemporary(target, directory);
       rethrow;
