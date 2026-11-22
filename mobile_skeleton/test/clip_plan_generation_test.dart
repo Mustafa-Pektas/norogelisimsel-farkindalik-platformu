@@ -150,18 +150,18 @@ void main() {
     expect(await job.response,raw); await job.dispose();
   });
 
-  test('Real output projection: age mismatch and delayed fork are independent failures', () {
-    final report = jsonDecode(File('../backend/test/fixtures/reported_d01_1795289851828778.json').readAsStringSync()) as Map<String,dynamic>;
+  test('Synthetic recorded-failure regression: age mismatch and delayed fork are independent failures', () {
+    final report = jsonDecode(File('../backend/test/fixtures/d01_timeline_regression.json').readAsStringSync()) as Map<String,dynamic>;
     final g = graph.toJson();g['schemaVersion']='1.2';g.remove('ageMonths');g['ageGroup']=report['ageGroup'];
     g['behaviors']=[{'behaviorId':'D01','cardVersion':'0.2'}];
     for (final scene in g['scenes'] as List) {scene['behaviorIds']=['D01'];}
     final grouped = ScenarioGraph.fromJsonString(jsonEncode(g));
     // Only structural scaffolding for missing fields; never saved as a repaired user plan.
-    final json = <String,dynamic>{'schemaVersion':'1.1','planId':report['planId'],'scenarioId':graph.scenarioId,
+    final json = <String,dynamic>{'schemaVersion':'1.1','planId':'generated-synthetic-regression','scenarioId':graph.scenarioId,
       'ageGroup':report['ageGroup'],'authoringNote':'Regression scaffold', 'continuityNotes':report['continuityNotes'],
       'd01CallTiming':report['d01CallTiming'], 'clips':[for (final c in report['clips']) {...c,
         'plannedAction':'Regression scaffold','initialState':'Regression scaffold','finalState':'Regression scaffold',
-        'productionPrompt':c['id']=='clip_start_1'?report['productionPrompt']:'Regression scaffold',
+        'productionPrompt':c['id']=='synthetic-1'?report['productionPrompt']:'Regression scaffold',
         'voiceoverInstructions':'Regression scaffold'}]};
     final p=ScenarioClipPlan.fromJsonString(jsonEncode(json));
     expect(() => p.validateAgainst(grouped), throwsA(isA<FormatException>().having((e) => e.message, 'age mismatch', contains('ageGroup=18_24'))));

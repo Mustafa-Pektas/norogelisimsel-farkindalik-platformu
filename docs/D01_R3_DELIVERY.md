@@ -35,6 +35,8 @@ Kategori/sıra metadata'sı: uzun planda ortak başlangıç 9, iki dalda 12'şer
 
 Push öncesinde teslim commit'i ayrı **detached temiz worktree** içinde ilgili testlerle doğrulanır. Yeni geliştirme dalı açılmaz. Bu geçici çalışma alanı, kullanıcının temiz commit doğrulaması isteği içindir; ana kirli çalışma kopyası sıfırlanmaz.
 
+Temiz kopyada tam analiz, değişmeyen `video_analysis_screen.dart` (3) ve `d01_pilot_service.dart` (1) dosyalarında önceden bulunan dört `curly_braces_in_flow_control_structures` bilgi düzeyi uyarısı gösterir. Ana çalışma kopyasındaki ilgisiz düzeltmeler teslim commit'ine taşınmaz. Teslime ait dosyalar ayrıca hedefli analiz edilir. Eski ham projeksiyona kalan mobil test bağımlılığı da sentetik fixture'a çevrilmiştir.
+
 ## APK ve backend paketi
 
 Kimlik `D01-20261122-R3`, Android versionCode 4. Güncel APK temiz teslim commit'inden derlenir; önceki sertifikayla uyumu ve adresleri denetlenir. Hedefli paket R2'nin hash'i doğrulanmış arşivini taban alır, mevcut `scenario_clip_generation.js` değişir ve `scenario_duration_draft.js` eklenir. R2 ile aynı input-generation modülü ve yaş/ölçüm/SDK yardımcıları hash ile korunur. `.env`, server.js, RAG, servis tanımı, GPU/worker dosyaları değiştirilmez.
