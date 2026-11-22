@@ -39,6 +39,8 @@ Temiz kopyada tam analiz, değişmeyen `video_analysis_screen.dart` (3) ve `d01_
 
 Temiz detached worktree sonucu: **81 mobil test**, **66 backend**, **10 dosya deposu kontrolü** geçti; teslime ait **21 dosyanın analizi temiz**. Clean logları aynı kanıt klasöründe `clean_{mobile_final,backend,store_checks,scoped_analyze,package_check}.log` adlarıyla tutulur. R2'de de görülen dev-only integration_test Java kaydı release derlemesinde engel olduğundan yalnız ignore edilen generated kayıt için tekrar üretilebilir `build_apk.ps1` eklendi; ürün kaynakları ve bağımlılık sürümleri değiştirilmez.
 
+Backend paketinin dört ek kontrollü geri alma testi gerçek dosya/servis sınırlarını izole ederek eski içeriğin/izin/sahipliğin geri gelmesini, yeni modül eklenmeden kesilen kurulumu ve sonradan değişmiş eski/yeni/korunan dosyalarda servis durmadan işlemin reddini doğrular. Gerçek sunucuda uygulama/rollback testi yapıldığı anlamına gelmez.
+
 ## APK ve backend paketi
 
 Kimlik `D01-20261122-R3`, Android versionCode 4. Güncel APK temiz teslim commit'inden derlenir; önceki sertifikayla uyumu ve adresleri denetlenir. Hedefli paket R2'nin hash'i doğrulanmış arşivini taban alır, mevcut `scenario_clip_generation.js` değişir ve `scenario_duration_draft.js` eklenir. R2 ile aynı input-generation modülü ve yaş/ölçüm/SDK yardımcıları hash ile korunur. `.env`, server.js, RAG, servis tanımı, GPU/worker dosyaları değiştirilmez.

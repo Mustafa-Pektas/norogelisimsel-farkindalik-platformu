@@ -6,8 +6,11 @@ $outputRoot = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
 Push-Location (Join-Path $sourceRoot 'mobile_skeleton')
 try {
+    $ErrorActionPreference = 'Continue' # Windows PowerShell treats Java stderr warnings as error records.
     & flutter pub get --offline
-    if ($LASTEXITCODE -ne 0) { throw 'Offline pub get failed.' }
+    $pubExit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($pubExit -ne 0) { throw 'Offline pub get failed.' }
     # Flutter currently retains this dev-only plugin in the ignored generated
     # Android registrant, although release excludes the plugin dependency.
     # Do not change the source/dependency configuration or another plugin.
@@ -22,8 +25,11 @@ try {
         }
         if ($after.Contains('dev.flutter.plugins.integration_test')) { throw 'Unexpected generated integration-test registration; inspect before release.' }
     }
+    $ErrorActionPreference = 'Continue'
     & flutter build apk --release --no-pub --build-name=1.0.1-D01-20261122-R3 --build-number=4 --dart-define=SCENARIO_SERVER_URL=http://31.77.69.171 --dart-define=D01_PILOT_SERVER_URL=https://31.77.69.171:18486
-    if ($LASTEXITCODE -ne 0) { throw 'R3 release build failed.' }
+    $buildExit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($buildExit -ne 0) { throw 'R3 release build failed.' }
     Copy-Item -LiteralPath 'build/app/outputs/flutter-apk/app-release.apk' -Destination (Join-Path $outputRoot 'APK-D01-20261122-R3.apk')
     git rev-parse HEAD | Set-Content -LiteralPath (Join-Path $outputRoot 'APK_SOURCE_COMMIT.txt') -Encoding ascii
 } finally { Pop-Location }

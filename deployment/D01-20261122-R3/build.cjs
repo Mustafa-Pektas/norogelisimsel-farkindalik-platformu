@@ -40,7 +40,7 @@ for(const name of ['scenario_age_group.js','generation_measurement.js','gemini_t
 for(const name of manifest.tests) fs.writeFileSync(path.join(stage,'checks/test',name),fs.readFileSync(path.join(root,'backend/test',name),'utf8').replace(/\r\n/g,'\n'));
 for(const name of ['duration_draft_existing_d01.json','d01_timeline_regression.json'])
   fs.copyFileSync(path.join(root,'backend/test/fixtures',name),path.join(stage,'checks/test/fixtures',name));
-for(const name of ['deploy.cjs','README.md']) fs.writeFileSync(path.join(stage,name),fs.readFileSync(path.join(__dirname,name),'utf8').replace(/\r\n/g,'\n'));
+for(const name of ['deploy.cjs','rollback.test.cjs','README.md']) fs.writeFileSync(path.join(stage,name),fs.readFileSync(path.join(__dirname,name),'utf8').replace(/\r\n/g,'\n'));
 fs.writeFileSync(path.join(stage,'DELIVERY_ID'),id+'\n');
 fs.writeFileSync(path.join(stage,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');
 const trackedSources={};for(const name of modules)trackedSources[name]=manifest.files[name]?.after ?? manifest.dependencies[name];
@@ -48,6 +48,7 @@ fs.writeFileSync(path.join(stage,'SOURCE.json'),JSON.stringify({deliveryId:id,gi
 const listing=[];function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,entry.name);if(entry.isDirectory())walk(p);else listing.push(p);}}walk(stage);
 fs.writeFileSync(path.join(stage,'PACKAGE_SHA256SUMS'),listing.map(p=>hash(p)+'  '+path.relative(stage,p).replace(/\\/g,'/')).join('\n')+'\n');
 execFileSync(process.execPath,[path.join(stage,'deploy.cjs'),'check',path.join(root,'backend')],{stdio:'inherit'});
+execFileSync(process.execPath,['--test',path.join(stage,'rollback.test.cjs')],{stdio:'inherit'});
 const archive=path.join(output,`backend-${id}.tar.gz`);execFileSync('tar',['-czf',archive,'-C',output,id]);
 fs.writeFileSync(path.join(output,`backend-${id}.sha256`),hash(archive)+`  backend-${id}.tar.gz\n`);
 fs.copyFileSync(path.join(stage,'README.md'),path.join(output,'README.md'));

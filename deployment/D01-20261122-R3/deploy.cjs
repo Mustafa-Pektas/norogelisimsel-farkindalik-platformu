@@ -87,7 +87,12 @@ function restore(backup) {
   assert(state.target === target && state.unit === unit, 'Wrong backup target.');
   sameProtected(state.protected);
   for (const name of names) {
-    if (state.files[name].existed) assert(hash(path.join(backup, name)) === state.files[name].hash, 'Backup hash mismatch.');
+    if (state.files[name].existed) {
+      assert(hash(path.join(backup, name)) === state.files[name].hash, 'Backup hash mismatch.');
+      const current = hash(path.join(target,name));
+      assert(current === manifest.files[name].after || current === state.files[name].hash,
+        'Scenario module changed since install; review before rollback.');
+    }
     else assert(!fs.existsSync(path.join(target,name)) || hash(path.join(target,name)) === manifest.files[name].after, 'New module changed since install; review before removal.');
   }
   systemctl('stop');
