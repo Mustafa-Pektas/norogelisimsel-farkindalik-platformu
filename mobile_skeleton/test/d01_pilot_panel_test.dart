@@ -57,6 +57,57 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  testWidgets('Delayed upload, queued worker and measured frames remain visible until result', (tester) async {
+    final upload = Completer<D01PilotStatus>();
+    var snapshot = {...pilotStatusJson(), 'stage': 'queued'};
+    final task = ControlledPilotTask()
+      ..onSubmit = (() => upload.future)
+      ..readStatus = () async => D01PilotStatus.fromJson(snapshot);
+    final api = ControlledPilotApi()..makeTask = () => task;
+    await mount(tester, api, interval: const Duration(milliseconds: 100));
+    await tap(tester, 'pilot-start');
+    expect(find.textContaining('Video yükleniyor'), findsOneWidget);
+    expect(tester.widget<LinearProgressIndicator>(find.byKey(const ValueKey('pilot-progress'))).value, isNull);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byKey(const ValueKey('pilot-wait-elapsed')), findsOneWidget);
+    upload.complete(D01PilotStatus.fromJson(snapshot));
+    await tester.pump();await tester.pump();
+    expect(find.textContaining('Worker bekleniyor'), findsOneWidget);
+    snapshot = {...pilotStatusJson(), 'stage': 'automatic_call'};
+    await tester.pump(const Duration(milliseconds: 100));await tester.pump();
+    expect(find.text('Ses analiz ediliyor.'), findsOneWidget);
+    expect(tester.widget<LinearProgressIndicator>(find.byKey(const ValueKey('pilot-progress'))).value, isNull);
+    snapshot = {...pilotStatusJson(), 'stage': 'tracking', 'processedFrames': 2, 'totalFrames': 5};
+    await tester.pump(const Duration(milliseconds: 100));await tester.pump();
+    expect(find.text('İşlenen kare: 2 / 5'), findsOneWidget);
+    expect(tester.widget<LinearProgressIndicator>(find.byKey(const ValueKey('pilot-progress'))).value, .4);
+    snapshot = pilotStatusJson('completed');
+    await tester.pump(const Duration(milliseconds: 100));await tester.pump();await tester.pump();
+    expect(find.textContaining('Pilot tamamlandı'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pilot-progress')), findsNothing);
+    expect(find.byKey(const ValueKey('pilot-wait-elapsed')), findsNothing);
+    await close(tester);
+  });
+
+  for (final terminal in ['failed', 'interrupted', 'connection_error']) {
+    testWidgets('Waiting indicator closes on $terminal', (tester) async {
+      final gate = Completer<D01PilotStatus>();
+      final task = ControlledPilotTask()..readStatus = () => gate.future;
+      final api = ControlledPilotApi()..makeTask = () => task;
+      await mount(tester, api);
+      await tap(tester, 'pilot-start');
+      expect(find.byKey(const ValueKey('pilot-progress')), findsOneWidget);
+      if (terminal == 'connection_error') {
+        gate.completeError(const D01PilotException('connection_error'));
+      } else {
+        gate.complete(D01PilotStatus.fromJson(pilotStatusJson(terminal)));
+      }
+      await tester.pump();await tester.pump();
+      expect(find.byKey(const ValueKey('pilot-progress')), findsNothing);
+      await close(tester);
+    });
+  }
+
   testWidgets('3,5 dk üstü video yüklenmez; uyarı görünür, sunucuya istek gitmez', (tester) async {
     final api = ControlledPilotApi();
     await mount(tester, api, duration: const Duration(minutes: 4, seconds: 12));

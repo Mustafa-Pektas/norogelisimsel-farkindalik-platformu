@@ -37,6 +37,16 @@ void main() {
   D01PilotResult automaticResult(Map<String,dynamic> json) => D01PilotResult.fromJson(json,
     expectedJobId:id,expectedVideoHash:fixture()['videoHash'] as String,
     expectedFastInput:const D01FastInput(targetPoint:[.3,.46]));
+  test('Target name and CPU audio runtime are bound to the uploaded request', () {
+    final json=automaticFixture('not_found');
+    json['callTiming']['name']='Ece';
+    json['callTiming']['audioRuntime']={'device':'cpu','computeType':'int8_float32'};
+    final r=D01PilotResult.fromJson(json,expectedJobId:id,expectedVideoHash:fixture()['videoHash'] as String,
+      expectedFastInput:const D01FastInput(targetName:'Ece',targetPoint:[.3,.46]));
+    expect(r.callTargetName,'Ece'); expect(r.audioDevice,'cpu'); expect(r.audioComputeType,'int8_float32');
+    expect(r.effectiveCallStart,isNull); expect(r.raw,isNotEmpty);
+    expect(()=>automaticResult(json),throwsA(isA<D01PilotException>()));
+  });
   test('Automatic timing uses effective call, leaves manual times empty and rejects inconsistent source', () {
     final json=automaticFixture('accepted');final r=automaticResult(json);
     expect(r.callStart,isNull);expect(r.effectiveCallStart,.401);expect(r.callTimingSource,'automatic_word_timing');
@@ -47,6 +57,15 @@ void main() {
       final unknown=automaticResult(automaticFixture(status));
       expect(unknown.raw.length,1);expect(unknown.effectiveCallStart,isNull);expect(unknown.raw.single.callStartDifference,isNull);
     }
+  });
+  test('CUDA audio runtime is accepted; unsupported compute type is rejected', () {
+    final json=automaticFixture('not_found');
+    json['callTiming']['audioRuntime']={'device':'cuda','computeType':'int8_float16'};
+    final r=automaticResult(json);
+    expect(r.audioDevice,'cuda');expect(r.audioComputeType,'int8_float16');
+    expect(r.effectiveCallStart,isNull);expect(r.raw,isNotEmpty);
+    json['callTiming']['audioRuntime']['computeType']='int8_float32';
+    expect(()=>automaticResult(json),throwsA(isA<D01PilotException>()));
   });
   testWidgets('Automatic word timing is shown without manual confirmation', (tester) async {
     final api=ControlledPilotApi();

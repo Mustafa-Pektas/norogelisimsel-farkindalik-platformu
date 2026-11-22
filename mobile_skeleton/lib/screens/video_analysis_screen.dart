@@ -324,8 +324,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
   }
 
   void _onVideoTick() {
-    if (!mounted || _controller == null || !_controller!.value.isInitialized)
+    if (!mounted || _controller == null || !_controller!.value.isInitialized) {
       return;
+    }
 
     if (!_isCustomVideo || !_customAnalysisDone) {
       if (_activeFinding != null) {
@@ -728,8 +729,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     } catch (_) {
       if (!mounted ||
           request != _analysisRequest ||
-          !identical(controller, _controller))
+          !identical(controller, _controller)) {
         return;
+      }
       setState(() {
         _isAnalyzing = false;
         _customAnalysisDone = false;
@@ -748,8 +750,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
   void _openFullscreen() {
     if (_openingVideo ||
         _controller == null ||
-        !_controller!.value.isInitialized)
+        !_controller!.value.isInitialized) {
       return;
+    }
     final findings = _isCustomVideo && _customAnalysisDone
         ? _customFindings
         : const <BehaviorFinding>[];
@@ -893,7 +896,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 child: ListTile(
                   key: const ValueKey('open-d01-pilot-analysis'),
                   leading: const Icon(Icons.science_outlined),
-                  title: const Text('Deneysel D01 baş hareketi analizi'),
+                  title: const Text('D01 · İsme tepki için baş hareketi analizi'),
                   subtitle: const Text(
                     'Ekip aracı · Kısa 24 FPS videoda yüz takibi, isteğe bağlı hedef ve çağrı işaretleri.',
                   ),

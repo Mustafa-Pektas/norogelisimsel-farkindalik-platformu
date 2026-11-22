@@ -9,6 +9,7 @@ class D01PilotException implements Exception {
     'fast_runtime_not_configured' =>
       'Sunucuda hızlı analiz ortamı veya yüz modeli yapılandırılmamış.',
     'invalid_target' => 'Hedef yüz noktası geçersiz. Videonun ilk karesinde çocuğun yüzünü yeniden belirtin.',
+    'cuda_inference_failed' => 'CUDA görüntü çıkarımı doğrulanamadı. Yerel işin stderr.log ve cuda_evidence.json kayıtlarını kontrol edin; CPU sonucu GPU kabulü sayılmadı.',
     'fast_cli_failed' =>
       'Hızlı analiz tamamlanamadı; yeni analiz otomatik başlatılmadı.',
     'unauthorized' => 'Ekip erişim anahtarı eksik veya geçersiz.',
@@ -100,9 +101,11 @@ class D01PilotStatus {
           ? json['profileId'] as String
           : null,
       interruptRequested = json['interruptRequested'] == true,
+      stage = json['stage'] is String ? json['stage'] as String : null,
       processedFrames = _count(json['processedFrames']),
       totalFrames = _count(json['totalFrames']) {
-    if ((json['code'] != null && json['code'] is! String) ||
+    if ((json['stage'] != null && (json['stage'] is! String || (json['stage'] as String).length > 80)) ||
+        (json['code'] != null && json['code'] is! String) ||
         (json['profileId'] != null && json['profileId'] is! String) ||
         (json.containsKey('interruptRequested') &&
             json['interruptRequested'] is! bool) ||
@@ -122,7 +125,7 @@ class D01PilotStatus {
     }
   }
   final String jobId, status;
-  final String? code, profileId;
+  final String? code, profileId, stage;
   final bool interruptRequested;
   final int? processedFrames, totalFrames;
   bool get terminal =>
@@ -170,13 +173,17 @@ class D01MotionCandidate {
 }
 
 class D01PilotResult {
+  String callTargetName = 'Deniz';
+  String? audioDevice, audioComputeType;
+  final Map<String, dynamic>? gpuEvidence;
   D01PilotResult.fromJson(
     Map<String, dynamic> json, {
     required String expectedJobId,
     String? expectedVideoHash,
     D01MarkedInput? expectedMarkedInput,
     D01FastInput? expectedFastInput,
-  }) : jobId = json['jobId'] is String ? json['jobId'] as String : '',
+  }) : gpuEvidence = json['gpuEvidence'] == null ? null : pilotMap(json['gpuEvidence']),
+       jobId = json['jobId'] is String ? json['jobId'] as String : '',
        profileId = json['profileId'] is String
            ? json['profileId'] as String
            : '',
@@ -397,7 +404,7 @@ class D01PilotResult {
       final a = _time(timing['startS']), b = _time(timing['endS']);
       final count = timing['matchCount'];
       if (timing['schemaVersion'] != 'd01-call-timing-1.0' ||
-          timing['name'] != 'Deniz' ||
+          timing['name'] != input.targetName ||
           timing['language'] != 'tr' ||
           !const [
             'accepted',
@@ -440,6 +447,13 @@ class D01PilotResult {
           kind == 'automatic_word_timing' && a == b) {
         bad();
       }
+      callTargetName = timing['name'] as String;
+      if (timing['audioRuntime'] != null) {
+        final runtime = pilotMap(timing['audioRuntime']);
+        if (!(runtime['device'] == 'cpu' && ['int8','int8_float32'].contains(runtime['computeType']) || runtime['device'] == 'cuda' && runtime['computeType'] == 'int8_float16' || runtime['device'] == null && runtime['computeType'] == null && ['failed','unavailable'].contains(status))) bad();
+      }
+      audioDevice = timing['audioRuntime']?['device'] as String?;
+      audioComputeType = timing['audioRuntime']?['computeType'] as String?;
       callTimingSource = kind as String;
       audioStatus = status as String;
       effectiveCallStart = a;

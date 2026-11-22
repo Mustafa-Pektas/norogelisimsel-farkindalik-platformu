@@ -83,7 +83,7 @@ class HttpD01PilotApi implements D01PilotApi {
       markedInput,
       fastInput == null ? null : D01FastInput(
         targetPoint: fastInput.targetPoint == null ? null : List<double>.unmodifiable(fastInput.targetPoint!),
-        callStart: fastInput.callStart, callEnd: fastInput.callEnd,
+        callStart: fastInput.callStart, callEnd: fastInput.callEnd, targetName: fastInput.targetName,
       ),
     );
   }
@@ -213,8 +213,10 @@ class _HttpPilotTask implements D01PilotTask {
       final fast = fastInput;
       if (fast != null) {
         upload.fields['method'] = 'mediapipe_pnp_flow';
-        if (fast.targetPoint != null)
+        upload.fields['targetName'] = fast.targetName;
+        if (fast.targetPoint != null) {
           upload.fields['targetPoint'] = jsonEncode(fast.targetPoint);
+        }
         if (fast.callStart != null) {
           upload.fields['callStartS'] = (fast.callStart!.inMilliseconds / 1000)
               .toStringAsFixed(3);

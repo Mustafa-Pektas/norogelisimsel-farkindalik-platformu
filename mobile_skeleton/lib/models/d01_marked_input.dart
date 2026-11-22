@@ -82,12 +82,13 @@ class D01MarkedInput {
 
 /// Optional initial face point and manual call marks. Never a child classifier.
 class D01FastInput {
-  const D01FastInput({this.targetPoint, this.callStart, this.callEnd});
+  const D01FastInput({this.targetPoint, this.callStart, this.callEnd, this.targetName = 'Deniz'});
+  final String targetName;
   final List<double>? targetPoint;
   final Duration? callStart, callEnd;
   bool validFor(Duration duration) {
     final point = targetPoint;
-    return (point == null ||
+    return RegExp(r"^[a-zA-ZçğıöşüÇĞİÖŞÜâîûÂÎÛ'-]{1,80}$").hasMatch(targetName) && (point == null ||
             point.length == 2 &&
                 point.every((v) => v.isFinite && v >= 0 && v <= 1)) &&
         ((callStart == null && callEnd == null) ||

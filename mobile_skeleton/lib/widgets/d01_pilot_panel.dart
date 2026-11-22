@@ -53,6 +53,7 @@ class D01PilotPanel extends StatefulWidget {
 
 class _D01PilotPanelState extends State<D01PilotPanel> {
   late final TextEditingController _key;
+  final _targetName = TextEditingController(text: 'Deniz');
   final _address = TextEditingController(text: HttpD01PilotApi.defaultAddress);
   D01PilotTask? _task;
   D01PilotResult? _result;
@@ -61,6 +62,7 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
   String _stage = 'idle';
   Duration? _callStart, _callEnd;
   Timer? _timer;
+  Timer? _progressTimer;
   final _elapsed = Stopwatch();
   final _visibleClock = Stopwatch();
   final _resultAnchor = GlobalKey();
@@ -91,6 +93,7 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
 
   double? _visibleElapsed;
   D01FastInput get _fastInput => D01FastInput(
+    targetName: _targetName.text.trim(),
     targetPoint: widget.userMarked && widget.targetPoint != null
         ? List<double>.unmodifiable(widget.targetPoint!)
         : null,
@@ -116,6 +119,7 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
     ++_generation;
     _timer?.cancel();
     _timer = null;
+    _progressTimer?.cancel();
     _task?.close();
     _task = null;
     widget.onBusyChanged?.call(false);
@@ -128,6 +132,28 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
 
   bool _current(int generation, D01PilotTask task) =>
       mounted && generation == _generation && identical(task, _task);
+  void _refreshProgress() {
+    _progressTimer?.cancel();
+    _progressTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || _task == null || !['uploading', 'running'].contains(_stage)) {
+        timer.cancel();
+        return;
+      }
+      setState(() {});
+    });
+  }
+
+  String get _analysisStage => switch (_status?.stage) {
+    'queued' => 'Worker bekleniyor (kuyrukta).',
+    'input_download' => 'Worker videoyu indiriyor.',
+    'preflight' => 'Video kontrol ediliyor.',
+    'automatic_call' => 'Ses analiz ediliyor.',
+    'model_load' => 'Analiz modeli hazırlanıyor.',
+    'tracking' => 'Görüntü analizi sürüyor.',
+    'candidates' => 'Hareket adayları hazırlanıyor.',
+    'finished' || 'reporting' => 'Sonuç API’ye aktarılıyor.',
+    _ => 'Pilot analiz işleniyor.',
+  };
   void _schedule() {
     _timer?.cancel();
     if (_task != null && !_polling && !_cancelling && _stage != 'error') {
@@ -184,6 +210,7 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
       _cancelAccepted = false;
       _cancelling = false;
     });
+    _refreshProgress();
     try {
       final status = await task.submit();
       if (!_current(generation, task)) {
@@ -336,6 +363,7 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
         _cancelAccepted = true;
         _stage = 'running';
       });
+      _refreshProgress();
     } catch (e) {
       if (_current(generation, task)) {
         setState(() {
@@ -497,6 +525,7 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
             ),
         ],
         const SizedBox(height: 12),
+        if (widget.fastAnalysis) TextField(key: const ValueKey('pilot-target-name'), controller: _targetName, enabled: !active, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Hedef isim (çağrıda kullanılan kelime)')),
         TextField(
           key: const ValueKey('pilot-address'),
           controller: _address,
@@ -533,7 +562,7 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
           'running' =>
             _cancelAccepted || _status?.interruptRequested == true
                 ? 'İptal istendi; sunucudaki işin kapanışı bekleniyor.'
-                : 'Pilot analiz işleniyor.',
+                : _analysisStage,
           'completed' =>
             'Pilot tamamlandı; bu bir davranış doğruluğu onayı değildir.',
           'cancelled' => 'Pilot işi kesildi.',
@@ -548,6 +577,18 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
                 ? 'Video hazır. Analizi açıkça başlatabilirsiniz.'
                 : 'Önce video seçip açın.',
         }, key: const ValueKey('pilot-stage')),
+        if (active && ['uploading', 'running'].contains(_stage)) ...[
+          LinearProgressIndicator(
+            key: const ValueKey('pilot-progress'),
+            value: _status?.stage == 'tracking' &&
+                    (_status?.totalFrames ?? 0) > 0 &&
+                    _status?.processedFrames != null
+                ? _status!.processedFrames! / _status!.totalFrames!
+                : null,
+          ),
+          Text('Geçen süre: ${_visibleClock.elapsed.inSeconds} sn',
+            key: const ValueKey('pilot-wait-elapsed')),
+        ],
         if (_status != null) SelectableText('İş kimliği: ${_status!.jobId}'),
         if (_stage == 'running')
           Text(
@@ -585,6 +626,7 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
                           _stage = 'running';
                           _message = null;
                         });
+                        _refreshProgress();
                         _poll();
                       },
                 child: const Text('Aynı işi yeniden takip et'),
@@ -602,6 +644,8 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
           'sunucudaki işi iptal etmez. Bağlantı kesilirse yeni iş otomatik başlatılmaz.',
         ),
         if (_result case final result?) ...[
+          if (result.gpuEvidence case final evidence?)
+            Text('CUDA görüntü çıkarımı: ${evidence["repnetCalls"]} 6D çağrısı · ${evidence["cudaNodes"]} CUDA düğümü', key: const ValueKey('pilot-cuda-evidence')),
           SizedBox(key: _resultAnchor, height: 12),
           if (_visibleElapsed != null)
             Text(
@@ -632,18 +676,19 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
                   ? 'Otomatik çağrı zamanı belirsiz; çağrıya göre değerlendirme yapılamaz.'
                   : result.callStart == null
                   ? 'Çağrı zamanı bilinmiyor; çağrıya göre değerlendirme yapılamaz.'
-                  : 'Kullanıcı çağrı işareti: ${_time(result.callStart)} – ${_time(result.callEnd)}',
+                  : 'Kullanıcı çağrı işareti: ${_time(result.callStart)} – ${_time(result.callEnd)}', key: const ValueKey('pilot-call-timing'),
             ),
+            if (result.audioDevice != null) Text('Ses: ${result.audioDevice} · ${result.audioComputeType}', key: const ValueKey('pilot-audio-device')),
             if (result.callTimingSource != null)
               Text(switch (result.audioStatus) {
-                'not_found' => 'Deniz kelimesi bulunamadı; bu, seslenme olmadığı anlamına gelmez.',
-                'ambiguous' => 'Birden fazla olası Deniz eşleşmesi var; çağrı zamanı seçilmedi.',
+                'not_found' => '${result.callTargetName} kelimesi bulunamadı; bu, seslenme olmadığı anlamına gelmez.',
+                'ambiguous' => 'Birden fazla olası ${result.callTargetName} eşleşmesi var; çağrı zamanı seçilmedi.',
                 'low_confidence' =>
                   'Kelime zamanlaması kabul kontrollerini karşılamadı.',
                 'unavailable' => 'Ses modeli veya bağımlılığı hazır değil; baş hareketi sonucu korundu.',
                 'failed' =>
                   'Ses adımı tamamlanamadı; baş hareketi sonucu korundu.',
-                _ => 'Deniz kelimesinin bulunması konuşanı, gerçek seslenmeyi veya çocuğun tepki verdiğini doğrulamaz.',
+                _ => '${result.callTargetName} kelimesinin bulunması konuşanı, gerçek seslenmeyi veya çocuğun tepki verdiğini doğrulamaz.',
               }),
             ExpansionTile(
               title: const Text('Ölçüm süreleri'),
@@ -730,6 +775,7 @@ class _D01PilotPanelState extends State<D01PilotPanel> {
   @override
   void dispose() {
     _stop();
+    _targetName.dispose();
     _address.dispose();
     _key.dispose();
     super.dispose();
