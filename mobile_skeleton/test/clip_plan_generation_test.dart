@@ -363,7 +363,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('scenario-view-clip-plan')), findsNothing);
     expect(tester.widget<Text>(find.byKey(const ValueKey('clip-plan-error'))).data, contains('9.0 sn'));
-    final header = find.text('Klip planının tam ham cevabı');
+    final header = find.text('Klip planının özgün sağlayıcı yanıtı');
     await tester.ensureVisible(header); await tester.tap(header); await tester.pumpAndSettle();
     expect(tester.widgetList<SelectableText>(find.byType(SelectableText)).map((widget) => widget.data), contains(raw));
     expect(service.jobs.single.disposals, 1);
@@ -380,7 +380,7 @@ void main() {
     service.jobs.last.answer.completeError(ScenarioGenerationFailure('Gemini HTTP 503'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('clip-plan-error')), findsOneWidget);
-    expect(find.text('Klip planının tam ham cevabı'), findsNothing);
+    expect(find.text('Klip planının özgün sağlayıcı yanıtı'), findsNothing);
     expect(find.textContaining(oldRaw), findsNothing);
   });
 

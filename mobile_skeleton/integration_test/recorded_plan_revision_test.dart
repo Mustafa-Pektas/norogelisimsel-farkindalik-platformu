@@ -66,10 +66,14 @@ void main() {
       await marker.writeAsString(jsonEncode({'plan':saved.plan.toJson(),'sourcePlanRaw':saved.sourcePlanRaw,
         'bindings':{for(final e in mappings.entries)e.key:e.value.toJson()}}),flush:true);
     }
+    await tap('clip-plan-raw-source');
+    expect(tester.widget<SelectableText>(find.byKey(const ValueKey('clip-plan-source-raw-text'))).data,original.sourcePlanRaw);
     await tap('scenario-view-clip-plan');
     await wait(find.byKey(const ValueKey('plan-revision-label')));
     final screen=tester.widget<ClipProductionPlanScreen>(find.byType(ClipProductionPlanScreen));
     expect(screen.providedPlan!.plan.toJson(),edited.toJson());
+    expect(screen.sourceContext!['edited'],true);
+    expect(screen.sourceContext!['sourcePlanRaw'],original.sourcePlanRaw);
     await tap('clip-missing-mapping:draft-alternative_1-1');
     await tap('copy-clip-prompt:draft-alternative_1-1');
     final c=edited.clips.firstWhere((c)=>c.id=='draft-alternative_1-1');

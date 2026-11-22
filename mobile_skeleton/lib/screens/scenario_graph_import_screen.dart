@@ -207,7 +207,7 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
             _clipPlanRaw = saved.plan.toJsonString();
             _sourcePlanRaw = saved.sourcePlanRaw;
             _planRevision = saved.revision;
-            _planRaw = _clipPlanRaw;
+            _planRaw = saved.sourcePlanRaw ?? _clipPlanRaw;
             _planSourceRequest = request;
             _draftNotice = 'Senaryo, graf ve klip planı aynı kimliklerle yüklendi.';
           }
@@ -824,6 +824,7 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
     if (edited == null || !mounted) return;
     setState(() {
       _clipPlan=edited.plan; _clipPlanRaw=edited.plan.toJsonString();
+      _planRaw=edited.sourcePlanRaw;
       _sourcePlanRaw=edited.sourcePlanRaw; _planRevision=edited.revision; ++_workspaceRevision;
     });
     await _saveDraft();
@@ -843,7 +844,8 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
             if (_editorResult != null) ..._editorResult!.toJson(),
             'request':_planSourceRequest!.toJson(),
             'originalSource': 'model_output', 'source': _planRevision > 0 || _generationEdited ? 'model_output_edited' : 'model_output',
-            'edited': _generationEdited, 'editorJson': _json.text, 'planId': _clipPlan!.planId,
+            'edited': _planRevision > 0 || _generationEdited, 'scenarioEdited':_generationEdited,
+            'editorJson': _json.text, 'planId': _clipPlan!.planId,
             'inputType': _isScenario ? 'scenario' : 'graph', 'graph': _planGraph!.toJson()})));
     } finally {
       _openingPlan = false;
@@ -1099,8 +1101,8 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
                 TextButton(key: const ValueKey('cancel-clip-plan'), onPressed: _cancelPlan,
                   child: const Text('Plan beklemesini durdur')),
               if (_planRaw != null)
-                ExpansionTile(title: const Text('Klip planının tam ham cevabı'), children: [
-                  SizedBox(height: 180, child: SingleChildScrollView(child: SelectableText(_planRaw!))),
+                ExpansionTile(key:const ValueKey('clip-plan-raw-source'), title: const Text('Klip planının özgün sağlayıcı yanıtı'), children: [
+                  SizedBox(height: 180, child: SingleChildScrollView(child: SelectableText(_planRaw!,key:const ValueKey('clip-plan-source-raw-text')))),
                   TextButton(onPressed: () => _copyRawText(_planRaw!), child: const Text('Ham planı kopyala')),
                   Text(_planError != null
                     ? 'Reddedilen ham yanit: gecerli veya kaydedilmis plan degildir.'
