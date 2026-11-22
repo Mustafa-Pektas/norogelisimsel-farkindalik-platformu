@@ -723,7 +723,19 @@ class _ClipDetails extends StatelessWidget {
         _field('Başlangıç durumu', clip.initialState),
         _field('Bitiş durumu', clip.finalState),
         videoControls,
-        _field('Tam üretim promptu', plan.visualPromptFor(clip)),
+        _field('Birleşik video üretim promptu — görüntü ve ses', plan.combinedPromptFor(clip)),
+        OutlinedButton.icon(key:ValueKey('copy-clip-combined:${clip.id}'),
+          onPressed:clip.voiceoverInstructions == null ? null : () async {
+            try {
+              await Clipboard.setData(ClipboardData(text:plan.combinedPromptFor(clip)));
+              if(context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Birleşik video promptu kopyalandı.')));
+            } catch (_) {
+              if(context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Birleşik prompt kopyalanamadı. Tekrar deneyin.')));
+            }
+          },icon:const Icon(Icons.copy),label:const Text('Birleşik video promptunu kopyala')),
+        if(clip.voiceoverInstructions == null)
+          const Text('Birleşik prompt hazır değil: ayrı ses yönergesi eksik.'),
+        _field('Ayrı görsel üretim promptu', plan.visualPromptFor(clip)),
         if (clip.voiceoverInstructions != null)
           _field('Ayrı seslendirme yönergeleri', clip.voiceoverInstructions!),
         if (clip.voiceoverInstructions == null)
@@ -762,7 +774,7 @@ class _ClipDetails extends StatelessWidget {
             }
           },
           icon: const Icon(Icons.copy),
-          label: const Text('Promptu kopyala'),
+          label: const Text('Görsel promptunu kopyala'),
         ),
       ],
     ),
@@ -910,17 +922,12 @@ String planPromptText(ScenarioGraph graph, ScenarioClipPlan plan) {
   plan.validateAgainst(graph);
   return [
     'Plan: ${plan.planId} / Senaryo: ${plan.scenarioId}',
-    plan.authoringNote, 'Süreklilik:\n${plan.continuityNotes}',
-    if (plan.d01CallTiming != null)
-      for (final call in plan.d01CallTiming!)
-        'Planlanan D01 çağrı bitişi: ${call.clipId}, klip içinde ${call.callEndS} sn (ölçüm değil)',
-    if (plan.visualSuggestions != null) 'Üretilmiş görsel öneriler:\n${plan.visualSuggestions}',
+    plan.authoringNote,
+    'Her klip ayrı video üretim işidir. Alternatif yolları aynı izleme içinde birleştirmeyin.',
     for (final scene in graph.scenes)
       for (final clip in plan.clipsForScene(scene.id))
         'Sahne: ${scene.id} / Davranışlar: ${graph.behaviorIdsFor(scene).join(', ')} / Klip: ${clip.id} / Sıra: ${clip.orderInScene} / Hedef süre: ${clip.targetDurationS} s\n'
-        'Eylem:\n${clip.plannedAction}\nBaşlangıç:\n${clip.initialState}\nBitiş:\n${clip.finalState}\n'
-        'Görsel üretim promptu:\n${plan.visualPromptFor(clip)}\n'
-        'Ayrı seslendirme yönergeleri:\n${clip.voiceoverInstructions ?? 'Belirtilmedi'}',
+        'Birleşik video üretim promptu:\n${plan.combinedPromptFor(clip)}',
   ].join('\n\n');
 }
 

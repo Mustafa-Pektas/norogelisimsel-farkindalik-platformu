@@ -1,3 +1,4 @@
+import 'scenario_action_contract.dart' as actions;
 import 'dart:convert';
 
 import 'scenario_graph.dart';
@@ -13,7 +14,7 @@ class ScenarioInputAlternative {
     required this.title,
     required this.continuation,
     required this.ending,
-    this.outcomeKey,
+    this.outcomeKey, this.events,
     List<String>? behaviorIds,
   }) : behaviorIds = behaviorIds == null ? null : List.unmodifiable(behaviorIds) {
     _text(title, 'Alternatif başlığı');
@@ -22,11 +23,12 @@ class ScenarioInputAlternative {
   }
 
   factory ScenarioInputAlternative.fromJson(Map<String, dynamic> json) {
-    _onlyFields(json, const {'title', 'continuation', 'ending', 'behaviorIds', 'outcomeKey'}, 'Alternatif');
+    _onlyFields(json, const {'title', 'continuation', 'ending', 'behaviorIds', 'outcomeKey', 'events'}, 'Alternatif');
     return ScenarioInputAlternative(
       title: _readText(json, 'title'),
       continuation: _readText(json, 'continuation'),
       ending: _readText(json, 'ending'),
+      events: readEvents(json['events']),
       outcomeKey: json['outcomeKey'] == null ? null : _readText(json, 'outcomeKey'),
       behaviorIds: readScenarioBehaviorIds(json['behaviorIds'], optional: true),
     );
@@ -36,6 +38,7 @@ class ScenarioInputAlternative {
   final String continuation;
   final String ending;
   final String? outcomeKey;
+  final List<ScenarioScene>? events;
   final List<String>? behaviorIds;
 }
 
@@ -162,7 +165,7 @@ class ScenarioInput {
     required List<ScenarioInputAlternative> alternatives,
     List<ScenarioBehaviorRef>? behaviors, this.structure = 'branched', List<String>? commonBehaviorIds,
     List<ScenarioNarrativeScene> linearScenes = const [],
-    List<ScenarioStage>? stages,
+    List<ScenarioStage>? stages, this.eventStructureVersion, this.commonEvents, this.closingEvents, this.continuity,
   }) : alternatives = List.unmodifiable(alternatives), linearScenes = List.unmodifiable(linearScenes),
        commonBehaviorIds = commonBehaviorIds == null ? null : List.unmodifiable(commonBehaviorIds),
        stages = stages == null ? null : List.unmodifiable(stages),
@@ -216,7 +219,7 @@ class ScenarioInput {
     } else if (this.behaviors.length != 1 || structure != 'branched') {
       throw const FormatException('Çoklu/doğrusal içerik 1.1 şeması gerektirir.');
     }
-    if (structure == 'branched' && this.behaviors.length > 1) {
+    if (eventStructureVersion == null && structure == 'branched' && this.behaviors.length > 1) {
       if (this.stages == null || this.stages!.length != this.behaviors.length) {
         throw const FormatException('Çoklu davranış için stages zorunlu ve eksiksiz olmalıdır.');
       }
@@ -241,6 +244,44 @@ class ScenarioInput {
     } else if (this.stages != null) {
       throw const FormatException('stages yalnız çoklu dallı anlatıda kullanılabilir.');
     }
+    if (eventStructureVersion != null) {
+      eventGraph();
+    } else if (commonEvents != null || closingEvents != null || continuity != null || this.alternatives.any((a) => a.events != null)) {
+      throw const FormatException('Olay listeleri sürüm gerektirir.');
+    }
+  }
+
+  ScenarioGraph eventGraph() {
+    final scenes = <ScenarioScene>[];
+    final transitions = <ScenarioTransition>[];
+    final endIds = <String>[];
+      final common = commonEvents, closing = closingEvents;
+      if (!['1.0','2.0'].contains(eventStructureVersion) || structure != 'branched' || common == null || common.isEmpty || closing == null ||
+          alternatives.any((a) => a.events == null || a.events!.isEmpty) || closing.any((e) => e.eventPhase != 'closure')) {
+        throw const FormatException('Olay sözleşmesi eksik/geçersiz; anlatı otomatik bölünmedi.');
+      }
+      void link(ScenarioScene a, ScenarioScene b, [String? label]) {
+        transitions.add(ScenarioTransition(fromSceneId:a.id,toSceneId:b.id,description:label ?? b.title ?? b.description,label:label));
+      }
+      void chain(List<ScenarioScene> events) {
+        scenes.addAll(events);
+        for (var i=1;i<events.length;i++) { link(events[i-1],events[i]); }
+      }
+      if (common.take(common.length-1).any((e) => e.eventPhase == 'name_call') || alternatives.any((a) => a.events!.skip(1).any((e) => e.eventPhase == 'name_call'))) throw const FormatException('Çağrı ortak olayların sonunda veya alternatifin başında olmalı.');
+      chain(common);
+      for (final a in alternatives) {
+        chain(a.events!); link(common.last,a.events!.first,a.title);
+        if (closing.isNotEmpty) { link(a.events!.last,closing.first); }
+        else { endIds.add(a.events!.last.id); }
+      }
+      chain(closing);
+      if (closing.isNotEmpty) endIds.add(closing.last.id);
+
+    return ScenarioGraph(schemaVersion:schemaVersion,scenarioId:scenarioId,title:title,language:language,
+      ageMonths:ageMonths,ageGroup:ageGroup,behaviorId:behaviorId,cardVersion:cardVersion,behaviors:behaviors,
+      eventStructureVersion:eventStructureVersion,continuity:continuity,startSceneId:commonEvents!.first.id,scenes:scenes,
+      transitions:transitions,endSceneIds:endIds,
+      authoringNote:'Kaynak: ${source.name}; açık olay sıralarından dönüştürülen üretim taslağı. Gözlenmiş video değildir.');
   }
 
   factory ScenarioInput.fromJson(Map<String, dynamic> json) {
@@ -261,7 +302,7 @@ class ScenarioInput {
       'commonStart',
       'alternatives',
       'behaviors', 'structure', 'commonBehaviorIds', 'linearScenes',
-      'stages',
+      'stages', 'eventStructureVersion', 'commonEvents', 'closingEvents', 'continuity',
     }, 'Senaryo girdisi');
     final age = json['ageMonths'];
     final ageGroup = schemaVersion == '1.2' ? ScenarioAgeGroup.fromJson(json['ageGroup']) : null;
@@ -320,7 +361,8 @@ class ScenarioInput {
       commonBehaviorIds: readScenarioBehaviorIds(json['commonBehaviorIds'], optional: true),
       linearScenes: [for (final entry in json['linearScenes'] as List? ?? [])
         ScenarioNarrativeScene.fromJson(_object(entry, 'Anlatı sahnesi'))],
-      stages: stages,
+      stages: stages, eventStructureVersion: json['eventStructureVersion'] as String?,continuity:actions.freezeActionMap(json['continuity']),
+      commonEvents: readEvents(json['commonEvents']), closingEvents: readEvents(json['closingEvents']),
     );
   }
 
@@ -350,6 +392,9 @@ class ScenarioInput {
   final List<String>? commonBehaviorIds;
   final List<ScenarioNarrativeScene> linearScenes;
   final List<ScenarioStage>? stages;
+  final String? eventStructureVersion;
+  final Map<String,dynamic>? continuity;
+  final List<ScenarioScene>? commonEvents, closingEvents;
 }
 
 void _text(String value, String field) {
@@ -385,4 +430,17 @@ void _onlyFields(
       '$context desteklenmeyen alan içeriyor: ${unknown.join(', ')}.',
     );
   }
+}
+
+List<ScenarioScene>? readEvents(Object? raw) {
+  if (raw == null) return null;
+  if (raw is! List) throw const FormatException('Olay listesi gerekli.');
+  return List.unmodifiable(raw.map((e) {
+    final value = _object(e,'Olay');
+    _onlyFields(value, {'id','title','description','behaviorIds','eventPhase','production'}, 'Olay');
+    if (value['eventPhase'] is! String || value['title'] is! String || value['behaviorIds'] is! List) {
+      throw const FormatException('Olay fazı, başlığı ve davranış ilişkisi gerekli.');
+    }
+    return ScenarioScene.fromJson(value);
+  }));
 }

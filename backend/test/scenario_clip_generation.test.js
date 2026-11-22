@@ -7,7 +7,7 @@ const request = { behaviorId: 'D01', cardVersion: '0.2', ageMonths: 31,
   sceneContext: 'Deniz evde küplerle oynuyor.', additionalInstructions: null };
 const graph = { schemaVersion: '1.0', scenarioId: 'server-story', title: 'Taslak', language: 'tr',
   behaviorId: 'D01', cardVersion: '0.2', ageMonths: 31, startSceneId: 'start',
-  scenes: ['start', 'a', 'b'].map(id => ({ id, description: `Sahne ${id}` })),
+  scenes: ['start', 'a', 'b'].map(id => ({ id, description: id === 'start' ? 'Hazırlık oyunu. Anne adını söyler.' : `Sahne ${id}` })),
   transitions: ['a', 'b'].map(id => ({ fromSceneId: 'start', toSceneId: id, description: id })),
   endSceneIds: ['a', 'b'] };
 const input = { request, graph, planId: 'generated-controlled-1' };

@@ -32,11 +32,11 @@ List<String> _paths(ScenarioGenerationRequest request) {
   }
   return paths;
 }
-String _raw(ScenarioGenerationRequest request) => ' \n${jsonEncode({
+String _raw(ScenarioGenerationRequest request) => request.eventStructureVersion == null ? ' \n${jsonEncode({
   'structure': request.linear ? 'linear26' : 'branched', 'commonStart': '  Ortak anlatı.  ',
   if (request.linear) 'linearScenes': [for (var i = 0; i < 26; i++) {
     'title': 'Sahne ${i + 1}', 'description': '  Sahne anlatısı ${i + 1}.  ',
-    'behaviorIds': [request.behaviors[i % request.behaviors.length].behaviorId],
+    'behaviorIds': [i < 3 ? 'D01' : request.behaviors[1 + (i % (request.behaviors.length-1))].behaviorId],
   }] else 'commonBehaviorIds': request.behaviors.map((ref) => ref.behaviorId).toList(),
   if (!request.linear) 'stages': [for (var i = 0; i < request.behaviors.length; i++) {
     'stageIndex': i + 1, 'behaviorId': request.behaviors[i].behaviorId,
@@ -49,7 +49,20 @@ String _raw(ScenarioGenerationRequest request) => ' \n${jsonEncode({
     'outcomeKey': path, 'title': path, 'continuation': 'Continue $path',
     'ending': 'End $path', 'behaviorIds': request.behaviors.map((ref) => ref.behaviorId).toList(),
   }],
-})}\n ';
+})}\n ' : _eventRaw(request);
+String _eventRaw(ScenarioGenerationRequest r) {
+  Map<String,Object> event(String id,String phase,List<String> ids) => {'id':id,'title':id,
+    'description':'Controlled event $id','behaviorIds':ids,'eventPhase':phase};
+  final ids=r.behaviors.map((b)=>b.behaviorId).toList();
+  return jsonEncode({'structure':'branched','eventStructureVersion':'1.0','commonStart':'Controlled common events',
+    'commonBehaviorIds':ids,'commonEvents':[event('start','preparation',ids),event('call','name_call',['D01'])],
+    'closingEvents':[event('close','closure',ids)],'alternatives':[for(final label in ['observed','not_observed']) {
+      'title':label,'continuation':'Controlled $label','ending':'Shared close','behaviorIds':ids,
+      'events':[event('response_$label','response_observation',['D01']),
+        event('object_$label','continuation',['D02']),event('task_$label','continuation',['D03'])],
+    }]});
+}
+
 class _Store extends ScenarioDraftStore {
   ScenarioWorkspaceDraft? value;
   @override
@@ -90,9 +103,10 @@ class _Plans implements ClipPlanGenerationService {
       if (request.request.ageGroup != null) 'ageGroup': request.request.ageGroup!.toJson(),
       'planId': request.planId, 'scenarioId': request.graph.scenarioId,
       'authoringNote': 'İncelenmedi.', 'continuityNotes': 'Aynı karakter ve ortam.', 'visualSuggestions': 'Üretilmiş görsel öneri.',
-      'd01CallTiming': [{'clipId': 'clip-start', 'callEndS': 3}],
-      'clips': [for (final scene in request.graph.scenes) {
-        'id': 'clip-${scene.id}', 'sceneId': scene.id, 'orderInScene': 1, 'targetDurationS': 8,
+      'd01CallTiming': [{'clipId': request.graph.eventStructureVersion == null ? 'clip-start' : 'clip-call', 'callEndS': 8}],
+      'clips': [for (final scene in request.graph.scenes)
+        for(var n=1;n<=(scene.eventPhase=='response_observation'?2:1);n++) {
+        'id': 'clip-${scene.id}${n==1?'':'-2'}', 'sceneId': scene.id, 'orderInScene': n, 'targetDurationS': scene.eventPhase=='response_observation'?5:8,
         'plannedAction': scene.description, 'initialState': 'Önce', 'finalState': 'Sonra',
         'productionPrompt': '  Tam görsel prompt ${scene.id}  ', 'voiceoverInstructions': 'Ayrı ses yönergesi.',
       }],
@@ -237,30 +251,13 @@ void main() {
       if (linear) {
         expect(find.byKey(const ValueKey('narrative-scene:scene_26')), findsOneWidget);
       } else {
-        var current = producedGraph.startSceneId;
-        const choices = ['atypical', 'typical', 'atypical'];
-        for (var i = 0; i < choices.length; i++) {
-          current = producedGraph.transitions.singleWhere((edge) => edge.fromSceneId == current && edge.label == choices[i]).toSceneId;
-          expect(producedGraph.scenes.singleWhere((scene) => scene.id == current).behaviorIds,
-            [producedRequest.behaviors[i].behaviorId]);
+        expect(producedGraph.eventStructureVersion,'1.0');
+        expect(producedGraph.eventPaths(),hasLength(2));
+        expect(producedGraph.scenes.where((s)=>s.eventPhase=='name_call'),hasLength(1));
+        for(final path in producedGraph.eventPaths()) {
+          expect(path.where((id)=>producedGraph.scenes.singleWhere((s)=>s.id==id).behaviorIds!.contains('D02')).length,greaterThan(0));
+          expect(path.last,'close');
         }
-        final leafCard = find.byKey(ValueKey('narrative-scene:$current'));
-        final tile = find.descendant(of: leafCard, matching: find.byType(ExpansionTile));
-        final header = find.descendant(of: tile, matching: find.byType(ListTile)).first;
-        await tester.ensureVisible(header); await tester.pumpAndSettle();
-        expect(header.hitTestable(), findsOneWidget);
-        await tester.tap(header); await tester.pumpAndSettle();
-        expect(find.descendant(of: leafCard, matching: find.text(producedGraph.scenes.singleWhere((scene) => scene.id == current).description)), findsOneWidget);
-        final endId = producedGraph.transitions.singleWhere((edge) => edge.fromSceneId == current).toSceneId;
-        expect(producedGraph.endSceneIds, contains(endId));
-        final ending = narrative.alternatives.singleWhere((alternative) => alternative.outcomeKey == '-D01+D02-D03').ending;
-        expect(producedGraph.scenes.singleWhere((scene) => scene.id == endId).description, ending);
-        final endCard = find.byKey(ValueKey('narrative-scene:$endId'));
-        final endHeader = find.descendant(of: endCard, matching: find.byType(ListTile)).first;
-        await tester.ensureVisible(endHeader); await tester.pumpAndSettle();
-        expect(endHeader.hitTestable(), findsOneWidget);
-        await tester.tap(endHeader); await tester.pumpAndSettle();
-        expect(find.descendant(of: endCard, matching: find.text(ending)), findsOneWidget);
       }
       await _tap(tester,'studio-continue-result'); await _tap(tester,'scenario-accept-result');
       await _tap(tester,'scenario-import-validate');
@@ -275,8 +272,8 @@ void main() {
       final editor = tester.widget<TextField>(find.byKey(const ValueKey('scenario-import-json'))).controller!.text;
       expect(ScenarioInput.fromJsonString(editor).behaviors,hasLength(3));
       await _tap(tester,'scenario-request-clip-plan'); expect(plans.requests,hasLength(1));
-      expect(plans.requests.single.graph.scenes.length,linear ? 26 : 23);
-      expect(plans.requests.single.graph.endSceneIds, hasLength(linear ? 1 : 8));
+      expect(plans.requests.single.graph.scenes.length,linear ? 26 : 9);
+      expect(plans.requests.single.graph.endSceneIds, hasLength(1));
       await _tap(tester,'scenario-view-clip-plan');
       final screen = tester.widget<ClipProductionPlanScreen>(find.byType(ClipProductionPlanScreen));
       expect(screen.videoStore, same(videos));
@@ -286,7 +283,7 @@ void main() {
       final title = find.descendant(of:find.byKey(const ValueKey('clip-scene:start')),matching:find.byType(ListTile));
       await tester.ensureVisible(title); await tester.tap(title); await tester.pumpAndSettle();
       await _tap(tester,'copy-clip-prompt:clip-start');
-      expect(copied,'  Tam görsel prompt start  ');
+      expect(copied,screen.providedPlan!.plan.visualPromptFor(screen.providedPlan!.plan.clipsForScene('start').first));
       expect(find.text('Ayrı seslendirme yönergeleri'),findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink()); await tester.pumpAndSettle(); expect(tester.takeException(),isNull);
     });

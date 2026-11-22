@@ -42,10 +42,15 @@ class ScenarioProductionSettings {
 class ScenarioGenerationRequest {
   ScenarioGenerationRequest({required this.behaviorId, required this.cardVersion,
     this.ageMonths, this.ageGroup, required this.sceneContext, this.additionalInstructions,
-    List<ScenarioBehaviorRef>? behaviors, this.production, this._extendedContract = false})
+    List<ScenarioBehaviorRef>? behaviors, this.production, this.eventStructureVersion, this._extendedContract = false})
       : behaviors = List.unmodifiable(behaviors ?? [ScenarioBehaviorRef(behaviorId: behaviorId, cardVersion: cardVersion)]) {
     if ((ageMonths == null) == (ageGroup == null)) {
       throw const FormatException('Tek bir yaş grubu veya geçmiş tam ay değeri gerekli.');
+    }
+    if (eventStructureVersion != null && (!['1.0','2.0'].contains(eventStructureVersion) || production?.structure == 'linear26')) throw const FormatException('Olay sözleşmesi sürümü geçersiz.');
+    if(eventStructureVersion=='2.0'&&production==null) throw const FormatException('Action contract requires production goals.');
+    if(eventStructureVersion=='2.0'&&this.behaviors.any((b)=>b.behaviorId=='D01')&&production!.maxClipDurationS<2) {
+      throw const FormatException('D01 action contract keeps the 2-second call slot; clip limit must be at least 2 seconds.');
     }
     final matches = BehaviorCards.all.where((card) => card.id == behaviorId);
     if (matches.isEmpty || matches.single.cardVersion != cardVersion) {
@@ -79,8 +84,9 @@ class ScenarioGenerationRequest {
   final String? additionalInstructions;
   final List<ScenarioBehaviorRef> behaviors;
   final ScenarioProductionSettings? production;
+  final String? eventStructureVersion;
   final bool _extendedContract;
-  bool get extended => ageGroup != null || _extendedContract || behaviors.length > 1 || production != null;
+  bool get extended => eventStructureVersion != null || ageGroup != null || _extendedContract || behaviors.length > 1 || production != null;
   bool get linear => production?.structure == 'linear26';
   List<BehaviorCard> get cards => [for (final ref in behaviors)
     BehaviorCards.all.firstWhere((card) => card.id == ref.behaviorId)];
@@ -90,7 +96,7 @@ class ScenarioGenerationRequest {
     }
     if (json['requestVersion'] == '3.0') {
       final refs = readScenarioBehaviors(json['behaviors']);
-      if (refs == null || json.keys.any((key) => !['requestVersion','behaviors','ageGroup','sceneContext','additionalInstructions','production'].contains(key)) ||
+      if (refs == null || json.keys.any((key) => !['requestVersion','behaviors','ageGroup','sceneContext','additionalInstructions','production','eventStructureVersion'].contains(key)) ||
           json['sceneContext'] is! String ||
           (json['additionalInstructions'] != null && json['additionalInstructions'] is! String)) {
         throw const FormatException('Üretim isteği v3 alanları geçersiz.');
@@ -98,11 +104,12 @@ class ScenarioGenerationRequest {
       return ScenarioGenerationRequest(behaviorId: refs.first.behaviorId, cardVersion: refs.first.cardVersion,
         behaviors: refs, ageGroup: ScenarioAgeGroup.fromJson(json['ageGroup']), sceneContext: json['sceneContext'] as String,
         additionalInstructions: json['additionalInstructions'] as String?,
+        eventStructureVersion: json['eventStructureVersion'] as String?,
         production: json['production'] == null ? null : ScenarioProductionSettings.fromJson(Map<String,dynamic>.from(json['production'] as Map)));
     }
     if (json['requestVersion'] == '2.0') {
       final refs = readScenarioBehaviors(json['behaviors']);
-      if (refs == null || json.keys.any((key) => !['requestVersion','behaviors','ageMonths','sceneContext','additionalInstructions','production'].contains(key)) ||
+      if (refs == null || json.keys.any((key) => !['requestVersion','behaviors','ageMonths','sceneContext','additionalInstructions','production','eventStructureVersion'].contains(key)) ||
           json['ageMonths'] is! int || json['sceneContext'] is! String ||
           (json['additionalInstructions'] != null && json['additionalInstructions'] is! String)) {
         throw const FormatException('Üretim isteği v2 alanları geçersiz.');
@@ -110,6 +117,7 @@ class ScenarioGenerationRequest {
       return ScenarioGenerationRequest(behaviorId: refs.first.behaviorId, cardVersion: refs.first.cardVersion,
         behaviors: refs, extendedContract: true, ageMonths: json['ageMonths'] as int, sceneContext: json['sceneContext'] as String,
         additionalInstructions: json['additionalInstructions'] as String?,
+        eventStructureVersion: json['eventStructureVersion'] as String?,
         production: json['production'] == null ? null : ScenarioProductionSettings.fromJson(Map<String,dynamic>.from(json['production'] as Map)));
     }
     if (json.keys.any((key) => !['behaviorId','cardVersion','ageMonths','sceneContext','additionalInstructions'].contains(key)) ||
@@ -129,10 +137,12 @@ class ScenarioGenerationRequest {
     'requestVersion': '3.0', 'behaviors': behaviors.map((ref) => ref.toJson()).toList(),
     'ageGroup': ageGroup!.toJson(), 'sceneContext': sceneContext, 'additionalInstructions': additionalInstructions,
     if (production != null) 'production': production!.toJson(),
+    if (eventStructureVersion != null) 'eventStructureVersion': eventStructureVersion,
   } : extended ? {
     'requestVersion': '2.0', 'behaviors': behaviors.map((ref) => ref.toJson()).toList(),
     'ageMonths': ageMonths, 'sceneContext': sceneContext, 'additionalInstructions': additionalInstructions,
     if (production != null) 'production': production!.toJson(),
+    if (eventStructureVersion != null) 'eventStructureVersion': eventStructureVersion,
   } : {
     'behaviorId': behaviorId, 'cardVersion': cardVersion, 'ageMonths': ageMonths,
     'sceneContext': sceneContext, 'additionalInstructions': additionalInstructions,
@@ -162,6 +172,7 @@ class ScenarioGenerationRequest {
       decoded = decoded['scenarioInput'] as Map<String, dynamic>;
       changes.add('Tek scenarioInput sarmalayıcısı açıldı.');
     }
+    if (decoded['eventStructureVersion'] != eventStructureVersion) throw const FormatException('İstenen olay sözleşmesi yanıtta eksik/uyumsuz.');
     final metadata = <String, Object>{
       'schemaVersion': ageGroup != null ? '1.2' : extended ? '1.1' : ScenarioGraph.currentSchemaVersion,
       'scenarioId': scenarioId,

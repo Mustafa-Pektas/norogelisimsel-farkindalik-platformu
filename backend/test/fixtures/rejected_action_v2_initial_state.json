@@ -1,0 +1,93 @@
+{
+  "sourceSha256": "ebcf367850e1c6528d0d13a4490938e8240ddc6cb7a654324f2999229d52572a",
+  "continuity": {
+    "entities": [
+      {
+        "id": "child_deniz",
+        "role": "child",
+        "appearance": "Açık mavi düz üst ve lacivert pantolon giyen 30 aylık çocuk."
+      },
+      {
+        "id": "adult_mother",
+        "role": "adult",
+        "appearance": "Arka sağda duran anne."
+      },
+      {
+        "id": "obj_red_cube",
+        "role": "object",
+        "appearance": "Kırmızı küp blok."
+      },
+      {
+        "id": "obj_blue_cube",
+        "role": "object",
+        "appearance": "Mavi küp blok."
+      },
+      {
+        "id": "obj_yellow_block",
+        "role": "object",
+        "appearance": "Sarı dikdörtgen blok."
+      },
+      {
+        "id": "obj_green_prism",
+        "role": "object",
+        "appearance": "Yeşil üçgen prizma."
+      },
+      {
+        "id": "env_room",
+        "role": "environment",
+        "appearance": "Oturma odası halı zemin."
+      }
+    ],
+    "initialState": [
+      {
+        "entityId": "child_deniz",
+        "property": "posture",
+        "value": "sitting"
+      },
+      {
+        "entityId": "child_deniz",
+        "property": "gazeTarget",
+        "value": "obj_red_cube"
+      },
+      {
+        "entityId": "adult_mother",
+        "property": "posture",
+        "value": "standing"
+      },
+      {
+        "entityId": "obj_red_cube",
+        "property": "status",
+        "value": "on_floor"
+      },
+      {
+        "entityId": "obj_blue_cube",
+        "property": "status",
+        "value": "on_floor"
+      },
+      {
+        "entityId": "obj_yellow_block",
+        "property": "status",
+        "value": "on_floor"
+      },
+      {
+        "entityId": "obj_green_prism",
+        "property": "status",
+        "value": "on_floor"
+      }
+    ],
+    "nameCall": {
+      "speakerId": "adult_mother",
+      "childId": "child_deniz",
+      "name": "Deniz"
+    }
+  },
+  "expectedMissingFacts": [
+    "child_deniz.location",
+    "adult_mother.location",
+    "adult_mother.gazeTarget",
+    "obj_red_cube.location",
+    "obj_blue_cube.location",
+    "obj_yellow_block.location",
+    "obj_green_prism.location"
+  ]
+}

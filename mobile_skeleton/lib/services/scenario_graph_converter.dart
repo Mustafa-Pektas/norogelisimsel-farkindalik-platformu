@@ -11,6 +11,7 @@ class ScenarioGraphConverter {
     final transitions = <ScenarioTransition>[];
     final endIds = <String>[];
 
+    if (input.eventStructureVersion != null) return input.eventGraph();
     if (input.structure == 'linear26') {
       for (var i = 0; i < input.linearScenes.length; i++) {
         final narrative = input.linearScenes[i];

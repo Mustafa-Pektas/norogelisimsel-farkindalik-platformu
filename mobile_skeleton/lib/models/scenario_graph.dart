@@ -1,3 +1,4 @@
+import 'scenario_action_contract.dart' as actions;
 import 'dart:convert';
 import 'scenario_behavior_ref.dart';
 import 'scenario_age_group.dart';
@@ -8,9 +9,9 @@ class ScenarioScene {
     required this.id,
     required this.description,
     this.title,
-    this.summary,
+    this.summary, this.eventPhase, Map<String,dynamic>? production,
     List<String>? behaviorIds,
-  }) : behaviorIds = behaviorIds == null ? null : List.unmodifiable(behaviorIds) {
+  }) : production = actions.freezeActionMap(production), behaviorIds = behaviorIds == null ? null : List.unmodifiable(behaviorIds) {
     _requireText(id, 'Sahne kimliği');
     _requireText(description, 'Sahne açıklaması ($id)');
   }
@@ -20,7 +21,8 @@ class ScenarioScene {
       id: _readString(json, 'id'),
       description: _readString(json, 'description'),
       title: _readOptionalString(json, 'title'),
-      summary: _readOptionalString(json, 'summary'),
+      summary: _readOptionalString(json, 'summary'), eventPhase: _readOptionalString(json, 'eventPhase'),
+      production: actions.freezeActionMap(json['production']),
       behaviorIds: readScenarioBehaviorIds(json['behaviorIds'], optional: true),
     );
   }
@@ -30,6 +32,8 @@ class ScenarioScene {
   // Yalnızca görünüm metinleri; açıklamanın ve olayın yerini almaz.
   final String? title;
   final String? summary;
+  final String? eventPhase;
+  final Map<String,dynamic>? production;
   final List<String>? behaviorIds;
 
   Map<String, dynamic> toJson() => {
@@ -37,6 +41,8 @@ class ScenarioScene {
     'description': description,
     if (title != null) 'title': title,
     if (summary != null) 'summary': summary,
+    if (eventPhase != null) 'eventPhase': eventPhase,
+    if (production != null) 'production': production,
     if (behaviorIds != null) 'behaviorIds': behaviorIds,
   };
 }
@@ -99,9 +105,9 @@ class ScenarioGraph {
     required List<ScenarioScene> scenes,
     required List<ScenarioTransition> transitions,
     required List<String> endSceneIds,
-    this.authoringNote,
+    this.authoringNote, this.eventStructureVersion, Map<String,dynamic>? continuity,
     List<ScenarioBehaviorRef>? behaviors,
-  }) : scenes = List.unmodifiable(scenes),
+  }) : continuity=actions.freezeActionMap(continuity), scenes = List.unmodifiable(scenes),
        behaviors = List.unmodifiable(behaviors ?? [ScenarioBehaviorRef(behaviorId: behaviorId, cardVersion: cardVersion)]),
        transitions = List.unmodifiable(transitions),
        endSceneIds = List.unmodifiable(endSceneIds) {
@@ -156,7 +162,7 @@ class ScenarioGraph {
         for (var i = 0; i < rawEnds.length; i++)
           _readStringValue(rawEnds[i], 'endSceneIds[$i]'),
       ],
-      authoringNote: note as String?,
+      authoringNote: note as String?, eventStructureVersion: json['eventStructureVersion'] as String?, continuity: actions.freezeActionMap(json['continuity']),
     );
   }
 
@@ -191,6 +197,50 @@ class ScenarioGraph {
 
   /// Örneğin elle hazırlanmış olduğu ve olayların yalnızca planlandığı bilgisi.
   final String? authoringNote;
+  final String? eventStructureVersion;
+  final Map<String,dynamic>? continuity;
+
+  /// Explicit event paths only; no prose inference. Legacy graphs retain their rules.
+  List<List<String>> eventPaths() {
+    const phases = ['preparation','play','name_call','response_observation','continuation','closure'];
+    if (!['1.0','2.0'].contains(eventStructureVersion) || scenes.any((s) => !phases.contains(s.eventPhase))) {
+      throw const FormatException('Yapılandırılmış olay sürümü/fazı geçersiz.');
+    }
+    final byId = {for (final s in scenes) s.id:s};
+    final result = <List<String>>[];
+    void walk(String id, List<String> prefix) {
+      if (prefix.contains(id) || !byId.containsKey(id)) throw const FormatException('Olay döngüsü veya eksik olay.');
+      final path = [...prefix,id];
+      final next = transitions.where((e) => e.fromSceneId == id).map((e) => e.toSceneId).toList();
+      if (endSceneIds.contains(id)) {
+        if (next.isNotEmpty || byId[id]!.eventPhase != 'closure' || result.length >= 1000) {
+          throw const FormatException('Olay yolu kapanışla bitmeli; en fazla 1000 yol.');
+        }
+        if (path.any((id) => behaviorIdsFor(byId[id]!).contains('D01'))) {
+          final calls = path.where((id) => byId[id]!.eventPhase == 'name_call').toList();
+          final obs = path.where((id) => byId[id]!.eventPhase == 'response_observation').toList();
+          if (calls.length != 1 || obs.isEmpty) throw const FormatException('D01 yolunda tek çağrı ve gözlem gerekli.');
+          final ci = path.indexOf(calls.single);
+          for (var i=0;i<obs.length;i++) {
+            if (ci+1+i >= path.length || path[ci+1+i] != obs[i]) throw const FormatException('Gözlem çağrıdan hemen sonra kesintisiz gelmeli.');
+          }
+          for (final id in [...calls,...obs]) {
+            final ids = behaviorIdsFor(byId[id]!);
+            if (ids.length != 1 || ids.single != 'D01') throw const FormatException('D01 çağrı/gözlem başka görevle birleştirilemez.');
+          }
+        } else if (path.any((id) => ['name_call','response_observation'].contains(byId[id]!.eventPhase))) {
+          throw const FormatException('Çağrı/gözlem D01 ilişkisi gerektirir.');
+        }
+        result.add(path); return;
+      }
+      if (next.isEmpty || next.toSet().length != next.length) throw const FormatException('Olay bitişi eksik veya bağlantı tekrarlı.');
+      for (final n in next) { walk(n,path); }
+    }
+    walk(startSceneId,[]);
+    if (result.expand((p) => p).toSet().length != scenes.length) throw const FormatException('Erişilemeyen/tekrarlı olay.');
+    if(eventStructureVersion=='2.0') actions.validateActionGraph(toJson(),result);
+    return result;
+  }
 
   void validate() {
     _requireText(schemaVersion, 'Şema sürümü');
@@ -290,6 +340,14 @@ class ScenarioGraph {
         'Bir bitişe ulaşamayan sahneler: ${trapped.join(', ')}.',
       );
     }
+    if (eventStructureVersion != null) {
+      eventPaths();
+    } else if (scenes.any((s) => s.eventPhase != null)) {
+      throw const FormatException('Olay fazları sürüm gerektirir.');
+    }
+    if(eventStructureVersion!='2.0'&&(continuity!=null||scenes.any((s)=>s.production!=null))) {
+      throw const FormatException('Action metadata requires eventStructureVersion 2.0.');
+    }
   }
 
   Map<String, dynamic> toJson() => {
@@ -306,6 +364,8 @@ class ScenarioGraph {
     'transitions': [for (final transition in transitions) transition.toJson()],
     'endSceneIds': endSceneIds.toList(),
     if (authoringNote != null) 'authoringNote': authoringNote,
+    if (eventStructureVersion != null) 'eventStructureVersion': eventStructureVersion,
+    if (continuity != null) 'continuity': continuity,
   };
 
   String toJsonString({bool pretty = false}) =>

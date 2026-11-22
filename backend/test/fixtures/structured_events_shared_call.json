@@ -1,0 +1,123 @@
+{
+  "commonStart": "Oturma odasında halı üzerinde ahşap bloklarla oynayan 30 aylık kurmaca Deniz, açık mavi düz üst ve lacivert pantolon giymektedir. Sabit geniş açılı kamera çocuğun yüzünü, ellerini ve oyuncakları göstermektedir. Annesi arka sağda, Deniz'in başlangıç görüş alanı dışında fakat kamerada görünür konumda durmaktadır. Deniz blok seçerek küçük bir yapı kurmakta, devrilen parçayı düzeltmekte ve oyununu sürdürmektedir. Bu hazırlık oyununun ardından anne, Deniz'e dokunmadan, el sallamadan veya başka bir yönerge vermeden, doğal ses tonuyla bir kez \"Deniz\" der.",
+  "structure": "branched",
+  "commonBehaviorIds": [
+    "D01"
+  ],
+  "alternatives": [
+    {
+      "title": "İsme Yönelme Gözlenen Devam",
+      "continuation": "Anne adını söylediğinde, Deniz elindeki ahşap blokla oynamayı sürdürürken başını ve bakışını anında sesin geldiği yöne, arka sağdaki anneye doğru çevirir. Yetişkine yönelik bu açık baş ve bakış yönelmesinin ardından Deniz bloklarla oynamaya kaldığı yerden devam eder.",
+      "ending": "Deniz kalan ahşap blokları üst üste yerleştirerek küçük yapısını tamamlar, oyuncağını güvenli bir şekilde bırakır ve oturma seansını sakin bir şekilde sonlandırır.",
+      "behaviorIds": [
+        "D01"
+      ],
+      "events": [
+        {
+          "id": "turn",
+          "title": "turn",
+          "description": "Deniz başını ve bakışını arka sağdaki anneye çevirir.",
+          "eventPhase": "response_observation",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "watch",
+          "title": "watch",
+          "description": "Yönelme görünürken yeni çağrı veya yönerge verilmez.",
+          "eventPhase": "response_observation",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "return",
+          "title": "return",
+          "description": "Deniz bakışını bloklara çevirip oynamaya kaldığı yerden devam eder.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "finish_yes",
+          "title": "finish_yes",
+          "description": "Deniz kalan ahşap blokları üst üste yerleştirerek küçük yapısını tamamlar, oyuncağını güvenli bir şekilde bırakır ve oturma seansını sakin bir şekilde sonlandırır.",
+          "eventPhase": "closure",
+          "behaviorIds": [
+            "D01"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "İsme Yönelme Gözlenmeyen Devam",
+      "continuation": "Anne adını bir kez doğal sesle söylediğinde, Deniz önündeki ahşap bloklara ve yaptığı yapıya bakmaya devam eder; başını veya bakışını annenin bulunduğu arka sağ konuma çevirmez.",
+      "ending": "Deniz çağrıya herhangi bir tepki vermeden blokları incelemeye devam eder, devrilen bir parçayı düzeltir ve oyununu kendi başına sürdürerek seansı tamamlar.",
+      "behaviorIds": [
+        "D01"
+      ],
+      "events": [
+        {
+          "id": "no_turn",
+          "title": "no_turn",
+          "description": "Deniz bloklara bakmayı sürdürür; anneye baş veya bakış yönelmesi görülmez.",
+          "eventPhase": "response_observation",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "repair",
+          "title": "repair",
+          "description": "Deniz devrilen parçayı düzeltir ve oyununu sürdürür.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "finish_no",
+          "title": "finish_no",
+          "description": "Deniz çağrıya herhangi bir tepki vermeden blokları incelemeye devam eder, devrilen bir parçayı düzeltir ve oyununu kendi başına sürdürerek seansı tamamlar.",
+          "eventPhase": "closure",
+          "behaviorIds": [
+            "D01"
+          ]
+        }
+      ]
+    }
+  ],
+  "eventStructureVersion": "1.0",
+  "commonEvents": [
+    {
+      "id": "prepare",
+      "title": "prepare",
+      "description": "Deniz açık mavi üst ve lacivert pantolonla halıda oturur; anne arka sağda görüş alanının dışındadır.",
+      "eventPhase": "preparation",
+      "behaviorIds": [
+        "D01"
+      ]
+    },
+    {
+      "id": "play",
+      "title": "play",
+      "description": "Deniz ahşap blok seçer, küçük yapıyı kurar ve devrilen parçayı düzeltir.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ]
+    },
+    {
+      "id": "call",
+      "title": "call",
+      "description": "Anne dokunmadan veya el sallamadan doğal sesle bir kez \"Deniz\" der.",
+      "eventPhase": "name_call",
+      "behaviorIds": [
+        "D01"
+      ]
+    }
+  ],
+  "closingEvents": []
+}

@@ -1,0 +1,25 @@
+{
+  "commonStart": "Oturma odasında halı üzerinde ahşap bloklarla oynayan 30 aylık kurmaca Deniz, açık mavi düz üst ve lacivert pantolon giymektedir. Sabit geniş açılı kamera çocuğun yüzünü, ellerini ve oyuncakları göstermektedir. Annesi arka sağda, Deniz'in başlangıç görüş alanı dışında fakat kamerada görünür konumda durmaktadır. Deniz blok seçerek küçük bir yapı kurmakta, devrilen parçayı düzeltmekte ve oyununu sürdürmektedir. Bu hazırlık oyununun ardından anne, Deniz'e dokunmadan, el sallamadan veya başka bir yönerge vermeden, doğal ses tonuyla bir kez \"Deniz\" der.",
+  "structure": "branched",
+  "commonBehaviorIds": [
+    "D01"
+  ],
+  "alternatives": [
+    {
+      "title": "İsme Yönelme Gözlenen Devam",
+      "continuation": "Anne adını söylediğinde, Deniz elindeki ahşap blokla oynamayı sürdürürken başını ve bakışını anında sesin geldiği yöne, arka sağdaki anneye doğru çevirir. Yetişkine yönelik bu açık baş ve bakış yönelmesinin ardından Deniz bloklarla oynamaya kaldığı yerden devam eder.",
+      "ending": "Deniz kalan ahşap blokları üst üste yerleştirerek küçük yapısını tamamlar, oyuncağını güvenli bir şekilde bırakır ve oturma seansını sakin bir şekilde sonlandırır.",
+      "behaviorIds": [
+        "D01"
+      ]
+    },
+    {
+      "title": "İsme Yönelme Gözlenmeyen Devam",
+      "continuation": "Anne adını bir kez doğal sesle söylediğinde, Deniz önündeki ahşap bloklara ve yaptığı yapıya bakmaya devam eder; başını veya bakışını annenin bulunduğu arka sağ konuma çevirmez.",
+      "ending": "Deniz çağrıya herhangi bir tepki vermeden blokları incelemeye devam eder, devrilen bir parçayı düzeltir ve oyununu kendi başına sürdürerek seansı tamamlar.",
+      "behaviorIds": [
+        "D01"
+      ]
+    }
+  ]
+}

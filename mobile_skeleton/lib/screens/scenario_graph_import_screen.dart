@@ -124,7 +124,24 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
     setState(() { ++_workspaceRevision; });
   }
 
+  // Only discard the in-memory plan association; never delete persisted work/video mappings.
+  void _clearPlanState() {
+    ++_planEpoch;
+    _clipPlan = null;
+    _planGraph = null;
+    _planSourceRequest = null;
+    _planRaw = null;
+    _clipPlanRaw = null;
+    _sourcePlanRaw = null;
+    _planRevision = 0;
+    _planError = null;
+    _planNotice = null;
+    _draftNotice = null;
+    _draftError = null;
+  }
+
   ScenarioWorkspaceDraft _snapshot() => ScenarioWorkspaceDraft(
+    acceptWeeklyRange: _acceptWeeklyRange,
     savedPlan: _clipPlan != null && _planGraph == _validated && _planSourceRequest == _planRequest
       ? SavedClipWorkspace(graph: _planGraph!, plan: _clipPlan!, request: _planSourceRequest!,
           sourcePlanRaw:_sourcePlanRaw, revision:_planRevision) : null,
@@ -159,6 +176,7 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
       try {
         setState(() {
           _type = draft.inputType == 'scenario' ? _InputType.scenario : _InputType.graph;
+          _clearPlanState();
           _drafts[_InputType.scenario] = draft.scenarioJson;
           _drafts[_InputType.graph] = draft.graphJson;
           _json.text = _drafts[_type]!;
@@ -180,6 +198,9 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
           _demoEdited = draft.demoEdited;
           _restoredDemoRaw = draft.demoRaw;
           _requestDraft = draft.editorRequest ?? draft.responseRequest;
+          final production = (draft.savedPlan?.request ?? _requestDraft)?.production;
+          _acceptWeeklyRange = draft.acceptWeeklyRange ??
+              (production?.acceptedDurationMinS == 120 && production?.acceptedDurationMaxS == 180);
           _validated = null;
           _scenarioInput = null;
           _error = null;
@@ -194,8 +215,6 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
             if (jsonEncode(current.toJson()) != jsonEncode(saved.graph.toJson())) {
               throw const FormatException('Kayıtlı plan ve içerik uyuşmuyor.');
             }
-            _acceptWeeklyRange = saved.request.production?.acceptedDurationMinS == 120 &&
-                saved.request.production?.acceptedDurationMaxS == 180;
             _validated = saved.graph;
             _scenarioInput = _isScenario ? ScenarioInput.fromJsonString(_json.text) : null;
             final request = _planRequest;
@@ -339,6 +358,7 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
       if (!mounted || epoch != _generationEpoch || _busy || !_isScenario) return;
       final prepared = request.prepareInput(raw, scenarioId: scenarioId, edited: false);
       setState(() {
+        _clearPlanState();
         _json.text = prepared.json;
         _editorRequest = request;
         _editorScenarioId = scenarioId;
@@ -378,6 +398,7 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
       final prepared = result.request.prepareInput(result.rawResponse, scenarioId: result.scenarioId, edited: false);
       _workspaceChanged();
       setState(() {
+        _clearPlanState();
         _drafts[_type] = _json.text;
         _type = _InputType.scenario;
         _json.text = prepared.json;
@@ -541,6 +562,7 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
     _json.text = _drafts[type]!;
     setState(() {
       _type = type;
+      _clearPlanState();
       _validated = null;
       _scenarioInput = null;
       _error = null;
@@ -551,6 +573,7 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
     if (_isScenario && _demoDraft) _demoEdited = true;
     if (_editorRequest != null) _generationEdited = true;
     setState(() {
+      _clearPlanState();
       _validated = null;
       _scenarioInput = null;
       _error = null;
@@ -624,6 +647,7 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
     final bundle = DefaultAssetBundle.of(context);
     setState(() {
       _loadingExample = true;
+      _clearPlanState();
       _validated = null;
       _scenarioInput = null;
       _error = null;
@@ -1075,7 +1099,7 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
                     if (_clipPlan != null && _planGraph == graph && _planSourceRequest == _planRequest)
                       OutlinedButton(key:const ValueKey('scenario-edit-clip-plan'),
                         onPressed:_busy || _draftWriting ? null : _editPlan,child:const Text('Üretim metinlerini düzenle')),
-                    if (_planRevision > 0)
+                    if (_planRevision > 0 && _clipPlan != null && _planGraph == graph && _planSourceRequest == _planRequest)
                       Text('Düzenlenmiş üretim revizyonu $_planRevision · Özgün model yanıtı ayrı korunur.',key:const ValueKey('clip-plan-revision-label')),
                     if (_clipPlan != null && _planGraph == graph && _planSourceRequest == _planRequest)
                       OutlinedButton(key: const ValueKey('scenario-view-clip-plan'),

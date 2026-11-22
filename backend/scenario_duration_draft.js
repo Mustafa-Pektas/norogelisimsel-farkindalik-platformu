@@ -1,8 +1,37 @@
 'use strict';
 
+// Recognize explicit adult utterances, not mentions of a previous call/response.
+// Deliberately bounded grammar: unsupported or incomplete placement must fail.
+function nameCallCount(description) {
+  const normalized = description.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ı', 'i');
+  const adult = /\b(?:anne|annesi|baba|babasi|yetiskin|ebeveyn|bakimveren|mother|father|parent|caregiver)\b/g;
+  let count = 0;
+  for (const sentence of normalized.split(/[.!?;\n]/)) {
+    const actors = [...sentence.matchAll(adult)];
+    if (actors.length && /\b(?:soyleyebilir|soylerse|soylese|seslenebilir|seslenirse|seslense|cagirabilir|cagirirsa|derse)\b/.test(sentence)) return Infinity;
+    for (const verb of sentence.matchAll(/\b(?:soyler|soyluyor|soyledi|soyleyecek|der|diyor|dedi|diyecek|seslenir|sesleniyor|seslendi|seslenecek|cagirir|cagiriyor|cagirdi|cagiracak|calls?|says?)\b/g)) {
+      const actor = actors.filter(a => a.index < verb.index).at(-1);
+      if (!actor) continue;
+      const prefix = sentence.slice(actor.index, verb.index);
+      if (/\b(?:not|never)\s*$/.test(prefix)) continue;
+      const name = /\b(?:adini|ismini|adiyla|ismiyle|name)\b/.test(prefix);
+      const quoted = /["“'‘][\p{L}-]+["”'’]/u.test(prefix);
+      const oneName = /\b(?:bir|tek) kez\s+[\p{L}-]+\s*$/u.test(prefix);
+      const directCall = /^(?:seslen|cagir)/.test(verb[0]);
+      const englishCall = /^calls?$/.test(verb[0]) && /\bname\b/.test(sentence.slice(verb.index));
+      if (!(name || quoted || oneName || directCall || englishCall)) continue;
+      // Repetition without an earlier explicit event cannot be invented either.
+      if (/\b(?:tekrar|yeniden|ikinci|belki|gerekirse|may|might|could|bir kez daha|(?:iki|uc|dort|birden fazla)\s+(?:kez|defa))\b/.test(prefix)) return Infinity;
+      count++;
+    }
+  }
+  return count;
+}
+
 // Pure production-time allocation. No provider, RAG, graph mutation or content repair.
 function createDurationDraft(input, { d01WindowS } = {}) {
   const production = input.request.production;
+  if (production && input.graph.eventStructureVersion) return require('./scenario_event_duration').createEventDurationDraft(input,{d01WindowS});
   if (!Number.isInteger(production?.targetDurationS)) return null;
   const fail = message => { throw new Error('Duration draft: ' + message); };
   const graph = input.graph;
@@ -18,8 +47,6 @@ function createDurationDraft(input, { d01WindowS } = {}) {
   const d01 = (input.request.behaviors || [{ behaviorId: input.request.behaviorId }]).some(b => b.behaviorId === 'D01');
   const responseScenes = new Set();
   let fork = null, commonCall = false;
-  // This is an utterance-location guard, not a clinical classification or filename inference.
-  const mentionsCall = scene => /(?:çağrı|cagri|seslen|adını|adini|calls?\s+.*name)/iu.test(scene.description);
   if (d01) {
     if (!Number.isFinite(d01WindowS) || d01WindowS <= 0) fail('D01 card observation window missing.');
     const forks = graph.scenes.filter(scene => {
@@ -28,16 +55,21 @@ function createDurationDraft(input, { d01WindowS } = {}) {
     });
     if (forks.length !== 1) fail('one unambiguous D01 response fork is required; graph was not changed.');
     fork = forks[0];
-    commonCall = mentionsCall(fork);
+    const calls = new Map(graph.scenes.map(scene => [scene.id, nameCallCount(scene.description)]));
+    if ([...calls.values()].some(count => count > 1)) fail('repeated or ambiguous name-call events require explicit event placement; one call per path is required.');
+    commonCall = calls.get(fork.id) === 1;
     for (const id of outgoing(fork.id)) {
       if (behaviors(scenes.get(id)).some(b => b !== 'D01')) fail('D01 response scene mixes other tasks.');
       responseScenes.add(id);
     }
-    if (commonCall && [...responseScenes].some(id => mentionsCall(scenes.get(id)))) {
+    if (commonCall && [...responseScenes].some(id => calls.get(id) > 0)) {
       fail('call location is ambiguous between shared and alternative scenes; do not duplicate or move it.');
     }
-    if (graph.scenes.some(scene => scene.id !== fork.id && !responseScenes.has(scene.id) && mentionsCall(scene))) {
+    if (graph.scenes.some(scene => scene.id !== fork.id && !responseScenes.has(scene.id) && calls.get(scene.id) > 0)) {
       fail('call outside the identified response episode requires explicit event placement.');
+    }
+    if (!commonCall && ![...responseScenes].every(id => calls.get(id) === 1)) {
+      fail('name-call placement is missing or ambiguous; require one explicit shared call or one explicit call in every alternative.');
     }
   }
   // A short name-call production slot; this is NOT a clinical response deadline.

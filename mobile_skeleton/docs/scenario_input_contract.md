@@ -1,5 +1,11 @@
 # Senaryo içeriği → ScenarioGraph, ilk sürüm
 
+> 22 Kasım güncellemesi: aşağıdaki ilk sürüm açıklaması eski kayıtların
+> sözleşmesidir. Normal dallı üretim artık `eventStructureVersion: "1.0"`
+> ister; `commonEvents`, `alternatives[].events`, `closingEvents` açık olay
+> listelerinden değişken sayıda düğüm üretir. Güncel sözleşme, örnek bağlantılar
+> ve doğrulama sınırları: [Senaryoya göre olay grafı](../../docs/SCENARIO_EVENT_GRAPH.md).
+
 Bu sözleşme serbest metin değil, açık alanlara ayrılmış senaryo içeriği alır.
 Serbest metinden alan çıkarma veya bozuk model cevabını otomatik onarma yoktur.
 Model ve dönüştürücü ekran, LLM, kalıcı kayıt, klip planı ve oynatma akışlarına

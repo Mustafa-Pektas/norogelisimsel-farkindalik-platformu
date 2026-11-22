@@ -1,3 +1,4 @@
+import 'scenario_action_contract.dart' as actions;
 import 'dart:convert';
 
 import 'scenario_graph.dart';
@@ -227,7 +228,7 @@ class ScenarioClipPlan {
       ..sort((a, b) => a.orderInScene.compareTo(b.orderInScene)),
   );
 
-  String visualPromptFor(PlannedClip clip) => [
+  List<String> _visualPromptParts(PlannedClip clip) => [
     'Shared character/environment continuity: $continuityNotes',
     if (visualSuggestions != null) 'Visual suggestions: $visualSuggestions',
     'Clip duration: ${clip.targetDurationS} s',
@@ -235,10 +236,36 @@ class ScenarioClipPlan {
     'Action: ${clip.plannedAction}',
     'Final state: ${clip.finalState}',
     'Visual prompt: ${clip.productionPrompt}',
+  ];
+
+  String visualPromptFor(PlannedClip clip) => [
+    ..._visualPromptParts(clip),
     'Generate visuals only; audio instructions are supplied separately.',
   ].join('\n\n');
 
+  /// A rendering of the source fields and structured timing; never changes the plan.
+  String combinedPromptFor(PlannedClip clip) {
+    final calls=(d01CallTiming ?? <D01PlannedCall>[]).where((call)=>call.clipId==clip.id).toList();
+    if(calls.length>1) throw const FormatException('Aynı klipte tekrarlı D01 çağrı kaydı var.');
+    return [
+      'VIDEO ÜRETİMİ — TEK KLİP: ${clip.id}',
+      'GÖRÜNTÜ\n${_visualPromptParts(clip).join('\n\n')}',
+      'Başlangıç karesi yalnız Initial state durumundadır; Action ile ilerle ve Final state durumunda bitir. Sonraki kliplerin olaylarını başlangıca taşıma.',
+      'SES / KONUŞMA / SESSİZLİK\n${clip.voiceoverInstructions ?? 'Ses yönergesi eksik. Üretimden önce tamamlayın; konuşma veya sessizlik uydurmayın.'}',
+      'PLANLANAN SES ZAMANLAMASI — bu klibin başlangıcı 0 sn; klip aralığı 0–${clip.targetDurationS} sn.',
+      if(calls.isNotEmpty) ...[
+        'Planlanan D01 isim çağrısı bu klipte yalnız BİR KEZ: çağrıyı ilk ${calls.single.callEndS} sn içine sığdır ve tam ${calls.single.callEndS} sn işaretinde bitir. Başlangıç zamanı ses yönergesinde varsa koru; yoksa yeni bir kesin başlangıç saniyesi uydurma.',
+        'Görüntüdeki seslenme ile ses yönergesindeki konuşma aynı tek olaydır; bunları iki çağrı olarak üretme. Çağrı bitişinden sonra yeni isim çağrısı ekleme.',
+      ] else if(d01CallTiming?.isNotEmpty == true)
+        'Bu klipte yeni D01 isim çağrısı planlanmadı. Geçmiş çağrıya verilen tepkiyi veya çağrı referansını tekrar seslendirme.',
+      if(clip.extraStimulusStartS != null)
+        'Planlanan ek uyaran başlangıcı: ${clip.extraStimulusStartS} sn. Bunun ses içerip içermediğini yukarıdaki ses yönergesi belirler; yeni ses olayı ekleme.',
+      'Ses yönergesindeki konuşmayı veya sessizliği aynen uygula. Sessizlik belirtilmişse konuşma, anlatıcı, müzik veya ses efekti ekleme. Ayrıca belirtilmeyen ses başlangıç/bitiş zamanlarını uydurma.',
+    ].join('\n\n');
+  }
+
   Map<String, double> validateProduction(ScenarioGraph graph, ScenarioProductionSettings? production) {
+    if(graph.eventStructureVersion=='2.0') actions.validateActionPlan(graph.toJson(),toJson(),graph.eventPaths(),maxClipDurationS:production?.maxClipDurationS??8,targetDurationS:production?.targetDurationS);
     final result = <String, double>{};
     void walk(String id, List<String> prefix) {
       if (prefix.contains(id)) throw const FormatException('Cyclic production path.');
@@ -270,6 +297,33 @@ class ScenarioClipPlan {
   // Editing alignment only; no clinical response deadline is inferred.
   void validateResponseTiming(ScenarioGraph graph) {
     if (!graph.hasBehavior('D01')) return;
+    if (graph.eventStructureVersion != null) {
+      final calls = {for (final c in d01CallTiming ?? <D01PlannedCall>[]) c.clipId:c.callEndS};
+      final required = BehaviorCards.all.firstWhere((c) => c.id == 'D01').pilotWindowSeconds;
+      double? alignedCallEnd;
+      final scale = clips.fold<double>(1,(n,c) => n+c.targetDurationS);
+      final tolerance = 2.220446049250313e-16 * scale * clips.length;
+      for (final path in graph.eventPaths()) {
+        if (!path.any((id) => graph.behaviorIdsFor(graph.scenes.firstWhere((s) => s.id == id)).contains('D01'))) continue;
+        var observation = 0.0;
+        var time = 0.0;
+        for (final id in path) {
+          final scene = graph.scenes.firstWhere((s) => s.id == id), items = clipsForScene(id);
+          if (scene.eventPhase == 'name_call') {
+            if (items.length != 1 || calls[items.single.id] == null || (calls[items.single.id]! - items.single.targetDurationS).abs() > tolerance) {
+              throw const FormatException('Çağrı açık çağrı olayının sonunda bitmeli.');
+            }
+            final end = time + calls[items.single.id]!;
+            if (alignedCallEnd != null && (end-alignedCallEnd).abs() > tolerance) throw const FormatException('Alternatif gözlem pencereleri aynı çağrı sonrası sınırda başlamalı.');
+            alignedCallEnd = end;
+          } else if (items.any((c) => calls.containsKey(c.id))) { throw const FormatException('Çağrı zamanı name_call olayının dışında.'); }
+          if (scene.eventPhase == 'response_observation') observation += items.fold<double>(0,(n,c) => n+c.targetDurationS);
+          time += items.fold<double>(0,(n,c) => n+c.targetDurationS);
+        }
+        if (observation + tolerance < required || (graph.eventStructureVersion=='2.0' && (observation-required).abs()>tolerance)) throw const FormatException('Kesintisiz olay gözlem penceresi yetersiz.');
+      }
+      return;
+    }
     final calls = {for (final c in d01CallTiming ?? <D01PlannedCall>[]) c.clipId:c.callEndS};
     bool d01(String id) => graph.behaviorIdsFor(graph.scenes.firstWhere((s) => s.id == id)).contains('D01');
     void walk(String id, List<String> ancestors, double? callEnd, double time) {
@@ -311,6 +365,7 @@ class ScenarioClipPlan {
   }
 
   void validateAgainst(ScenarioGraph graph) {
+    if(graph.eventStructureVersion=='2.0') actions.validateActionPlan(graph.toJson(),toJson(),graph.eventPaths());
     if (scenarioId != graph.scenarioId) {
       throw FormatException('Klip planı başka senaryoya ait: $scenarioId.');
     }

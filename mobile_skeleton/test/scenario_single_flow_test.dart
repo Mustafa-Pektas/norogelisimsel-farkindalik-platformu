@@ -20,17 +20,25 @@ import 'package:neuro_awareness_app/services/server_api_service.dart';
 import 'support/fake_graph_playback.dart';
 import 'support/catalog_fixtures.dart';
 
-final _request = ScenarioGenerationRequest(behaviorId: 'D01', cardVersion: '0.2', ageGroup: ScenarioAgeGroup.months24To36,
+final _request = ScenarioGenerationRequest(eventStructureVersion:'1.0',behaviorId: 'D01', cardVersion: '0.2', ageGroup: ScenarioAgeGroup.months24To36,
   sceneContext: '  Deniz evde küplerle oynar.  ', additionalInstructions: 'Sabit kamera.');
 final _protocol = List.filled(64, 'a').join();
 String _raw(String arm, {bool catalog = false}) => ' \n${jsonEncode({
   'structure': 'branched', 'commonBehaviorIds': ['D01'],
+  'eventStructureVersion':'1.0',
+  'commonEvents':[{'id':'start','title':'Call','description':'Mother calls once.','behaviorIds':['D01'],'eventPhase':'name_call'}],
+  'closingEvents':[],
   'commonStart': '$arm: Deniz oynar; annesi bir kez Deniz der.',
   'alternatives': [
-    {'behaviorIds': ['D01'], 'title': catalog ? 'Tipik' : 'Yönelme', 'continuation': 'Annesine döner.', 'ending': 'Tekrar çağrı olmadan biter.'},
-    {'behaviorIds': ['D01'], 'title': catalog ? 'Atipik' : 'Oyun', 'continuation': 'Oyuna devam eder.', 'ending': 'Tekrar çağrı olmadan biter.'},
+    {'behaviorIds': ['D01'], 'title': catalog ? 'Tipik' : 'Yönelme', 'events':_events(1), 'continuation': 'Annesine döner.', 'ending': 'Tekrar çağrı olmadan biter.'},
+    {'behaviorIds': ['D01'], 'title': catalog ? 'Atipik' : 'Oyun', 'events':_events(2), 'continuation': 'Oyuna devam eder.', 'ending': 'Tekrar çağrı olmadan biter.'},
   ],
 })}\n ';
+
+List<Map<String,Object>> _events(int i) => [
+  {'id':'alternative_$i','title':'Response','description':'Controlled response','behaviorIds':['D01'],'eventPhase':'response_observation'},
+  {'id':'ending_$i','title':'Close','description':'Controlled ending','behaviorIds':['D01'],'eventPhase':'closure'},
+];
 
 class _Store extends ScenarioDraftStore {
   ScenarioWorkspaceDraft? value;

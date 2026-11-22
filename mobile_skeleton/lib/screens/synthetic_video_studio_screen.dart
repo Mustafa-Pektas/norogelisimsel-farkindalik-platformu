@@ -350,6 +350,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
       final request = ScenarioGenerationRequest(behaviorId: cards.first.id,
         cardVersion: cards.first.cardVersion, behaviors: [for (final card in cards)
           ScenarioBehaviorRef(behaviorId: card.id, cardVersion: card.cardVersion)],
+        eventStructureVersion: _productionStructure == 'linear26' ? null : _productionGoals ? '2.0' : '1.0',
         ageGroup: ageGroup, sceneContext: _productionContext.text,
         additionalInstructions: _productionInstructions.text.trim().isEmpty ? null : _productionInstructions.text,
         production: _productionGoals || _productionStructure == 'linear26' ? ScenarioProductionSettings(

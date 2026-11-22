@@ -5,18 +5,103 @@ const { durationDraftFor, buildPlanPrompts, validatePlan } = require('../scenari
 const { loadCard, createScenarioInputHandler } = require('../scenario_input_generation');
 const { EventEmitter } = require('node:events');
 const existing = require('./fixtures/duration_draft_existing_d01.json');
+const reported = require('./fixtures/reported_shared_call_1795342168250066.json');
 let card;
 test.before(async () => { card = await loadCard(existing.request); });
 
-function fill(draft) {
-  return {schemaVersion:'1.1',planId:existing.planId,scenarioId:existing.graph.scenarioId,
-    ageGroup:existing.request.ageGroup,authoringNote:'Controlled text fill, not a provider output.',
+function fill(draft, input = existing) {
+  return {schemaVersion:'1.1',planId:input.planId,scenarioId:input.graph.scenarioId,
+    ageGroup:input.request.ageGroup,authoringNote:'Controlled text fill, not a provider output.',
     continuityNotes:'Same room and child.',visualSuggestions:'Controlled visual suggestion.',
     d01CallTiming:structuredClone(draft.d01CallTiming),durationBudget:structuredClone(draft.durationBudget),
     clips:draft.clips.map(c=>({id:c.id,sceneId:c.sceneId,orderInScene:c.orderInScene,targetDurationS:c.targetDurationS,
       plannedAction:'Distinct controlled event '+c.id,initialState:'Before '+c.id,finalState:'After '+c.id,
       productionPrompt:'Controlled visual '+c.id,voiceoverInstructions:'Separate audio instructions.'}))};
 }
+
+// Exact supplied narrative; request metadata is controlled scaffolding, not a recovered HTTP request.
+function reportedInput() {
+  return {planId:'generated-reported-shared-call',request:{requestVersion:'3.0',behaviors:[{behaviorId:'D01',cardVersion:'0.2'}],
+    ageGroup:{contractVersion:'1.0',id:'24_36'},sceneContext:'Controlled request for recorded narrative.',
+    production:{structure:'branched',targetDurationS:150,maxClipDurationS:8,acceptedDurationRangeS:{min:120,max:180}}},
+    graph:{schemaVersion:'1.2',scenarioId:'generated-1795342168250066-1',title:'İsme tepki verme senaryo taslağı',language:'tr',
+      ageGroup:{contractVersion:'1.0',id:'24_36'},behaviorId:'D01',cardVersion:'0.2',behaviors:[{behaviorId:'D01',cardVersion:'0.2'}],
+      startSceneId:'start',scenes:[{id:'start',description:reported.commonStart,behaviorIds:['D01']},
+        ...reported.alternatives.flatMap((a,i)=>[
+          {id:`alternative_${i+1}`,description:a.continuation,behaviorIds:a.behaviorIds},
+          {id:`ending_${i+1}`,description:a.ending,behaviorIds:a.behaviorIds}])],
+      transitions:reported.alternatives.flatMap((a,i)=>[
+        {fromSceneId:'start',toSceneId:`alternative_${i+1}`,description:a.continuation,label:a.title},
+        {fromSceneId:`alternative_${i+1}`,toSceneId:`ending_${i+1}`,description:a.ending,label:'Bitiş'}]),
+      endSceneIds:reported.alternatives.map((_,i)=>`ending_${i+1}`)}};
+}
+
+test('Reported normal narrative: one shared terminal utterance, references never create calls, graph unchanged', async () => {
+  const input=reportedInput(), original=JSON.stringify(input);
+  const {validateNarrative}=require('../scenario_input_generation');
+  assert.deepEqual(validateNarrative(JSON.stringify(reported),input.request),reported);
+  const draft=durationDraftFor(input,card);
+  assert.equal(JSON.stringify(input),original);
+  assert.equal(draft.d01CallTiming.length,1);
+  const call=draft.d01CallTiming[0], slot=draft.clips.find(c=>c.id===call.clipId);
+  assert.equal(slot.sceneId,'start');assert.equal(slot.phase,'shared_call');
+  assert.equal(slot.startS+call.callEndS,slot.endS);
+  assert.equal(draft.clips.filter(c=>c.sceneId==='start').at(-1).id,slot.id);
+  for(const path of draft.durationBudget.paths) {
+    assert.equal(path.targetDurationS,150);
+    assert.equal(draft.clips.filter(c=>path.sceneIds.includes(c.sceneId) && draft.d01CallTiming.some(t=>t.clipId===c.id)).length,1);
+  }
+  for(const id of ['alternative_1','alternative_2']) {
+    const observation=draft.clips.filter(c=>c.sceneId===id && c.phase==='response_observation');
+    assert.equal(observation[0].startS,slot.endS);
+    assert.equal(observation.at(-1).endS,slot.endS+10);
+  }
+  validatePlan(JSON.stringify(fill(draft,input)),input,card);
+  class Response extends EventEmitter {status(n){this.statusCode=n;return this;} json(b){this.body=b;}}
+  const res=new Response();let calls=0;
+  await createScenarioInputHandler({clipPlan:true,modelName:'controlled',generate:async(_name,prompts)=>{
+    calls++;assert.deepEqual(JSON.parse(prompts.user).graph,input.graph);
+    return JSON.stringify(fill(JSON.parse(prompts.user).durationDraft,input));
+  }})({body:input},res);
+  assert.equal(calls,1);assert.equal(res.statusCode ?? 200,200);assert.equal(res.body.success,true);
+});
+
+test('Utterance grammar is independent of child name; quoted/unquoted and past-call references', () => {
+  for(const utterance of ['Anne bir kez “Ece” der.','Baba bir kez Ali der.',"Anne çocuğun adını doğal sesle bir kez söyler."]) {
+    const input=reportedInput();input.graph.scenes[0].description=utterance;
+    input.graph.scenes[1].description='Anne adını söyledikten sonra çocuk ona yönelir.';
+    input.graph.scenes[3].description='Anne seslendiğinde çocuk oynamaya devam eder.';
+    assert.equal(durationDraftFor(input,card).d01CallTiming.length,1);
+  }
+});
+
+test('Missing, partial, duplicate, repeated and out-of-episode actual calls stop without provider', async () => {
+  const mutations=[
+    i=>i.graph.scenes[0].description='Çocuk oynar; çağrının nerede olduğu belirtilmemiştir.',
+    i=>{i.graph.scenes[0].description='Çocuk oynar.';i.graph.scenes[1].description='Anne adını söyler.';},
+    i=>i.graph.scenes[1].description='Anne adını söyler. Çocuk ona yönelir.',
+    i=>i.graph.scenes[0].description='Anne adını söyler. Anne adını tekrar söyler.',
+    i=>i.graph.scenes[0].description='Anne adını iki kez söyler.',
+    i=>i.graph.scenes[2].description='Anne adını söyler. Oyun biter.',
+    i=>i.graph.scenes[0].description='Anne belki adını söyler.',
+    i=>i.graph.scenes[1].description='Anne adını söyleyebilir. Çocuk ona bakar.',
+  ];
+  for(const mutate of mutations) {
+    const input=reportedInput();mutate(input);
+    assert.throws(()=>durationDraftFor(input,card),/placement|ambiguous|call location/);
+    class Response extends EventEmitter {status(n){this.statusCode=n;return this;} json(b){this.body=b;}}
+    const res=new Response();let count=0;
+    await createScenarioInputHandler({clipPlan:true,modelName:'controlled',generate:async()=>{count++;}})({body:input},res);
+    assert.equal(count,0);assert.equal(res.statusCode,400);assert.equal(res.body.code,'duration_draft_infeasible');
+  }
+  // Existing alternative-local explicit calls stay in alternatives, one per path.
+  const input=reportedInput();input.graph.scenes[0].description='Çocuk sessizce oynar.';
+  input.graph.scenes[1].description='Anne adını söyler. Çocuk ona yönelir.';
+  input.graph.scenes[3].description='Anne adını söyler. Çocuk oynamaya devam eder.';
+  const draft=durationDraftFor(input,card);
+  assert.deepEqual(draft.d01CallTiming.map(c=>draft.clips.find(s=>s.id===c.clipId).sceneId),['alternative_1','alternative_2']);
+  validatePlan(JSON.stringify(fill(draft,input)),input,card);
+});
 
 test('Existing D01 graph: deterministic 150s per path, shared scene once, fixed card window', () => {
   const before=JSON.stringify(existing), draft=durationDraftFor(existing,card);

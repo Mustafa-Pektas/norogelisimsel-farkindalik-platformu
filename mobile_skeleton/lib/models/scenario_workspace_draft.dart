@@ -13,7 +13,7 @@ class ScenarioWorkspaceDraft {
     required this.graphJson, required this.ageText, required this.contextText,
     required this.instructionsText, this.behaviorId, this.cardVersion,
     this.generationRaw, this.responseRequest, this.responseScenarioId,
-    this.ageGroup, this.savedPlan,
+    this.ageGroup, this.savedPlan, this.acceptWeeklyRange,
     this.editorRequest, this.editorScenarioId, this.demoRaw = '',
     this.responseResult, this.editorResult, this.pendingResult,
     this.demoDraft = false, this.demoEdited = false, this.generationEdited = false}) {
@@ -45,6 +45,9 @@ class ScenarioWorkspaceDraft {
   }
 
   final SavedClipWorkspace? savedPlan;
+  /// Plan settings selected independently of immutable scenario provenance.
+  /// Null means a historical record; restore its existing request/plan defaults.
+  final bool? acceptWeeklyRange;
   final String inputType;
   final String scenarioJson;
   final String graphJson;
@@ -68,6 +71,7 @@ class ScenarioWorkspaceDraft {
 
   String toJsonString() => jsonEncode({
     'savedPlan': savedPlan?.toJson(),
+    if (acceptWeeklyRange != null) 'acceptWeeklyRange': acceptWeeklyRange,
     'version': 1, 'inputType': inputType, 'scenarioJson': scenarioJson, 'graphJson': graphJson,
     'ageText': ageText, 'contextText': contextText, 'instructionsText': instructionsText,
     'behaviorId': behaviorId, 'cardVersion': cardVersion,
@@ -87,6 +91,9 @@ class ScenarioWorkspaceDraft {
         value['demoSource'] != 'local_d01_demo') {
       throw const FormatException('Kayıtlı taslak biçimi/sürümü desteklenmiyor.');
     }
+    if (value.containsKey('acceptWeeklyRange') && value['acceptWeeklyRange'] is! bool) {
+      throw const FormatException('Kayıtlı kabul aralığı seçimi geçersiz.');
+    }
     String string(String key) {
       if (value[key] is! String) throw FormatException('Taslak alanı geçersiz: $key.');
       return value[key] as String;
@@ -101,7 +108,7 @@ class ScenarioWorkspaceDraft {
       if (value[key] is! bool) throw FormatException('Taslak alanı geçersiz: $key.');
       return value[key] as bool;
     }
-    return ScenarioWorkspaceDraft(savedPlan: value['savedPlan'] == null ? null :
+    return ScenarioWorkspaceDraft(acceptWeeklyRange: value['acceptWeeklyRange'] as bool?, savedPlan: value['savedPlan'] == null ? null :
       SavedClipWorkspace.fromJson(value['savedPlan'] as Map<String, dynamic>), inputType: string('inputType'), scenarioJson: string('scenarioJson'),
       graphJson: string('graphJson'), ageText: string('ageText'), contextText: string('contextText'),
       instructionsText: string('instructionsText'), behaviorId: optional('behaviorId'),
