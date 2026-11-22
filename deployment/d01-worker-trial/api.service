@@ -1,0 +1,23 @@
+[Unit]
+Description=Independent D01 worker trial API
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=norogelisim-d01-worker-trial
+StateDirectoryMode=0700
+WorkingDirectory=/opt/norogelisim-d01-worker-trial/app
+EnvironmentFile=/etc/norogelisim-d01-worker-trial/api.env
+Environment=NODE_OPTIONS=
+ExecStart=/usr/bin/node backend/start_d01_api.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

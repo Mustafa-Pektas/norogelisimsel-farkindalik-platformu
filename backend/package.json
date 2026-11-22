@@ -4,7 +4,8 @@
   "description": "Nörogelişimsel Klinik Simülasyon ve Video Analiz Backend Servisi",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.21.0",

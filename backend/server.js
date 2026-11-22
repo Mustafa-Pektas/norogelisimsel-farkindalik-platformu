@@ -41,6 +41,10 @@ if (deployment || pilotEnabled) {
 }
 
 const app = express();
+if (pilotEnabled) {
+  app.locals.pilotD01 = createPilotJobs(env, pilotD01);
+  app.locals.pilotD01.installWorker(app);
+}
 
 // Middleware
 if (deployment) {
@@ -77,7 +81,6 @@ if (deployment || pilotEnabled) {
 app.use(express.json({ limit: deployment ? '1mb' : '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: deployment ? '1mb' : '50mb' }));
 if (pilotEnabled) {
-  app.locals.pilotD01 = createPilotJobs(env, pilotD01);
   app.locals.pilotD01.install(app);
 }
 
@@ -366,6 +369,12 @@ app.post('/api/generate-scenario-input', createScenarioInputHandler({
 
 // Dalları/kimlikleri koruyan plan; doğrusal 26 sahne yolunu kullanmaz.
 app.post('/api/generate-clip-plan', createScenarioInputHandler({
+  ...(env.SCENARIO_PLAN_EVIDENCE_DIR ? { archivePlanResponse: async value => {
+    const dir = path.resolve(env.SCENARIO_PLAN_EVIDENCE_DIR);
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.writeFile(path.join(dir, `${value.input.planId}.json`),
+      JSON.stringify(value, null, 2), { encoding: 'utf8', flag: 'wx' });
+  } } : {}),
   capacity, reportMeasurement, ...(generationTimers ? { timers: generationTimers } : {}),
   clipPlan: true,
   generate: genAI ? (model, prompts, options) => generate(genAI, model, prompts, options) : null,

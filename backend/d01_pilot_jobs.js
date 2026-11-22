@@ -59,19 +59,26 @@ function alive(pid) {
 }
 function createPilotJobs(env, { runner = spawn, profiles: suppliedProfiles, now = Date.now,
   timers = { setTimeout, clearTimeout } } = {}) {
+  const remote = env.PILOT_D01_EXECUTOR === 'worker';
+  if (!['local','worker'].includes(env.PILOT_D01_EXECUTOR ?? 'local')) throw new Error('Invalid PILOT_D01_EXECUTOR');
   const timing = backendTiming(env);
   const limits = videoLimits(env);
   const maxUploadBytes = uploadLimitBytes(env);
   const fastEngine = env.PILOT_D01_FAST_ENGINE ?? 'mediapipe_pnp_flow';
+  const audioDevice = env.PILOT_D01_AUDIO_DEVICE ?? 'cpu';
+  if (!['cpu','cuda'].includes(audioDevice)) throw new Error('Invalid PILOT_D01_AUDIO_DEVICE; choose cpu or cuda');
   if (!['mediapipe_pnp_flow','cascade_stride4_onnx'].includes(fastEngine)) throw new Error('Invalid PILOT_D01_FAST_ENGINE');
   const cpuThreads = env.PILOT_D01_CPU_THREADS;
   if (cpuThreads !== undefined && !['1', '2', '4'].includes(cpuThreads)) {
     throw new Error('PILOT_D01_CPU_THREADS must be 1, 2 or 4, or omitted');
   }
   const required = ['PILOT_D01_PYTHON', 'PILOT_D01_WEIGHTS', 'PILOT_D01_OFFICIAL_SOURCE', 'PILOT_D01_JOBS_DIR'];
+  if (remote && !path.isAbsolute(env.PILOT_D01_JOBS_DIR || '')) throw new Error('Absolute jobs directory required');
+  if (!remote) {
   for (const key of required) if (!env[key] || !path.isAbsolute(env[key])) throw new Error(`${key} requires an absolute server path`);
   for (const key of required.slice(0, 3)) if (!fs.existsSync(env[key])) throw new Error(`${key} is unavailable`);
   if (!fs.statSync(env.PILOT_D01_PYTHON).isFile() || !fs.statSync(env.PILOT_D01_WEIGHTS).isFile() || !fs.statSync(env.PILOT_D01_OFFICIAL_SOURCE).isDirectory()) throw new Error('Invalid pilot runtime path types');
+  }
   const cli = path.resolve(__dirname, '../research/d01/pilot_cli.py');
   const protocol = path.resolve(__dirname, '../research/d01/parameters/pilot_v1.json');
   if (!fs.existsSync(cli) || !fs.existsSync(protocol)) throw new Error('Pilot research runtime is not installed');
@@ -124,21 +131,29 @@ function createPilotJobs(env, { runner = spawn, profiles: suppliedProfiles, now 
 if (!j) return null;
     let processedFrames = null;
     let totalFrames = null;
+    let stage = remote && j.status === 'running' ? (j.lease ? 'running' : 'queued') : null;
     try {
       const stateFile = path.join(dirOf(id), 'run', 'state.json');
       if (fs.existsSync(stateFile)) {
         const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+        if (typeof state.stage === 'string') stage = state.stage;
         if (Number.isInteger(state.processed_frames)) processedFrames = state.processed_frames;
         const total = state.video_metadata?.decoded_frame_count ?? state.video_metadata?.declared_frame_count ?? state.video_metadata?.frame_count;
         if (Number.isInteger(total)) totalFrames = total;
       }
     } catch {}
+    if (remote && j.status === 'running' && j.workerProgress) {
+      stage = j.workerProgress.stage;
+      processedFrames = j.workerProgress.processedFrames ?? null;
+      totalFrames = j.workerProgress.totalFrames ?? null;
+    }
     return {
       jobId: id,
       status: j.status,
       code: j.code || null,
       profileId: j.profileId || null,
       interruptRequested: Boolean(j.cancelCode),
+      ...(stage !== null ? { stage } : {}),
       ...(processedFrames !== null ? { processedFrames } : {}),
       ...(totalFrames !== null ? { totalFrames } : {})
     };
@@ -226,10 +241,10 @@ if (!j) return null;
   }
   function startFast(job, fields) {
     const fail = (status, code) => { finish(job, 'failed', code); return { status, code }; };
-    if (Object.keys(fields).some(k => !['method', 'targetPoint', 'callStartS', 'callEndS'].includes(k))) return fail(400, 'invalid_target');
+    if (Object.keys(fields).some(k => !['method', 'targetPoint', 'callStartS', 'callEndS', 'targetName'].includes(k))) return fail(400, 'invalid_target');
     const python = env.PILOT_D01_FAST_PYTHON;
     const model = env.PILOT_D01_FACE_MODEL;
-    if (![python, model].every(p => p && path.isAbsolute(p) && fs.existsSync(p) && fs.statSync(p).isFile())) return fail(503, 'fast_runtime_not_configured');
+    if (!remote && ![python, model].every(p => p && path.isAbsolute(p) && fs.existsSync(p) && fs.statSync(p).isFile())) return fail(503, 'fast_runtime_not_configured');
     const manual = {};
     try {
       for (const [field, key] of [['callStartS', 'call_start_s'], ['callEndS', 'call_end_s']]) {
@@ -239,6 +254,9 @@ if (!j) return null;
       }
       if (![0, 2].includes(Object.keys(manual).length) || (manual.call_end_s !== undefined && manual.call_end_s < manual.call_start_s)) throw new Error('time');
     } catch { return fail(400, 'invalid_manual_times'); }
+    const targetName = fields.targetName === undefined ? 'Deniz' : fields.targetName;
+    if (typeof targetName !== 'string' || !/^[\p{L}\p{M}'-]{1,80}$/u.test(targetName)) return fail(400,'invalid_target');
+    job.targetName = targetName;
     let point;
     if (fields.targetPoint !== undefined) {
       try {
@@ -249,9 +267,9 @@ if (!j) return null;
     if (fastEngine === 'cascade_stride4_onnx') {
       if (!point) return fail(400, 'invalid_target');
       const source = env.PILOT_D01_STRIDE4_SOURCE, onnx = env.PILOT_D01_ONNX_MODEL;
-      if (![source,onnx].every(p=>typeof p==='string' && path.isAbsolute(p) && fs.existsSync(p)) ||
+      if (!remote && (![source,onnx].every(p=>typeof p==='string' && path.isAbsolute(p) && fs.existsSync(p)) ||
           !fs.statSync(source).isDirectory() || !fs.statSync(onnx).isFile() ||
-          !['estimators/hybrid_estimator.py','estimators/repnet360.py','common/geometry.py'].every(p=>fs.existsSync(path.join(source,p)))) {
+          !['estimators/hybrid_estimator.py','estimators/repnet360.py','common/geometry.py'].every(p=>fs.existsSync(path.join(source,p))))) {
         return fail(503,'fast_runtime_not_configured');
       }
     }
@@ -260,11 +278,11 @@ if (!j) return null;
     job.method = 'mediapipe_pnp_flow'; job.sourceType = 'automatic_face_tracking'; job.manual = manual; job.targetPoint = point ?? null;
     job.poseEngine = fastEngine;
     const args = ['-X', 'utf8', '-B', path.resolve(__dirname, '../research/d01/fast_cli.py'), '--video', video,
-      '--face-model', model, '--output-dir', path.join(dir, 'run'), '--max-duration-s', String(limits.maxSeconds)];
+      '--face-model', model, '--output-dir', path.join(dir, 'run'), '--max-duration-s', String(limits.maxSeconds), '--target-name', targetName];
     if (fastEngine === 'cascade_stride4_onnx') args.push('--pose-engine',fastEngine,
       '--stride4-source',env.PILOT_D01_STRIDE4_SOURCE,'--onnx-model',env.PILOT_D01_ONNX_MODEL);
     if (env.PILOT_D01_AUDIO_MODEL && path.isAbsolute(env.PILOT_D01_AUDIO_MODEL)) {
-      args.push('--audio-model', env.PILOT_D01_AUDIO_MODEL);
+      args.push('--audio-model', env.PILOT_D01_AUDIO_MODEL, '--audio-device', audioDevice);
     }
     if (point) { write(path.join(dir, 'target_point.json'), point); args.push('--target-point', path.join(dir, 'target_point.json')); }
     if (Object.keys(manual).length) {
@@ -276,6 +294,7 @@ if (!j) return null;
   }
   function start(job, fields) {
     if (active?.job !== job || job.status !== 'uploading') return;
+    if (remote) job.workerFields = fields;
     if (fields.method === 'mediapipe_pnp_flow') return startFast(job, fields);
     try {
       if (Object.keys(fields).some(k => !['callStartS', 'callEndS', 'roi'].includes(k))) throw new Error('fields');
@@ -326,9 +345,11 @@ if (!j) return null;
   }
   function launch(job, args, python, dir) {
     job.status = 'running'; save(job);
+    if (remote) { job.deadline = now() + timing.timeoutMs; save(job); return; }
     // Explicit environment: never inherit backend Gemini/team secrets into Python.
     const childEnv = {};
     for (const k of ['PATH', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL']) if (process.env[k]) childEnv[k] = process.env[k];
+    if (env.PILOT_D01_REQUIRE_CUDA === 'true') { childEnv.D01_REQUIRE_CUDA = '1'; childEnv.D01_CUDA_PROFILE = path.join(dir, 'cuda_profile'); }
     childEnv.PYTHONIOENCODING = 'utf-8'; childEnv.MPLCONFIGDIR = path.join(dir, 'matplotlib_config');
     const recordStartFailure = (error, phase) => {
       // Local job diagnostic only; never serialize error.message/stack/argv/env.
@@ -356,8 +377,14 @@ if (!j) return null;
       let state;
       try { state = JSON.parse(fs.readFileSync(path.join(dir, 'run/state.json'))); } catch { /* safe error below */ }
       if (state?.status === 'interrupted') return finish(job, 'interrupted', 'cli_interrupted');
-      if (code !== 0) return finish(job, 'failed', ['invalid_roi', 'invalid_manual_times', 'unsupported_fps', 'unsupported_timeline', 'video_too_long', 'invalid_video', 'invalid_target', 'fast_cli_failed'].includes(state?.code) ? state.code : 'cli_failed');
-      try { const safe = mainResult(job); write(path.join(dir, 'api_result.json'), safe); finish(job, 'completed', null); }
+      if (code !== 0) return finish(job, 'failed', ['invalid_roi', 'invalid_manual_times', 'unsupported_fps', 'unsupported_timeline', 'video_too_long', 'invalid_video', 'invalid_target', 'fast_cli_failed', 'cuda_inference_failed'].includes(state?.code) ? state.code : 'cli_failed');
+      try { const safe = mainResult(job);
+        if (env.PILOT_D01_REQUIRE_CUDA === 'true') {
+          const evidence = JSON.parse(fs.readFileSync(path.join(dir,'cuda_evidence.json')));
+          if (!(Number.isInteger(evidence.repnetCalls) && evidence.repnetCalls > 0 && Number.isInteger(evidence.cudaNodes) && evidence.cudaNodes > 0)) return finish(job,'failed','cuda_inference_failed');
+          safe.gpuEvidence = {repnetCalls:evidence.repnetCalls,cudaNodes:evidence.cudaNodes};
+        }
+        write(path.join(dir, 'api_result.json'), safe); finish(job, 'completed', null); }
       catch { finish(job, 'failed', 'invalid_cli_result'); }
     });
   }
@@ -370,8 +397,11 @@ if (!j) return null;
     // Capacity stays occupied until process close, even after kill request.
     active.killTimer = timers.setTimeout(() => child.kill('SIGKILL'), timing.killGraceMs); active.killTimer.unref?.(); return true;
   }
+  const worker = remote ? require('./d01_worker_transport').createTransport({ env, activeJob: () => active?.job, now, save, finish, dirOf, mainResult, write, hash }) : null;
+  const leaseSweep = worker ? setInterval(() => worker.expire(), 1000) : null;
+  leaseSweep?.unref();
   const upload = multer({ storage: multer.diskStorage({ destination(req, file, cb) { cb(null, dirOf(req.pilotJob.jobId)); },
-    filename(req, file, cb) { cb(null, 'upload.mp4'); } }), limits: { fileSize: maxUploadBytes, files: 1, fields: 4, fieldSize: 256, parts: 6 } }).single('video');
+    filename(req, file, cb) { cb(null, 'upload.mp4'); } }), limits: { fileSize: maxUploadBytes, files: 1, fields: 5, fieldSize: 256, parts: 7 } }).single('video');
   function install(app) {
     app.post('/api/pilot-d01/jobs', (req, res) => {
       const job = reserve(); if (!job) return res.status(429).json({ code: 'pilot_busy', error: 'Pilot analiz meşgul; kuyruk oluşturulmadı.' });
@@ -407,8 +437,8 @@ if (!j) return null;
     app.use('/api/pilot-d01', (err, req, res, next) => res.status(err.type === 'entity.too.large' ? 413 : err.type === 'entity.parse.failed' ? 400 : 500).json({ code: err.type === 'entity.too.large' ? 'request_too_large' : 'pilot_request_failed' }));
   }
   const sweep = setInterval(() => { try { cleanup(); } catch { console.error('[pilot] cleanup_failed'); } }, 60 * 60 * 1000); sweep.unref?.();
-  function close() { closed = true; if (active) throw new Error('Wait for pilot child close before releasing ownership'); clearInterval(sweep); fs.unlinkSync(lock); }
-  return { install, status, cleanup, interrupt, reserve, start, close,
+  function close() { closed = true; if (active) throw new Error('Wait for pilot child close before releasing ownership'); clearInterval(sweep); clearInterval(leaseSweep); fs.unlinkSync(lock); }
+  return { install, installWorker: app => worker?.install(app), status, cleanup, interrupt, reserve, start, close,
     async shutdown() {
       closed = true;
       if (active?.child) { const child = active.child; const done = new Promise(resolve => child.once('close', resolve)); interrupt(active.job.jobId, 'backend_shutdown'); await done; }
