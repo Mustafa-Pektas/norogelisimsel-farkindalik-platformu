@@ -61,11 +61,11 @@ Eski dosya eski izin/sahiplikle geri gelir; yalnız bu paketle eklenen duration 
 
 ```powershell
 node deployment/D01-20261122-R3/build.cjs
-cd mobile_skeleton
-flutter analyze --no-pub
-flutter build apk --release --no-pub --build-name=1.0.1-D01-20261122-R3 --build-number=4 --dart-define=SCENARIO_SERVER_URL=http://31.77.69.171 --dart-define=D01_PILOT_SERVER_URL=https://31.77.69.171:18486
+.\deployment\D01-20261122-R3\build_apk.ps1
 ```
 
 Builder tekrar çalıştırılırken mevcut stage'i değiştirmez; yeni çıktı dizinini ilk argüman, doğrulanmış R2 arşivini ikinci argüman verin. Paket `SOURCE.json` kaynak commit/hash bilgisi, `PACKAGE_SHA256SUMS`, kontrollü testler ve bağımlılık referanslarını içerir. Kaynak/test/fixture Git'tedir; APK, video/model ve ham yanıt değildir.
+
+APK başlatıcısı çevrimdışı mevcut paketleri kullanır. Flutter'ın üretilmiş/ignore edilen Android kayıt dosyasında dev-only integration_test kaydı kalırsa yalnız o kayıt bloğunu kaldırır; başka plugin veya kaynak/bağımlılık değiştirmez. Bu, R2 derlemesinde de görülen derleme engelidir. İlk kayıt çıktı dizinine yedeklenir; debug test derlemesi plugin kaydını yeniden üretir. APK temiz teslim worktree'sinden oluşturulmalıdır; `-OutputDirectory` ile ana çıktı dizini seçilebilir.
 
 Android kaydedilmiş yanıt kabulü: debug uygulamasının belge dizinine yalnız test girdisi olarak `recorded_workspace_input.json` ve `recorded_revision_input.json` verilir. `flutter test --no-pub --no-uninstall integration_test/recorded_plan_revision_test.dart -d emulator-5554`; ardından `adb shell am force-stop com.neuroapp.neuro_awareness_app` ve aynı komuta `--dart-define=D01_REVISION_RESUME=true` eklenir. Girdiler Git'e/release APK'ya katılmaz. Mevcut çalışma alanı test öncesi ayrı dosyaya yedeklenir; eşleme indeksi korunur.
