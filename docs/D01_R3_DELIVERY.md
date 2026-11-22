@@ -43,6 +43,8 @@ Temiz detached worktree sonucu: **81 mobil test**, **66 backend**, **10 dosya de
 
 Backend paketinin dört ek kontrollü geri alma testi gerçek dosya/servis sınırlarını izole ederek eski içeriğin/izin/sahipliğin geri gelmesini, yeni modül eklenmeden kesilen kurulumu ve sonradan değişmiş eski/yeni/korunan dosyalarda servis durmadan işlemin reddini doğrular. Gerçek sunucuda uygulama/rollback testi yapıldığı anlamına gelmez.
 
+R2 mobil tabanı dahil son temiz kaynak kabulü **152 mobil + 66 backend + 4 rollback + 10 depo kontrolü**, tam Flutter analizi temiz. Kaynak paneli özgün ham metin eşitliği ve final R2 tabanıyla yeni süreç Android resume kabulü de geçti. `targetName`, `gpuEvidence`, `audioRuntime`, `int8_float16` kayıt anahtarları önceki R2 APK AOT'sinde ayrıca doğrulandı. Emülatöre R3 release kurulduktan sonraki debug kabulünde yalnız test süresince manifest sürüm kodu 4 kullanılıp dosyanın özgün baytları geri kondu; uygulama kaldırılmadı ve veri korunarak aynı revizyon açıldı. Son kanıtlar `clean_final_with_r2_baseline.log`, `clean_full_analyze_final.log`, `android_source_final_first.log`, `android_source_final_resume.log`, `android_r2_preserved_resume.log` içindedir.
+
 ## APK ve backend paketi
 
 Kimlik `D01-20261122-R3`, Android versionCode 4. Güncel APK temiz teslim commit'inden derlenir; önceki sertifikayla uyumu ve adresleri denetlenir. Hedefli paket R2'nin hash'i doğrulanmış arşivini taban alır, mevcut `scenario_clip_generation.js` değişir ve `scenario_duration_draft.js` eklenir. R2 ile aynı input-generation modülü ve yaş/ölçüm/SDK yardımcıları hash ile korunur. `.env`, server.js, RAG, servis tanımı, GPU/worker dosyaları değiştirilmez.
