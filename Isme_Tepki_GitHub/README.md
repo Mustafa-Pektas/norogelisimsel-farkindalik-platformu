@@ -58,3 +58,31 @@ bağımlılıklarını kur ve analiz ayarına `"calls": []` ile birlikte
 ```powershell
 & '.\.venv\Scripts\python.exe' -B -m unittest discover -s isme_tepki/tests -q
 ```
+
+## D02 hedefe yönelme pilotu
+
+`Isme_Tepki_GitHub/` klasöründe MP4 yolunu vererek çalıştır. Pilot, sabit kameralı ve sabit kare hızlı
+bir sahnede yetişkinin kadrajda çocuğun sağında oturduğu düzeni kullanır. İlk iki
+saniye içinde iki yüzü otomatik arar ve yetişkinin elini kol takibiyle eşleştirir.
+Belirgin bir mavi nesneyi ve kırmızı oyuncak arabayı renk ve şekilden tespit eder.
+İşaret iki nesneye de uyuyorsa sonuçta belirsiz olarak görünür.
+
+```powershell
+& '.\.venv\Scripts\python.exe' -B -m hedefe_yonelme --video 'C:\Videolar\ornek.mp4'
+```
+
+Her çalıştırma `outputs/d02/` altında yeni bir klasör açar. `isaretli_video.mp4`
+işareti, nesneleri ve ölçülebilen bakış hedefini görüntü üzerinde gösterir. Varsa
+kaynak sesi korur. `isaretler.json` olayın başlangıç, bitiş ve doğrulama zamanını,
+işaret edilen nesneyi, çocuğun ilk bakış hedefini ve varsa gecikmeyi ayrı tutar.
+Gözlenemeyen zaman sınırları `null` kalır. Olumsuz yönelme sonucu için gözlem
+penceresinin ve bakış ölçümünün yeterli olması gerekir.
+
+Bakış için D01'deki Gaze-LLE modeli kullanılır. İlk çalıştırmada model yükleyicisi
+ağırlıkları indirebilir. Yükleme başarısızsa `model_unavailable` durumu yazılır ve
+işaret, nesne ve mevcut baş pozu ölçümleri raporda kalır. `--no-gaze` yalnızca
+işaret ve nesne ölçümü yapar. Renk ve zaman eşikleri ilk pilot ayarlarıdır.
+
+```powershell
+& '.\.venv\Scripts\python.exe' -B -m unittest discover -s hedefe_yonelme/tests -q
+```
