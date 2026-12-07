@@ -132,6 +132,7 @@ void main() {
   testWidgets('Stüdyo rebuild aynı state ve şablon cevabını korur; sunucu çağrısı başlatmaz', (tester) async {
     final bundle = await mount(tester);
     final state = tester.state(find.byType(SyntheticVideoStudioScreen));
+    await tap(tester, find.byKey(const ValueKey('studio-advanced-research')));
     await tap(tester, find.byKey(const ValueKey('studio-engine-local')));
     expectTemplateSource();
     await tap(tester, find.byTooltip('Klinik Protokolü Kopyala (Markdown)'));
@@ -163,6 +164,7 @@ void main() {
     }
     expect(find.text('Hazır D01 örneği: videolu dallı oynatma'), findsOneWidget);
     expect(find.text('Yeni taslaklar sabit D01 videolarına bağlı değildir.'), findsOneWidget);
+    await tap(tester, find.byKey(const ValueKey('studio-advanced-research')));
     await tap(tester, find.byKey(const ValueKey('studio-engine-local')));
     expectTemplateSource();
     await tap(tester, find.byKey(const ValueKey('studio-engine-server')));
@@ -176,6 +178,7 @@ void main() {
   testWidgets('Beş dokunuş admini açıp kapatır; seçim, anahtar ve iki şablon cevabı korunur', (tester) async {
     await mount(tester);
     final state = tester.state(find.byType(SyntheticVideoStudioScreen));
+    await tap(tester, find.byKey(const ValueKey('studio-advanced-research')));
     await tap(tester, find.byKey(const ValueKey('studio-engine-local')));
     await tap(tester, find.byTooltip('Klinik Protokolü Kopyala (Markdown)'));
     final doctorOutput = clipboard;

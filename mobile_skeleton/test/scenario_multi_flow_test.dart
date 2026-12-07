@@ -211,9 +211,10 @@ void main() {
       final videos = EmptyClipVideoStore();
       await tester.pumpWidget(MaterialApp(home: SyntheticVideoStudioScreen(generationService: service,
         clipPlanService: plans, scenarioDraftStore: store, playbackVideoStore: videos)));
-      await tester.pumpAndSettle(); await _tap(tester,'studio-engine-server');
+      await tester.pumpAndSettle();
       await _selectAgeGroup(tester, '18_24'); await _field(tester,'scenario-request-context','  Evde oyun.  ');
       if (linear) {
+        await _tap(tester,'studio-advanced-research');
         await _tap(tester,'scenario-structure-linear26');
         final goals = find.text('Süre ve klip hedefleri');
         await tester.ensureVisible(goals); await tester.tap(goals); await tester.pumpAndSettle();
@@ -294,17 +295,37 @@ void main() {
     await tester.pumpWidget(MaterialApp(builder:(context,child) => MediaQuery(
       data:MediaQuery.of(context).copyWith(textScaler:TextScaler.linear(2)),child:child!),
       home:SyntheticVideoStudioScreen(generationService:service)));
-    await tester.pumpAndSettle(); await _tap(tester,'studio-engine-server');
+    await tester.pumpAndSettle();
     final age = find.byKey(const ValueKey('scenario-request-age')); await tester.ensureVisible(age);
     expect(tester.getRect(age).top,greaterThan(tester.getRect(find.text('Yaş grubu (zorunlu)')).top));
     await _tap(tester,'scenario-request-validate');
     expect(find.text('Üretime devam etmek için bir yaş grubu seçin.'),findsOneWidget);
     await _selectAgeGroup(tester, '24_36');
     expect(find.text('Üretime devam etmek için bir yaş grubu seçin.'),findsNothing);
-    for (final mode in ['linear26','branched']) { await _tap(tester,'scenario-structure-$mode'); }
+    for (final mode in ['linear','branched']) { await _tap(tester,'scenario-structure-$mode'); }
     await tester.ensureVisible(find.byKey(const ValueKey('studio-generate-scenario')));
     expect(find.byKey(const ValueKey('studio-generate-scenario')).hitTestable(),findsOneWidget);
     expect(service.requests,isEmpty); expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox.shrink()); await tester.pumpAndSettle();
+  });
+
+  testWidgets('Tek Yol (Dinamik) sabit 26 sahne olmadan dinamik doğrusal istek üretir', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final service = _Generation();
+    await tester.pumpWidget(MaterialApp(home: SyntheticVideoStudioScreen(generationService: service)));
+    await tester.pumpAndSettle();
+    await _selectAgeGroup(tester, '24_36');
+    await _field(tester, 'scenario-request-context', 'Salonda ahşap blok oyunu.');
+    await _tap(tester, 'scenario-structure-linear');
+    await _tap(tester, 'studio-generate-scenario');
+    expect(service.requests, hasLength(1));
+    final req = service.requests.single;
+    expect(req.production?.structure, 'linear');
+    expect(req.toJson()['production'], isNot(contains('targetSceneCount')));
+    expect(req.linear, isTrue);
+    expect(req.linear26, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 }

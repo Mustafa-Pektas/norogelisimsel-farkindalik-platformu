@@ -64,6 +64,8 @@ function validatePlanRequest(input) {
   check(reaches([g.startSceneId], outgoing) && reaches(g.endSceneIds, incoming), 'Erişilemeyen veya bitişe ulaşamayan sahne var.');
   if (request.production?.structure === 'linear26') check(g.scenes.length === 26 &&
     [...outgoing.values()].every(next => next.length <= 1), '26 sahnelik doğrusal düzenle graf uyuşmuyor.');
+  if (request.production?.structure === 'linear') check(g.scenes.length >= 2 &&
+    [...outgoing.values()].every(next => next.length <= 1), 'Dinamik doğrusal tek yol düzeniyle graf uyuşmuyor.');
   check((request.eventStructureVersion ?? null) === (g.eventStructureVersion ?? null), 'Olay sözleşmesi graf/istek ile uyuşmuyor.');
   check(g.eventStructureVersion != null || g.scenes.every(s=>s.eventPhase == null), 'Olay fazları sürüm gerektirir.');
   check(g.eventStructureVersion==='2.0'||(g.continuity==null&&g.scenes.every(s=>s.production==null)), 'Action metadata requires eventStructureVersion 2.0.');

@@ -7,7 +7,7 @@ import 'scenario_age_group.dart';
 
 class ScenarioProductionSettings {
   ScenarioProductionSettings({required this.structure, required this.targetDurationS, required this.maxClipDurationS, this.acceptedDurationMinS, this.acceptedDurationMaxS}) {
-    if (!['branched', 'linear26'].contains(structure) || targetDurationS <= 0 ||
+    if (!['branched', 'linear', 'linear26'].contains(structure) || targetDurationS <= 0 ||
         maxClipDurationS <= 0 || maxClipDurationS > 8 ||
         (acceptedDurationMinS == null) != (acceptedDurationMaxS == null) ||
         (acceptedDurationMinS != null && (acceptedDurationMinS! <= 0 ||
@@ -47,7 +47,7 @@ class ScenarioGenerationRequest {
     if ((ageMonths == null) == (ageGroup == null)) {
       throw const FormatException('Tek bir yaş grubu veya geçmiş tam ay değeri gerekli.');
     }
-    if (eventStructureVersion != null && (!['1.0','2.0'].contains(eventStructureVersion) || production?.structure == 'linear26')) throw const FormatException('Olay sözleşmesi sürümü geçersiz.');
+    if (eventStructureVersion != null && (!['1.0','2.0'].contains(eventStructureVersion) || ['linear', 'linear26'].contains(production?.structure))) throw const FormatException('Olay sözleşmesi sürümü geçersiz.');
     if(eventStructureVersion=='2.0'&&production==null) throw const FormatException('Action contract requires production goals.');
     if(eventStructureVersion=='2.0'&&this.behaviors.any((b)=>b.behaviorId=='D01')&&production!.maxClipDurationS<2) {
       throw const FormatException('D01 action contract keeps the 2-second call slot; clip limit must be at least 2 seconds.');
@@ -87,7 +87,8 @@ class ScenarioGenerationRequest {
   final String? eventStructureVersion;
   final bool _extendedContract;
   bool get extended => eventStructureVersion != null || ageGroup != null || _extendedContract || behaviors.length > 1 || production != null;
-  bool get linear => production?.structure == 'linear26';
+  bool get linear => production?.structure == 'linear' || production?.structure == 'linear26';
+  bool get linear26 => production?.structure == 'linear26';
   List<BehaviorCard> get cards => [for (final ref in behaviors)
     BehaviorCards.all.firstWhere((card) => card.id == ref.behaviorId)];
   factory ScenarioGenerationRequest.fromJson(Map<String, dynamic> json) {
@@ -187,7 +188,8 @@ class ScenarioGenerationRequest {
         throw const FormatException('Davranış listesi doğrulanmış istekle uyuşmuyor.');
       }
       decoded = {...decoded, 'behaviors': expected};
-      if (decoded['structure'] != (linear ? 'linear26' : 'branched')) {
+      final expectedStructure = production?.structure ?? 'branched';
+      if (decoded['structure'] != expectedStructure) {
         throw const FormatException('Anlatının üretim düzeni istekle uyuşmuyor.');
       }
       final allowed = behaviors.map((ref) => ref.behaviorId).toSet();
@@ -201,7 +203,11 @@ class ScenarioGenerationRequest {
       }
       if (linear) {
         final scenes = decoded['linearScenes'];
-        if (scenes is! List || scenes.length != 26) throw const FormatException('Doğrusal düzen tam 26 sahne gerektirir.');
+        if (linear26) {
+          if (scenes is! List || scenes.length != 26) throw const FormatException('Doğrusal düzen tam 26 sahne gerektirir.');
+        } else {
+          if (scenes is! List || scenes.length < 2) throw const FormatException('Dinamik doğrusal düzen en az 2 sahne gerektirir.');
+        }
         for (final scene in scenes) { binding((scene as Map)['behaviorIds']); }
       } else {
         binding(decoded['commonBehaviorIds']);

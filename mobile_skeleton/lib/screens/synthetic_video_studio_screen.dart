@@ -341,9 +341,10 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
       _productionGoals || _productionStructure != 'branched' ||
       _selectedOntologies.length != initial.length || !initial.every(_selectedOntologies.contains);
   }
+  bool get _isLinearStructure => _productionStructure == 'linear' || _productionStructure == 'linear26';
   String get _currentProductionSignature => jsonEncode([
     _selectedOntologies.toList(), _selectedProductionAgeGroup?.toJson(), _productionContext.text, _productionInstructions.text,
-    _productionStructure, _productionGoals, _productionWeeklyRange, if (_productionGoals || _productionStructure == 'linear26') ...[_selectedTotalSec, _selectedDuration]]);
+    _productionStructure, _productionGoals, _productionWeeklyRange, if (_productionGoals || _isLinearStructure) ...[_selectedTotalSec, _selectedDuration]]);
   String? get _productionAgeError {
     if (_selectedProductionAgeGroup != null || !_productionAttempted) return null;
     return 'Üretime devam etmek için bir yaş grubu seçin.';
@@ -369,10 +370,10 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
       final request = ScenarioGenerationRequest(behaviorId: cards.first.id,
         cardVersion: cards.first.cardVersion, behaviors: [for (final card in cards)
           ScenarioBehaviorRef(behaviorId: card.id, cardVersion: card.cardVersion)],
-        eventStructureVersion: _productionStructure == 'linear26' ? null : _productionGoals ? '2.0' : '1.0',
+        eventStructureVersion: _isLinearStructure ? null : _productionGoals ? '2.0' : '1.0',
         ageGroup: ageGroup, sceneContext: _productionContext.text,
         additionalInstructions: _productionInstructions.text.trim().isEmpty ? null : _productionInstructions.text,
-        production: _productionGoals || _productionStructure == 'linear26' ? ScenarioProductionSettings(
+        production: _productionGoals || _isLinearStructure ? ScenarioProductionSettings(
           structure: _productionStructure, targetDurationS: _selectedTotalSec, maxClipDurationS: _selectedDuration,
           acceptedDurationMinS:_productionWeeklyRange&&_productionStructure=='branched'&&_selectedTotalSec>=120&&_selectedTotalSec<=180?120:null,
           acceptedDurationMaxS:_productionWeeklyRange&&_productionStructure=='branched'&&_selectedTotalSec>=120&&_selectedTotalSec<=180?180:null) : null);
@@ -449,7 +450,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
       const SizedBox(height: 12),
       const Text('Senaryonun düzeni', style: TextStyle(fontWeight: FontWeight.bold)),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final entry in (const {'branched': 'Alternatifli anlatı (Önerilen)', 'linear26': '26 sahne (Eski doğrusal)'}).entries)
+        for (final entry in (const {'branched': 'Alternatifli (Dallı)', 'linear': 'Tek Yol (Dinamik)'}).entries)
           ChoiceChip(key: ValueKey('scenario-structure-${entry.key}'), label: Text(entry.value),
             selectedColor: AppColors.primarySoft, labelStyle: const TextStyle(color: AppColors.ink),
             selected: _productionStructure == entry.key, onSelected: _isGenerating ? null : (_) => setState(() {
@@ -458,8 +459,10 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
       ]),
       Text(
         _productionStructure == 'linear26'
-            ? 'Eski Veo 3 deneyi (6+11+9 = 26 sahne, ~3,5 dk). Klinik zorunluluk değildir; alternatif dal içermez.'
-            : 'Ortak başlangıcın ardından seçilebilir tipik/atipik devamlar hazırlanır.',
+            ? 'Eski 26 sahnelik doğrusal şablon seçili (Gelişmiş ayarlardan değiştirilebilir).'
+            : _productionStructure == 'linear'
+                ? 'Tek doğrusal akış: sahne sayısı sabit değildir, seçilen davranış ve süreye göre dinamik planlanır.'
+                : 'Ortak başlangıcın ardından seçilebilir tipik/atipik devamlar hazırlanır.',
         style: const TextStyle(fontSize: 12, color: AppColors.inkMuted),
       ),
       if (_productionStructure == 'linear26' && _selectedTotalSec > 26 * _selectedDuration)
@@ -474,10 +477,10 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           ),
         ),
       ExpansionTile(title: const Text('Süre ve klip hedefleri'), maintainState: true, children: [
-        if (_productionStructure != 'linear26') SwitchListTile(key: const ValueKey('scenario-production-goals'),
+        if (!_isLinearStructure) SwitchListTile(key: const ValueKey('scenario-production-goals'),
           title: const Text('Süre hedefi belirt'), value: _productionGoals,
           onChanged: _isGenerating ? null : (value) => setState(() { _productionGoals = value; _productionRequest = null; _productionError = null; })),
-        if (_productionGoals || _productionStructure == 'linear26') ...[
+        if (_productionGoals || _isLinearStructure) ...[
           if(_productionStructure=='branched'&&_selectedTotalSec>=120&&_selectedTotalSec<=180)
             CheckboxListTile(title:const Text('120–180 sn kabul aralığı'),value:_productionWeeklyRange,
               onChanged:_isGenerating?null:(value)=>setState((){_productionWeeklyRange=value??false;_productionRequest=null;_productionSignature=null;})),
@@ -1352,22 +1355,23 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               key: _studioBuilderSectionKey,
               child: const AppSectionHeader(
                 title: '1. Hazırla',
-                subtitle: 'Yeni senaryo üretin, A/B/C kaynak karşılaştırın veya çevrimdışı şablonu kullanın.',
+                subtitle: 'Davranış, yaş grubu ve ortamı seçip dinamik dallı veya tek yol senaryo üretin.',
                 badge: AppStatusBadge(
-                  label: 'Senaryo Stüdyosu',
-                  background: AppColors.surfaceMuted,
-                  foreground: AppColors.inkSecondary,
+                  label: 'Dinamik Üretim',
+                  background: AppColors.primarySoft,
+                  foreground: AppColors.primary,
                 ),
               ),
             ),
-            // Aynı form; sunucu anlatısı veya açıkça etiketlenmiş çevrimdışı şablon.
-            _buildEngineSelectorCard(),
-            const SizedBox(height: 14),
 
-            // 2. DOKTOR PARAMETRE AYARLARI KARTI (SANİYESİZ, KLİNİK ODAKLI)
+            // ANA SENARYO FORMU (TEMİZ, DİNAMİK)
             _buildDoctorConfigCard(),
             const SizedBox(height: 14),
             _normalResultView(),
+            const SizedBox(height: 14),
+
+            // GELİŞMİŞ & ARAŞTIRMA ARAÇLARI (KAPALI ÇEKMECE)
+            _buildEngineSelectorCard(),
             const SizedBox(height: 14),
 
 
@@ -1457,300 +1461,223 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
     );
   }
 
-  /// HİBRİT MOTOR SEÇİCİ (2 MOTOR: 0 MB YEREL KLİNİK vs SUNUCU GEMINI AI)
+  /// GELİŞMİŞ & ARAŞTIRMA ARAÇLARI (NORMAL EKRANI YORMAYAN KAPALI ÇEKMECE)
   Widget _buildEngineSelectorCard() {
     final isLocal = _selectedEngine == 'local';
     final isServer = _selectedEngine == 'server';
 
-    return _buildCardSurface(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return Card(
+      key: const ValueKey('studio-advanced-research-card'),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        key: const ValueKey('studio-advanced-research'),
+        maintainState: true,
+        leading: const Icon(Icons.tune_rounded, size: 20, color: AppColors.inkSecondary),
+        title: const Text(
+          'Gelişmiş ve Araştırma Ayarları',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: AppColors.ink),
+        ),
+        subtitle: Text(
+          isLocal
+              ? 'Eski çevrimdışı şablon etkin · Sunucuya dönmek için açın'
+              : 'Sunucu adresi, isteğe bağlı ekip anahtarı, A/B/C/D deney ve eski araçlar',
+          style: const TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
+        ),
         children: [
-          Wrap(
-            spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.tune_rounded, size: 18, color: Color(0xFF0F172A)),
-                  SizedBox(width: 8),
-                  Expanded(child: Text(
-                    'Üretim Motoru',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0F172A)),
-                  )),
-                ],
-              ),
+              // 1. SUNUCU ADRESİ & İSTEĞE BAĞLI EKİP ANAHTARI
               Wrap(
-                spacing: 4, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: isServer ? const Color(0xFF10B981).withValues(alpha: 0.1) : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      isServer ? 'Sunucu • Gemini AI' : 'Yerel • Çevrimdışı',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.bold,
-                        color: isServer ? const Color(0xFF047857) : const Color(0xFF475569),
-                      ),
-                    ),
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.settings_outlined, size: 16),
+                    label: const Text('Gelişmiş bağlantı ayarları'),
+                    onPressed: _showServerConfigDialog,
                   ),
-                  if (isServer) ...[
-                    const SizedBox(width: 4),
-                    IconButton(
-                      icon: const Icon(Icons.settings_outlined, size: 16, color: Color(0xFF2563EB)),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      tooltip: 'Gelişmiş bağlantı ayarları',
-                      onPressed: _showServerConfigDialog,
-                    ),
-                  ],
+                  AppStatusBadge(
+                    label: isServer ? 'Aktif: Sunucu API' : 'Aktif: Eski Şablon',
+                    background: isServer ? AppColors.emeraldSoft : AppColors.amberSoft,
+                    foreground: isServer ? AppColors.emerald : AppColors.amber,
+                  ),
                 ],
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              // ANA MOTOR: SUNUCU SENARYO ÜRETİMİ
-              Expanded(
-                flex: 3,
-                child: InkWell(
-                  key: const ValueKey('studio-engine-server'),
-                  onTap: _isGenerating ? null : () {
-                    setState(() => _selectedEngine = 'server');
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: isServer ? AppColors.ink : AppColors.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isServer ? AppColors.ink : AppColors.border,
-                        width: isServer ? 1.5 : 1,
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.cloud_sync_rounded,
-                          color: isServer ? const Color(0xFF34D399) : AppColors.inkMuted,
-                          size: 22,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Sunucu (Senaryo Üretimi)',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: isServer ? Colors.white : AppColors.ink,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Aktif · Yerel / Uzak API',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: isServer ? const Color(0xFF94A3B8) : AppColors.inkMuted,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
+              if (isServer) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('studio-team-access-key'),
+                  controller: _teamAccessKeyController,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  readOnly: _isGenerating,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'Ekip anahtarı (İsteğe bağlı)',
+                    helperText: 'Yerel geliştirme sunucusunda boş bırakabilirsiniz; yalnızca korumalı uzak sunucuda gerekir.',
+                    helperMaxLines: 2,
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      key: const ValueKey('studio-team-access-clear'),
+                      tooltip: 'Erişim anahtarını temizle',
+                      onPressed: _isGenerating || _teamAccessKeyController.text.isEmpty
+                          ? null
+                          : () => setState(() { _teamAccessKeyController.clear(); }),
+                      icon: const Icon(Icons.clear),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
+                const SizedBox(height: 14),
 
-              // İKİNCİL: ESKİ ÇEVRİMDIŞI ŞABLON
-              Expanded(
-                flex: 2,
-                child: InkWell(
-                  key: const ValueKey('studio-engine-local'),
-                  onTap: _isGenerating ? null : () {
-                    setState(() => _selectedEngine = 'local');
-                    if (_doctorScenario == null && _session == null) {
-                      _generateScenario();
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: isLocal ? AppColors.ink : AppColors.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isLocal ? AppColors.ink : AppColors.border,
-                        width: isLocal ? 1.5 : 1,
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.description_outlined,
-                          color: isLocal ? Colors.amberAccent : AppColors.inkMuted,
-                          size: 22,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Çevrimdışı Şablon',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: isLocal ? Colors.white : AppColors.inkSecondary,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Eski · Sabit Örnek',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: isLocal ? const Color(0xFF94A3B8) : AppColors.inkMuted,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
+                // 2. A/B/C/D ARAŞTIRMA KARŞILAŞTIRMASI
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
                   ),
-                ),
-              ),
-            ],
-          ),
-          if (isServer) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                      const Icon(Icons.psychology_outlined, size: 16, color: Color(0xFF4F46E5)),
-                      const SizedBox(width: 6),
-                      const Text(
-                        'Senaryo karşılaştırması:',
-                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
-                      ),
-
-                      InkWell(
-                        key: const ValueKey('studio-open-comparison'),
-                        onTap: _runLiveComparisonDialog,
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEEF2FF),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFC7D2FE)),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.compare_arrows_rounded, size: 13, color: Color(0xFF4F46E5)),
-                              SizedBox(width: 4),
-                              Flexible(child: Text(
-                                'A/B/C/D karşılaştır',
-                                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF4F46E5)),
-                              )),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6, runSpacing: 6, children: [
-                      _buildArmChip('A', 'Kol A (Saf)', 'Ek kart yok', const Color(0xFF64748B)),
-                      _buildArmChip('B', 'Kol B (MD)', 'Tek MD Kartı', const Color(0xFF2563EB)),
-                      _buildArmChip('C', 'Kol C (Full)', 'Tüm Kitaplık', const Color(0xFF7C3AED)),
-                      _buildArmChip('D', 'Kol D (JSON RAG)', 'Seçici Kural', const Color(0xFF059669)),
-                    ],
-                  ),
-                  const Text('Kol seçimi karşılaştırma içindir. Normal üretim seçili Markdown kartlarını kullanır.'),
-                  if (_lastBenchmark != null) ...[
-                    const SizedBox(height: 8),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFFCBD5E1)),
-                      ),
-                      child: Wrap(
-                        spacing: 10,
-                        runSpacing: 4,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          const Icon(Icons.speed_outlined, size: 14, color: Color(0xFF64748B)),
-                          Text(
-                            'Son çıktı (${_lastArm ?? 'normal'}) · sağlayıcı: ${_lastBenchmark!['providerDurationMs'] is num ? '${_lastBenchmark!['providerDurationMs']} ms' : 'Bilinmiyor'} · toplam: ${_lastBenchmark!['endpointDurationMs'] is num ? '${_lastBenchmark!['endpointDurationMs']} ms' : 'Bilinmiyor'}',
-                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
+                          const Icon(Icons.psychology_outlined, size: 16, color: Color(0xFF4F46E5)),
+                          const Text(
+                            'Senaryo karşılaştırması:',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.ink),
                           ),
-                          Text(
-                            'Token: Girdi ${_lastBenchmark!['promptTokens'] ?? '—'} / Çıktı ${_lastBenchmark!['outputTokens'] ?? '—'}',
-                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFF059669)),
-                          ),
-                          Text(
-                            'Model/kaynak: ${_lastComparison?['model'] ?? 'Bilinmiyor'} · ${_lastComparison?['sourceMode'] ?? 'Bilinmiyor'}',
-                            style: const TextStyle(fontSize: 10.5, color: Color(0xFF334155)),
+                          InkWell(
+                            key: const ValueKey('studio-open-comparison'),
+                            onTap: _runLiveComparisonDialog,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEEF2FF),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: const Color(0xFFC7D2FE)),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.compare_arrows_rounded, size: 13, color: Color(0xFF4F46E5)),
+                                  SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      'A/B/C/D karşılaştır',
+                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF4F46E5)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ],
                       ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          _buildArmChip('A', 'Kol A (Saf)', 'Ek kart yok', const Color(0xFF64748B)),
+                          _buildArmChip('B', 'Kol B (MD)', 'Tek MD Kartı', const Color(0xFF2563EB)),
+                          _buildArmChip('C', 'Kol C (Full)', 'Tüm Kitaplık', const Color(0xFF7C3AED)),
+                          _buildArmChip('D', 'Kol D (JSON RAG)', 'Seçici Kural', const Color(0xFF059669)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Kol seçimi karşılaştırma içindir. Normal üretim seçili Markdown kartlarını kullanır.',
+                        style: TextStyle(fontSize: 11, color: AppColors.inkMuted),
+                      ),
+                      if (_lastBenchmark != null) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppColors.borderStrong),
+                          ),
+                          child: Wrap(
+                            spacing: 10,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Icon(Icons.speed_outlined, size: 14, color: AppColors.inkMuted),
+                              Text(
+                                'Son çıktı (${_lastArm ?? 'normal'}) · sağlayıcı: ${_lastBenchmark!['providerDurationMs'] is num ? '${_lastBenchmark!['providerDurationMs']} ms' : 'Bilinmiyor'} · toplam: ${_lastBenchmark!['endpointDurationMs'] is num ? '${_lastBenchmark!['endpointDurationMs']} ms' : 'Bilinmiyor'}',
+                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
+                              ),
+                              Text(
+                                'Token: Girdi ${_lastBenchmark!['promptTokens'] ?? '—'} / Çıktı ${_lastBenchmark!['outputTokens'] ?? '—'}',
+                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFF059669)),
+                              ),
+                              Text(
+                                'Model/kaynak: ${_lastComparison?['model'] ?? 'Bilinmiyor'} · ${_lastComparison?['sourceMode'] ?? 'Bilinmiyor'}',
+                                style: const TextStyle(fontSize: 10.5, color: Color(0xFF334155)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+
+              // 3. ESKİ UYUMLULUK SEÇENEKLERİ (SABİT 26 SAHNE VE ESKİ ÇEVRİMDIŞI ŞABLON)
+              const Text(
+                'Eski uyumluluk seçenekleri',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.inkSecondary),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    key: const ValueKey('studio-engine-server'),
+                    label: const Text('Sunucu (Önerilen)'),
+                    selected: isServer,
+                    onSelected: _isGenerating ? null : (_) => setState(() => _selectedEngine = 'server'),
+                  ),
+                  ChoiceChip(
+                    key: const ValueKey('studio-engine-local'),
+                    label: const Text('Eski çevrimdışı şablon'),
+                    selected: isLocal,
+                    onSelected: _isGenerating ? null : (_) {
+                      setState(() => _selectedEngine = 'local');
+                      if (_doctorScenario == null && _session == null) {
+                        _generateScenario();
+                      }
+                    },
+                  ),
+                  if (isServer)
+                    ChoiceChip(
+                      key: const ValueKey('scenario-structure-linear26'),
+                      label: const Text('Eski 26 sahnelik doğrusal'),
+                      selected: _productionStructure == 'linear26',
+                      onSelected: _isGenerating ? null : (_) => setState(() {
+                        _productionStructure = 'linear26';
+                        _productionRequest = null;
+                        _productionSignature = null;
+                        _productionError = null;
+                      }),
                     ),
-                  ],
                 ],
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const ValueKey('studio-team-access-key'),
-              controller: _teamAccessKeyController,
-              obscureText: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              readOnly: _isGenerating,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: 'Ekip anahtarı (İsteğe bağlı)',
-                helperText: 'Yerel geliştirme sunucusunda boş bırakabilirsiniz; yalnızca korumalı uzak sunucuda gerekir.',
-                helperMaxLines: 2,
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  key: const ValueKey('studio-team-access-clear'),
-                  tooltip: 'Erişim anahtarını temizle',
-                  onPressed: _isGenerating || _teamAccessKeyController.text.isEmpty
-                      ? null
-                      : () => setState(() { _teamAccessKeyController.clear(); }),
-                  icon: const Icon(Icons.clear),
-                ),
-              ),
-            ),
-
-          ],
+            ],
+          ),
         ],
       ),
     );

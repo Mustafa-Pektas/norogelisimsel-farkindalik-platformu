@@ -45,7 +45,7 @@ void main() {
       await tester.pumpWidget(app());await tester.pumpAndSettle();
       await tester.tap(find.text('Simülasyon ve Eğitim').last);await tester.pumpAndSettle();
     }
-    await studio();await tap('studio-engine-server');
+    await studio();
     final goals=find.text('Süre ve klip hedefleri');await tester.ensureVisible(goals);await tester.tap(goals);await tester.pumpAndSettle();
     await tap('scenario-production-goals');
     final picker=find.byType(PopupMenuButton<int>).first;await tester.ensureVisible(picker);await tester.tap(picker);await tester.pumpAndSettle();

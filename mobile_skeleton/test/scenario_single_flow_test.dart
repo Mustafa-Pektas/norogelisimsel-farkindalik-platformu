@@ -148,7 +148,7 @@ void main() {
         comparisonService: server.service(), scenarioDraftStore: drafts, playbackVideoStore: videos,
         createPlaybackPlayer: (file) => harness.create(file)))));
     await tester.pumpAndSettle();
-    await _tap(tester, 'studio-engine-server');
+    await _tap(tester, 'studio-advanced-research'); await _tap(tester, 'studio-engine-server');
     await _field(tester, 'scenario-request-context', _request.sceneContext);
     await _field(tester, 'scenario-request-instructions', _request.additionalInstructions!);
     await _field(tester, 'studio-team-access-key', _Server.key);
@@ -237,7 +237,7 @@ void main() {
       initialOntologyCode: 'D01', initialAgeMonths: 31,
       comparisonService: server.service(), scenarioDraftStore: _Store())));
     await tester.pumpAndSettle();
-    await _tap(tester, 'studio-engine-server');
+    await _tap(tester, 'studio-advanced-research'); await _tap(tester, 'studio-engine-server');
     await _field(tester, 'scenario-request-context', _request.sceneContext);
     await _field(tester, 'scenario-request-instructions', _request.additionalInstructions!);
     await _field(tester, 'studio-team-access-key', _Server.key);
@@ -257,7 +257,7 @@ void main() {
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(2)), child: child!),
       home: SyntheticVideoStudioScreen(initialOntologyCode: 'D01', initialAgeMonths: 31,
         comparisonService: server.service(), scenarioDraftStore: _Store())));
-    await tester.pumpAndSettle(); await _tap(tester, 'studio-engine-server');
+    await tester.pumpAndSettle(); await _tap(tester, 'studio-advanced-research'); await _tap(tester, 'studio-engine-server');
     for (final key in ['studio-arm-A', 'studio-arm-B', 'studio-arm-C', 'studio-arm-D']) { await _tap(tester, key); }
     for (final key in ['studio-open-comparison', 'scenario-request-age', 'scenario-request-context',
       'scenario-request-instructions', 'scenario-request-validate', 'studio-generate-scenario']) {
@@ -299,7 +299,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: SyntheticVideoStudioScreen(initialOntologyCode: 'D01', initialAgeMonths: 31,
       comparisonService: server.service(), scenarioDraftStore: store, playbackVideoStore: videos)));
     await tester.pumpAndSettle(); expect(server.bodies, isEmpty);
-    await _tap(tester, 'studio-engine-server');
+    await _tap(tester, 'studio-advanced-research'); await _tap(tester, 'studio-engine-server');
     await _field(tester, 'scenario-request-context', _request.sceneContext);
     await _field(tester, 'scenario-request-instructions', _request.additionalInstructions!);
     await _field(tester, 'studio-team-access-key', _Server.key);

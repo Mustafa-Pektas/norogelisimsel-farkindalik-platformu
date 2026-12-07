@@ -275,6 +275,7 @@ void main() {
       initialAgeMonths: input.ageMonths, initialOntologyCode: input.behaviorId,
       comparisonService: server.service())));
     await tester.pumpAndSettle();
+    await tap(tester, 'studio-advanced-research');
     await tap(tester, 'studio-engine-local');
     final originalSource = tester.widget<Text>(find.byKey(const ValueKey('studio-template-source'))).data;
     await tap(tester, 'studio-engine-server');

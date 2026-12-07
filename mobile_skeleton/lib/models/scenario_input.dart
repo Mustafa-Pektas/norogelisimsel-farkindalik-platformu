@@ -195,8 +195,9 @@ class ScenarioInput {
         'alternatives en az bir alternatif içermelidir.',
       );
     }
-    if (!['branched','linear26'].contains(structure) ||
+    if (!['branched','linear','linear26'].contains(structure) ||
         (structure == 'linear26' && (!['1.1', '1.2'].contains(schemaVersion) || this.linearScenes.length != 26 || this.alternatives.isNotEmpty)) ||
+        (structure == 'linear' && (!['1.1', '1.2'].contains(schemaVersion) || this.linearScenes.length < 2 || this.alternatives.isNotEmpty)) ||
         (structure == 'branched' && this.linearScenes.isNotEmpty)) {
       throw const FormatException('Anlatı düzeni/sahne sayısı uyuşmuyor; dal uydurulmadı.');
     }
@@ -206,7 +207,7 @@ class ScenarioInput {
           this.behaviors.first.behaviorId != behaviorId || this.behaviors.first.cardVersion != cardVersion) {
         throw const FormatException('Anlatı davranış listesi uyuşmuyor.');
       }
-      final bindings = structure == 'linear26' ? this.linearScenes.map((s) => s.behaviorIds).toList()
+      final bindings = (structure == 'linear' || structure == 'linear26') ? this.linearScenes.map((s) => s.behaviorIds).toList()
         : [commonBehaviorIds, ...this.alternatives.map((a) => a.behaviorIds)];
       final covered = <String>{};
       for (final ids in bindings) {

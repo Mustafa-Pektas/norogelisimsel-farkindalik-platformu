@@ -204,3 +204,38 @@ test('Çoklu davranış aşamalı çıktı (stages) başarıyla doğrulanır; ek
   missingStage.stages = [missingStage.stages[0]];
   assert.throws(() => validateNarrative(JSON.stringify(missingStage), request));
 });
+
+test('Dinamik tek yol (structure=linear) sabit 26 sahne dayatmadan dogrulanir', () => {
+  const dynamicReq = validateRequest({
+    ...request,
+    production: { structure: 'linear', targetDurationS: 60, maxClipDurationS: 8 },
+  });
+  const schema = narrativeSchemaFor(dynamicReq);
+  assert.deepEqual(schema.properties.structure.enum, ['linear']);
+
+  const dynamicLinear = {
+    structure: 'linear',
+    commonStart: '30 aylık Deniz bloklarla oynuyor.',
+    alternatives: [],
+    linearScenes: [
+      { title: 'Hazırlık', description: 'Deniz bloklarla oynar.', behaviorIds: ['D01'] },
+      { title: 'Çağrı', description: 'Anne bir kez Deniz der.', behaviorIds: ['D01'] },
+      { title: 'İşaret', description: 'Anne raftaki küpü işaret eder.', behaviorIds: ['D02'] },
+      { title: 'Kapanış', description: 'Oyun sakin biçimde biter.', behaviorIds: ['D02'] },
+    ],
+  };
+  const validated = validateNarrative(JSON.stringify(dynamicLinear), dynamicReq);
+  assert.equal(validated.linearScenes.length, 4);
+
+  // targetSceneCount dinamik linear isteginde yasaktir
+  assert.throws(() => validateRequest({
+    ...request,
+    production: { structure: 'linear', targetDurationS: 60, maxClipDurationS: 8, targetSceneCount: 26 },
+  }));
+
+  // En az 2 sahne gerekir
+  assert.throws(() => validateNarrative(JSON.stringify({
+    ...dynamicLinear,
+    linearScenes: [{ title: 'Tek', description: 'Tek sahne', behaviorIds: ['D01', 'D02'] }],
+  }), dynamicReq));
+});

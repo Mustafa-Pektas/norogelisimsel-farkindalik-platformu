@@ -45,14 +45,14 @@ function validateRequest(body) {
         ? 'Davranışlar, kart sürümleri, sürümlü yaş grubu ve bağlam geçerli olmalıdır.'
         : 'Çoklu davranış isteği, kart sürümleri, 12–36 tam ay ve bağlam geçerli olmalıdır.');
     }
-    if (body.eventStructureVersion != null && (!['1.0','2.0'].includes(body.eventStructureVersion) || body.production?.structure === 'linear26')) throw new InputError('eventStructureVersion geçersiz.');
+    if (body.eventStructureVersion != null && (!['1.0','2.0'].includes(body.eventStructureVersion) || ['linear','linear26'].includes(body.production?.structure))) throw new InputError('eventStructureVersion geçersiz.');
     if(body.eventStructureVersion==='2.0'&&!body.production) throw new InputError('Action contract requires production goals.');
     const p = body.production;
     if(body.eventStructureVersion==='2.0'&&hasBehavior(body,'D01')&&p?.maxClipDurationS<2) {
       throw new InputError('D01 action contract keeps the 2-second call slot; choose a clip limit of at least 2 seconds.');
     }
     if (p != null && (!object(p) || Object.keys(p).some(key => !['structure','targetDurationS','maxClipDurationS','targetSceneCount','acceptedDurationRangeS'].includes(key)) ||
-        !['branched','linear26'].includes(p.structure) || !Number.isInteger(p.targetDurationS) || p.targetDurationS <= 0 ||
+        !['branched','linear','linear26'].includes(p.structure) || !Number.isInteger(p.targetDurationS) || p.targetDurationS <= 0 ||
         !Number.isInteger(p.maxClipDurationS) || p.maxClipDurationS <= 0 || p.maxClipDurationS > 8 ||
         (p.structure === 'linear26' ? p.targetSceneCount !== 26 : 'targetSceneCount' in p))) {
       throw new InputError('Üretim hedefi geçersiz; klip üst sınırı 8 saniyedir.');
@@ -121,8 +121,8 @@ const narrativeSettings = Object.freeze({ temperature: 0.2, topP: 0.95, maxOutpu
 function narrativeSchemaFor(request) {
   if (!isCurrentRequest(request)) return narrativeSchema;
   const ids = { type: 'array', items: { type: 'string', enum: requestBehaviors(request).map(ref => ref.behaviorId) } };
-  if (request.production?.structure === 'linear26') return {
-    type: 'object', properties: { commonStart: { type: 'string' }, structure: { type: 'string', enum: ['linear26'] },
+  if (['linear','linear26'].includes(request.production?.structure)) return {
+    type: 'object', properties: { commonStart: { type: 'string' }, structure: { type: 'string', enum: [request.production.structure] },
       alternatives: narrativeSchema.properties.alternatives,
       linearScenes: { type: 'array', items: { type: 'object', properties: {
         title: { type: 'string' }, description: { type: 'string' }, behaviorIds: ids }, required: ['title','description','behaviorIds'] } } },
@@ -171,7 +171,9 @@ function narrativeSchemaFor(request) {
       : ['commonStart','structure','commonBehaviorIds','alternatives'] };
 }
 function buildNarrativePrompts(request, card, { sourceText } = {}) {
-  const linear = request.production?.structure === 'linear26';
+  const structure = request.production?.structure ?? 'branched';
+  const linear = structure === 'linear' || structure === 'linear26';
+  const linear26 = structure === 'linear26';
   const behaviors = requestBehaviors(request);
   const sources = sourceText === undefined
     ? `GÜVENİLİR ORTAK KART KURALLARI:\n${card.commonRules}\nSEÇİLEN GÜNCEL KARTIN TAM METNİ:\n${card.section}`
@@ -198,9 +200,10 @@ onu baş/bakış yönelmesinden ayrı olay olarak anlat; biri diğerinin yerine 
     system: `Türkçe, sentetik çocuk videosu için planlanan alternatifli senaryo içeriği yaz.
 Hedef davranışlar: ${card.title}; kart referansları: ${JSON.stringify(requestBehaviors(request))}.
 ${requestAgePrompt(request)}
-${linear ? 'Doğrusal düzen: tam 26 sıralı sahne; alternatif DAL EKLEME. commonStart genel anlatı, linearScenes ayrıntılı olay sırasıdır.' :
+${linear26 ? 'Doğrusal düzen: tam 26 sıralı sahne; alternatif DAL EKLEME. commonStart genel anlatı, linearScenes ayrıntılı olay sırasıdır.' :
+  linear ? 'Dinamik doğrusal (tek yol) düzen: sabit sahne sayısı yoktur; seçilen davranışlara ve süre hedefine uygun, anlamlı ve sıralı sahneler üret (en az 2 sahne). Alternatif DAL EKLEME. commonStart genel anlatı, linearScenes ayrıntılı olay sırasıdır.' :
   'Tek dallanma düzeyi vardır: ortak başlangıç, ardından birbirinden bağımsız alternatif devamlar ve her biri için açık bitiş.'}
-${request.eventStructureVersion ? 'Yalnız şemaya uygun JSON: structure, eventStructureVersion, commonStart, commonBehaviorIds, commonEvents, alternatives (anlatı ve events), closingEvents'+(request.eventStructureVersion==='2.0'?', continuity.':'.') : linear ? 'Yalnız JSON: {"structure":"linear26","commonStart":"...","alternatives":[],"linearScenes":[{"title":"...","description":"...","behaviorIds":["D01"]}]}.' :
+${request.eventStructureVersion ? 'Yalnız şemaya uygun JSON: structure, eventStructureVersion, commonStart, commonBehaviorIds, commonEvents, alternatives (anlatı ve events), closingEvents'+(request.eventStructureVersion==='2.0'?', continuity.':'.') : linear ? `Yalnız JSON: {"structure":"${structure}","commonStart":"...","alternatives":[],"linearScenes":[{"title":"...","description":"...","behaviorIds":["D01"]}]}.` :
   'Yalnız JSON: {"commonStart":"...","alternatives":[{"title":"...","continuation":"...","ending":"..."}]}.'}
 ${request.eventStructureVersion ? 'Olay kimlikleri ve olay listeleri üret; video promptu veya analiz üretme.' : 'Sahne/kenar kimliği, graf, metadata, analiz sonucu veya video promptu üretme.'} Anlatı alanlarını boş bırakma.
 Kartın amacı, hazırlığı, işlemi, gözlem ve geçersizlik koşullarına uy. Senaryo satırını ve geçerli gözlem koşulunu hazırlık/olay sırasına uygula.
@@ -233,8 +236,10 @@ Anlamlı hazırlık, oyun, tek çağrı, tepki/gözlem ve kapanışı gerektiği
 Bağlantı sırası: commonEvents → seçilen alternatif.events → varsa closingEvents. Kapanış ortak değilse her alternatif closure ile bitsin.
 D01 yolunda tam bir name_call: ortak listenin SONUNDA veya her alternatifin başında. Geçmiş çağrı referansları yeni çağrı değildir. Hemen ardından kesintisiz response_observation olayları gelir; tepki ayrı bir gözlem olayı olabilir. Başka görev/oyun/kapanış gözlem penceresine eklenmez. Çağrı/gözlem yalnız D01'e bağlıdır.
 Anlatı ile olaylar aynı içeriği ve sırayı taşımalı; yerleşim belirsizse uydurma. Bütün seçilen davranışlar kapsansın. Üretim hedefleri: ${JSON.stringify(request.production ?? null)}.` : isCurrentRequest(request) ? `GÜNCEL ÜRETİM DÜZENİ (yukarıdaki varsayılan dallı biçimin yerine bu seçimi uygula):
-${request.production?.structure === 'linear26' ?
+${linear26 ?
   'structure=linear26; commonStart okunabilir genel anlatı/bağlam olsun. alternatives BOŞ liste olmalı. linearScenes tam 26 sıralı sahne içerir: title, description, behaviorIds. İlk 6 sahne başlangıç/hazırlık, sonraki 11 sahne kart işlem/gözlemleri, son 9 sahne doğal kapanış düzenidir; aynı çağrıyı tekrarlayan kapanış ekleme. Dal UYDURMA; görsel/ses promptları sonraki klip planındadır.' :
+  linear ?
+  'structure=linear; commonStart okunabilir genel anlatı/bağlam olsun. alternatives BOŞ liste olmalı. linearScenes sabit sayı olmadan (en az 2 sahne), seçilen davranışlara ve süre hedefine uygun sıralı sahnelerden oluşur: title, description, behaviorIds. Hazırlık, gözlem ve doğal kapanışı tek akışta sırala; aynı çağrıyı tekrarlayan kapanış ekleme. Dal UYDURMA; görsel/ses promptları sonraki klip planındadır.' :
   'structure=branched; commonStart için commonBehaviorIds; her alternatifin title/continuation/ending alanlarına ek olarak behaviorIds ver. ' +
   (behaviors.length > 1
     ? `ÇOKLU DAVRANIŞ SIRALI AŞAMA DÜZENİ: Seçilen davranışlar (${behaviors.map(b => b.behaviorId).join(', ')}) tek bir sahnede birleştirilmez. ${behaviors.length} sıralı klinik gözlem aşaması olarak kurgula (${behaviors.map((b, i) => 'Aşama ' + (i + 1) + ': ' + b.behaviorId).join(', ')}). Her aşama için prompt, typical (gözlendi) ve atypical (gözlenmedi) dallarını "stages" dizisinde ver. Ayrıca bu aşamaların ardışık kombinasyonlarından oluşan tam klinik yolları "alternatives" dizisinde ver.`
@@ -280,20 +285,22 @@ function validateNarrative(raw, request, card) {
       } catch(error) {throw new InputError(error.message,502);}
       return value;
     }
-    const linear = request.production?.structure === 'linear26';
+    const structure = request.production?.structure ?? 'branched';
+    const linear = structure === 'linear' || structure === 'linear26';
     const behaviors = requestBehaviors(request);
     const multiBehavior = !linear && behaviors.length > 1;
     const allowed = linear ? ['commonStart','structure','alternatives','linearScenes'] : ['commonStart','structure','commonBehaviorIds','alternatives','stages'];
     const fail = () => { throw new InputError('Senaryo anlatı sözleşmesi/çoklu davranış ilişkileri geçersiz veya eksik.', 502); };
     if (Object.keys(value).some(key => !allowed.includes(key)) || !text(value.commonStart) ||
-        value.structure !== (linear ? 'linear26' : 'branched') || !Array.isArray(value.alternatives)) fail();
+        value.structure !== structure || !Array.isArray(value.alternatives)) fail();
     const selected = new Set(requestBehaviors(request).map(ref => ref.behaviorId)), covered = new Set();
     const binding = ids => {
       if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length || ids.some(id => !selected.has(id))) fail();
       ids.forEach(id => covered.add(id));
     };
     if (linear) {
-      if (value.alternatives.length || !Array.isArray(value.linearScenes) || value.linearScenes.length !== 26) fail();
+      const validCount = structure === 'linear26' ? value.linearScenes?.length === 26 : (Array.isArray(value.linearScenes) && value.linearScenes.length >= 2);
+      if (value.alternatives.length || !Array.isArray(value.linearScenes) || !validCount) fail();
       value.linearScenes.forEach(scene => {
         if (!object(scene) || Object.keys(scene).some(key => !['title','description','behaviorIds'].includes(key)) ||
             !text(scene.title) || !text(scene.description)) fail();

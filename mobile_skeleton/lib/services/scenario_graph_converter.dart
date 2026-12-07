@@ -12,7 +12,8 @@ class ScenarioGraphConverter {
     final endIds = <String>[];
 
     if (input.eventStructureVersion != null) return input.eventGraph();
-    if (input.structure == 'linear26') {
+    final isLinear = input.structure == 'linear' || input.structure == 'linear26';
+    if (isLinear) {
       for (var i = 0; i < input.linearScenes.length; i++) {
         final narrative = input.linearScenes[i];
         final id = i == 0 ? startId : 'scene_${i + 1}';
@@ -172,10 +173,10 @@ class ScenarioGraphConverter {
       transitions: transitions,
       endSceneIds: endIds,
       authoringNote:
-          '$sourceNote ${input.structure == 'linear26' ? 'Planlanan doğrusal olaylardır' : (input.stages != null && input.stages!.length >= 2 ? 'Planlanan çok aşamalı sıralı gözlem grafıdır' : 'Planlanan alternatiflerdir')}; '
+          '$sourceNote ${isLinear ? 'Planlanan doğrusal olaylardır' : (input.stages != null && input.stages!.length >= 2 ? 'Planlanan çok aşamalı sıralı gözlem grafıdır' : 'Planlanan alternatiflerdir')}; '
           'gözlenmiş davranış veya video ground_truth değildir. '
           'İçeriğin doğruluğu bu dönüşümle onaylanmaz.'
-          '${input.structure == 'linear26' ? '\nGenel anlatı:\n${input.commonStart}' : ''}',
+          '${isLinear ? '\nGenel anlatı:\n${input.commonStart}' : ''}',
     );
   }
 }

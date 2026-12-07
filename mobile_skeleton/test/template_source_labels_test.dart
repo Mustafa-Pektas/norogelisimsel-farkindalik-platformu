@@ -68,6 +68,10 @@ void main() {
     });
     await tester.pumpWidget(const MaterialApp(home: SyntheticVideoStudioScreen()));
     await tester.pumpAndSettle();
+    final adv = find.byKey(const ValueKey('studio-advanced-research'));
+    await tester.ensureVisible(adv);
+    await tester.tap(adv);
+    await tester.pumpAndSettle();
     final localEngine = find.byKey(const ValueKey('studio-engine-local'));
     await tester.ensureVisible(localEngine);
     await tester.tap(localEngine);

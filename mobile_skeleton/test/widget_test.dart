@@ -220,6 +220,10 @@ void main() {
     await mount(tester);
     await tester.tap(destination('Simülasyon ve Eğitim'));
     await tester.pumpAndSettle();
+    final adv = find.byKey(const ValueKey('studio-advanced-research'));
+    await tester.ensureVisible(adv);
+    await tester.tap(adv);
+    await tester.pumpAndSettle();
     final localBtn = find.byKey(const ValueKey('studio-engine-local'));
     await tester.ensureVisible(localBtn);
     await tester.tap(localBtn);
