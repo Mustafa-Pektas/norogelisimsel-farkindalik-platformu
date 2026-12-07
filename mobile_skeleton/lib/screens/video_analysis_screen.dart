@@ -16,6 +16,8 @@ import '../services/d01_pilot_service.dart';
 import '../widgets/d01_pilot_panel.dart';
 import '../widgets/d01_roi_preview.dart';
 import '../models/d01_marked_input.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_ui_kit.dart';
 import 'institutions_screen.dart';
 
 class VideoAnalysisScreen extends StatefulWidget {
@@ -891,39 +893,92 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (!widget.experimentalD01)
-              Card(
-                child: ListTile(
-                  key: const ValueKey('open-d01-pilot-analysis'),
-                  leading: const Icon(Icons.science_outlined),
-                  title: const Text('D01 · İsme tepki için baş hareketi analizi'),
-                  subtitle: const Text(
-                    'Ekip aracı · Kısa 24 FPS videoda yüz takibi, isteğe bağlı hedef ve çağrı işaretleri.',
+            if (!widget.experimentalD01) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Card(
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(color: AppColors.teal.withValues(alpha: 0.35), width: 1.2),
                   ),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => VideoAnalysisScreen(
-                        experimentalD01: true,
-                        pilotApi: widget.pilotApi,
-                        pickVideo: widget.pickVideo,
-                        initialPilotAccessKey: widget.initialPilotAccessKey,
+                  child: ListTile(
+                    key: const ValueKey('open-d01-pilot-analysis'),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    leading: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.tealSoft,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.science_outlined, color: AppColors.teal, size: 22),
+                    ),
+                    title: const Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'D01 · İsme tepki için baş hareketi analizi',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.ink),
+                        ),
+                        AppStatusBadge(
+                          label: 'Aktif · GPU',
+                          background: AppColors.tealSoft,
+                          foreground: AppColors.teal,
+                        ),
+                      ],
+                    ),
+                    subtitle: const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Ekip aracı · Kısa 24 FPS videoda yüz takibi, isteğe bağlı hedef ve çağrı işaretleri.',
+                        style: TextStyle(fontSize: 12, color: AppColors.inkMuted, height: 1.35),
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.teal),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => VideoAnalysisScreen(
+                          experimentalD01: true,
+                          pilotApi: widget.pilotApi,
+                          pickVideo: widget.pickVideo,
+                          initialPilotAccessKey: widget.initialPilotAccessKey,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
+              const AppSectionHeader(
+                title: 'Video Önizleme ve Genel Alan',
+                subtitle: 'Galeriden video seçip önizleyebilirsiniz.',
+              ),
+            ],
 
             if (!_isCustomVideo && !widget.experimentalD01)
               Container(
                 key: const ValueKey('video-analysis-example-notice'),
                 width: double.infinity,
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(10),
+                  color: AppColors.surfaceMuted,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
                 ),
-                child: const Text('Örnek video — analiz edilmedi.'),
+                child: const Row(
+                  children: [
+                    Icon(Icons.info_outline_rounded, size: 16, color: AppColors.inkSecondary),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Örnek video — analiz edilmedi.',
+                        style: TextStyle(fontSize: 12.5, color: AppColors.inkSecondary, fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                  ],
+                ),
               ),
 
             // VİDEO EKRANI & YÜZEN KONTROLLER

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
 import 'screens/synthetic_video_studio_screen.dart';
+import 'theme/app_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,16 +24,7 @@ class NeuroAwarenessApp extends StatelessWidget {
     return MaterialApp(
       title: 'Nörogelişimsel Farkındalık Platformu',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.indigo,
-          primary: Colors.indigo.shade700,
-          secondary: Colors.teal.shade700,
-        ),
-        useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF8F9FA),
-        fontFamily: 'Roboto',
-      ),
+      theme: AppTheme.light,
       home: HomeScreen(studio: studio),
     );
   }
