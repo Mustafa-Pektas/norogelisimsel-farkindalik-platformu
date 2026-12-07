@@ -122,9 +122,39 @@ void main() {
     value['structure'] = 'branched';
     final ids = request.behaviors.map((ref) => ref.behaviorId).toList();
     value['commonBehaviorIds'] = ids;
-    value['alternatives'] = (value['alternatives'] as List).map((entry) => {
-      ...Map<String, dynamic>.from(entry as Map), 'behaviorIds': ids,
-    }).toList();
+    final hasEvents = request.eventStructureVersion != null;
+    if (hasEvents) {
+      value['eventStructureVersion'] = request.eventStructureVersion;
+      value['commonEvents'] = [
+        {'id': 'e_prep', 'title': 'Hazırlık', 'description': value['commonStart'], 'behaviorIds': ids, 'eventPhase': 'preparation'},
+        if (ids.contains('D01'))
+          {'id': 'e_call', 'title': 'Çağrı', 'description': 'Anne doğal sesle bir kez Deniz der.', 'behaviorIds': ['D01'], 'eventPhase': 'name_call'},
+      ];
+      value['closingEvents'] = <Map<String, dynamic>>[];
+    }
+    final alts = value['alternatives'] as List;
+    value['alternatives'] = [
+      for (var i = 0; i < alts.length; i++) {
+        ...Map<String, dynamic>.from(alts[i] as Map),
+        'behaviorIds': ids,
+        if (hasEvents) 'events': [
+          {
+            'id': 'e_alt_${i + 1}',
+            'title': (alts[i] as Map)['title'],
+            'description': (alts[i] as Map)['continuation'],
+            'behaviorIds': ids.contains('D01') ? ['D01'] : ids,
+            'eventPhase': ids.contains('D01') ? 'response_observation' : 'continuation',
+          },
+          {
+            'id': 'e_end_${i + 1}',
+            'title': 'Bitiş ${i + 1}',
+            'description': (alts[i] as Map)['ending'],
+            'behaviorIds': ids,
+            'eventPhase': 'closure',
+          },
+        ],
+      },
+    ];
     return jsonEncode(value);
   }
   final request = ScenarioGenerationRequest(behaviorId: 'D02', cardVersion: '0.2', ageMonths: 24, sceneContext: '  Evde  ', additionalInstructions: 'Sade ortam.');
@@ -153,7 +183,7 @@ void main() {
       ? Builder(builder: (context) => Scaffold(body: TextButton(key: const ValueKey('open-studio'),
         onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen)), child: const Text('Aç'))))
       : screen)));
-    await tester.pumpAndSettle(); if (route) await tap(tester, 'open-studio'); await tap(tester, 'studio-engine-server');
+    await tester.pumpAndSettle(); if (route) await tap(tester, 'open-studio');
   }
   Future<void> selectAgeGroup(WidgetTester tester, String id) async {
     final chip = find.byKey(ValueKey('scenario-age-group-$id'));
