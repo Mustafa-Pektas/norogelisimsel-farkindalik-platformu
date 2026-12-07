@@ -1,0 +1,53 @@
+{
+  "source": "codex_rag_authored",
+  "author": "Codex",
+  "geminiUsed": false,
+  "modelApiCalls": 0,
+  "retrieval": {
+    "method": "Existing loadCard: behavior ID, version and age-group selection; no embedding API",
+    "sourceId": "Davranis_Kartlari_v02.md",
+    "cardVersion": "0.2",
+    "sha256": "bb0eeff76824f14cb0d382991ba26a8c6fdea9285432a9031df40e85b6e5bf60",
+    "commonRules": "# Nörogelişimsel Farkındalık Projesi — 10 Davranış Kartı\n\nSürüm 0.2 • 11 Ekim 2026 • Senaryo ve video etiketleme taslağı\n\n## Sürüm değişiklikleri\n\n- D01–D08 korundu.\n- D09: Oyuncağı işlevine uygun kullanma yerine nesneyi kaba yerleştirme seçildi.\n- D10: Tekrarlayan gövde sallama yerine kalemle kendiliğinden karalama seçildi.\n- Eski D09/D10 etiketleri yeni kartlara otomatik taşınmaz; davranış kimliği yanında kart sürümü tutulur.\n- Bu sürüm tekrarlayıcı hareketleri kapsamaz; bu alan hakkında sonuç üretmez.\n- v0.1 tarihsel taslaktır; güncel uygulama dayanağı v0.2 dosyasıdır.\n\n## Amaç ve kapsam\n\nBu kartlar, sentetik videolarda gözlenebilir olayları tanımlamak ve analiz prototipini geliştirmek içindir. Klinik ölçek, tanı aracı veya doğrulanmış gelişimsel puanlama sistemi değildir. Kaynaklardaki davranış örneklerinden hareketle aşağıdaki görevler ve karar kuralları proje için tasarlanmıştır; kaynakların özgün puanlaması aktarılmamıştır.\n\nİlk teknik pilot için 30–36 aylık çocuk temsili önerilir. Bu, 12–36 aylık nihai kapsamı daraltan bir uygulama başlangıcıdır; bütün yaşlarda aynı görev, süre veya başarı beklentisi kullanılmaz. Gerçek çocuklarla çalışma için görevlerin uzman tarafından yaşa ve bireysel koşullara uyarlanması gerekir. Kaynak yaşı 'bu yaştan küçük çocuk yapamaz' sınırı değildir. Sentetik karakterin yaşı gelişimsel kanıt oluşturmaz.\n\n## Ortak sonuç sözlüğü\n\n| Durum | Anlam |\n|---|---|\n| Gözlendi | Geçerli fırsatta tanımlanan olay için yeterli görünür/işitilir kanıt var. |\n| Gözlenmedi | Geçerli fırsat ve yeterli kayıt var; tanımlı gözlem penceresinde hedef olay görülmedi. Beceri yok anlamına gelmez. |\n| Belirsiz | Fırsat ve kayıt var, fakat olayın türü, hedefi veya bağlamı kesin ayrıştırılamıyor. |\n| Değerlendirilemedi | Fırsat oluşmadı, gerekli kayıt eksik veya görev koşulları bozuldu. |\n\nGeçerli pencere içinde açık kanıt varsa olay kaydedilir; pencerenin kalanında kayıt kaybı varsa ayrıca belirtilir. Açık kanıt bulunmadığında temel görünürlük/uyaran eksikliği varsa 'değerlendirilemedi', esas sorun yorumun ayırt edilememesiyse 'belirsiz' seçilir. Geçersiz denemeye 'gözlenmedi' verilmez.\n\n## İlk pilotun süre düzeni — mühendislik seçimi\n\n- 1, 2, 6, 7 ve 8: İpucu/model tamamlandıktan sonra 10 saniyelik kesintisiz gözlem. İpucu sırasında başlayan yanıtlar da saklanır. Model kart 6'da yetişkinin hareketidir.\n- 3, 4, 5, 9 ve 10: Koşullar hazır olduktan sonra 20 saniyelik gözlem fırsatı. Malzemeye ilgisizlik veya erişim sorunu ayrıca ele alınır. Daha kısa kayıt kısmi gözlem olarak saklanır; tam pencere içinde gözlenmedi gibi sunulmaz.\n\nBu süreler klinik gecikme veya normal/anormal sınırı değildir. Pilotun kayıtları incelendikten sonra sürüm kontrollü biçimde değiştirilebilir. 10 saniyelik pencere varsa 8 saniyelik klipten '10 saniyede gözlenmedi' sonucu üretilmez. Uyaran ile yanıt arasındaki kesmeler denemeyi bozabilir. 10 kartın bütün koşulları iki dakikalık tek kayda sığdırılmak zorunda değildir.\n\nTepki süresi sayısal kaydedilir; hızlı/gecikmeli gibi sınıflara gelişimsel anlam yüklenmez. İlk turda 1, 2, 6, 7 ve 8 için farklı bölümlerde iki geçerli deneme hedeflenebilir. Bu da norm veya zorunlu klinik tekrar sayısı değildir. Spontan iletişim/oyun için ayrı fırsatlar kaydedilir. Birden fazla denemede özet: geçerli deneme sayısı, gözlenen sayısı, ayrı belirsiz/değerlendirilemeyen sayıları ve tek tek sürelerdir.\n\n## Etiketleme ve doğrulama\n\nHer kayıtta davranış kimliği, kart sürümü, klip kimliği, yaş temsili, gerçek/sentetik bilgisi, gözlem başlangıç/bitişi, uyaran zamanı, yanıt zamanı, sonuç, alt yanıt, görünürlük ve gerekçe tutulur. Olay sınırları saniye olarak kaydedilir. Model güven skoru sonuç durumunun yerine geçmez. İnsan etiketleyiciler aynı örnekleri bağımsız inceler; görüş ayrılıkları ve nedenleri kaydedilerek kartlar düzeltilir. Bu kartlar henüz etiketleyiciler arası uyumla doğrulanmamıştır.\n\nÜretim promptu veya senaryo düğümü hedef davranışı söyler; gerçekleşen davranışı kanıtlamaz. Uçan nesne, kendiliğinden hareket veya bozuk anatomi hedef olaya müdahale ediyorsa ilgili deneme dışlanır. Tek olay farklı kartlarla kesişirse bağlantısı kaydedilir; bağımsız risk puanları gibi toplanmaz. Otomatik sonuçlar başlangıçta insan onaylıdır. Klinik kırmızı/yeşil puan veya toplam risk puanı bu sürüme dahil değildir.\n\n",
+    "selectedCards": [
+      {
+        "behaviorId": "D01",
+        "cardVersion": "0.2",
+        "title": "İsme tepki verme",
+        "section": "## 1. İsme tepki verme — D01\n\n| Alan | Tanım |\n|---|---|\n| Yaş ve kapsam | İlk pilotta 30–36 ay; daha küçük yaşlar için ayrı görev uyarlaması gerekir. Yaş, bu kartta klinik eşik değildir. |\n| Senaryo | Çocuk oyuncağıyla ilgilenirken yetişkin, çocuğun adını bir kez doğal sesle söyler. Dokunmaz, el sallamaz veya eşzamanlı başka yönerge vermez. |\n| Geçerli gözlem koşulu | Çağrı duyulur; çağıran kişinin konumu bilinir; çocuk çağrıdan önce zaten ona yönelmiş değildir. Çağrı öncesi ve sonrası kesintisiz görünür. |\n| Gözlendi | Çağrı sonrasında yetişkine belirgin yönelme veya açıkça yetişkine yönelik sesli/sözel yanıt görülür. Baş yönelmesi, sesli yanıt ve yapılan işi durdurma ayrı alt alanlarda kaydedilir. Yalnızca duraklama, bağlantısı açık değilse belirsiz bırakılır. |\n| Gözlenmedi | Geçerli çağrıdan sonra tanımlı pencerede belirgin yanıt görülmez. Bu sonuç yalnızca bu denemeye aittir. |\n| Belirsiz | Baş döner ancak hedefin yetişkin mi başka bir uyaran mı olduğu anlaşılamaz; sesli yanıtın muhatabı belirsizdir. |\n| Değerlendirilemedi | Ses yoktur/anlaşılmaz; çocuk zaten yetişkine dönüktür; çağrıyla aynı anda dokunma veya başka dikkat çekici uyaran vardır; kritik bölüm kesilmiştir. |\n| Kaydedilecek ölçüler | Çağrı başlangıcı/bitişi; yanıt başlangıcı; yanıt türü; yönelme hedefi. Gecikme için referans çağrının bitişidir; adı bitmeden başlayan yanıt ayrıca işaretlenir. İlk otomatik kapsam yalnızca baş yönelmesi olabilir; bu durumda çıktı 'isme yönelme' diye adlandırılır. |\n| Kaynak dayanağı | S4; görev ve karar kuralları proje tasarımıdır. |\n\n"
+      }
+    ]
+  },
+  "schedule": {
+    "clipSeconds": 8,
+    "clips": 8,
+    "totalSeconds": 64,
+    "callEndGlobalS": 32,
+    "requiredObservationSeconds": 10,
+    "observationWindowGlobalS": [
+      32,
+      42
+    ],
+    "plannedVisibleObservationGlobalS": [
+      32,
+      48
+    ]
+  },
+  "request": {
+    "requestVersion": "3.0",
+    "behaviors": [
+      {
+        "behaviorId": "D01",
+        "cardVersion": "0.2"
+      }
+    ],
+    "ageGroup": {
+      "contractVersion": "1.0",
+      "id": "24_36"
+    },
+    "sceneContext": "Codex-authored synthetic D01 block-play scene. English prompts; exactly eight seconds per clip; video extensions after the first image-to-video clip. No Gemini.",
+    "additionalInstructions": null,
+    "eventStructureVersion": "1.0"
+  },
+  "designChoices": "Character identity, room, three-cube layout and movement choreography are Codex-authored. The retrieved card defines stimulus and observation rules only."
+}

@@ -20,6 +20,8 @@ import '../services/clip_plan_generation_service.dart';
 import '../services/scenario_generation_service.dart';
 import 'graph_playback_screen.dart';
 import 'clip_production_plan_screen.dart';
+import 'staged_scenario_screen.dart';
+import '../models/staged_scenario_workspace.dart';
 import 'scenario_graph_import_screen.dart';
 import 'scenario_comparison_dialog.dart';
 import '../services/synthetic_video_service.dart';
@@ -312,6 +314,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
   bool _openingWorkspace = false;
   String _productionStructure = 'branched';
   bool _productionGoals = false, _productionAttempted = false;
+  bool _productionWeeklyRange = true;
   bool _openingComparison = false;
   bool _confirmingStudioExit = false, _allowStudioExit = false;
   bool get _hasProductionDraft {
@@ -324,7 +327,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
   }
   String get _currentProductionSignature => jsonEncode([
     _selectedOntologies.toList(), _selectedProductionAgeGroup?.toJson(), _productionContext.text, _productionInstructions.text,
-    _productionStructure, _productionGoals, if (_productionGoals || _productionStructure == 'linear26') ...[_selectedTotalSec, _selectedDuration]]);
+    _productionStructure, _productionGoals, _productionWeeklyRange, if (_productionGoals || _productionStructure == 'linear26') ...[_selectedTotalSec, _selectedDuration]]);
   String? get _productionAgeError {
     if (_selectedProductionAgeGroup != null || !_productionAttempted) return null;
     return 'Üretime devam etmek için bir yaş grubu seçin.';
@@ -354,7 +357,9 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         ageGroup: ageGroup, sceneContext: _productionContext.text,
         additionalInstructions: _productionInstructions.text.trim().isEmpty ? null : _productionInstructions.text,
         production: _productionGoals || _productionStructure == 'linear26' ? ScenarioProductionSettings(
-          structure: _productionStructure, targetDurationS: _selectedTotalSec, maxClipDurationS: _selectedDuration) : null);
+          structure: _productionStructure, targetDurationS: _selectedTotalSec, maxClipDurationS: _selectedDuration,
+          acceptedDurationMinS:_productionWeeklyRange&&_productionStructure=='branched'&&_selectedTotalSec>=120&&_selectedTotalSec<=180?120:null,
+          acceptedDurationMaxS:_productionWeeklyRange&&_productionStructure=='branched'&&_selectedTotalSec>=120&&_selectedTotalSec<=180?180:null) : null);
       final signature = _currentProductionSignature;
       if (_productionSignature != signature) {
         _productionRequest = request;
@@ -453,6 +458,9 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           title: const Text('Süre hedefi belirt'), value: _productionGoals,
           onChanged: _isGenerating ? null : (value) => setState(() { _productionGoals = value; _productionRequest = null; _productionError = null; })),
         if (_productionGoals || _productionStructure == 'linear26') ...[
+          if(_productionStructure=='branched'&&_selectedTotalSec>=120&&_selectedTotalSec<=180)
+            CheckboxListTile(title:const Text('120–180 sn kabul aralığı'),value:_productionWeeklyRange,
+              onChanged:_isGenerating?null:(value)=>setState((){_productionWeeklyRange=value??false;_productionRequest=null;_productionSignature=null;})),
           _buildTimePickerField(title: 'Toplam süre hedefi', currentValue: _selectedTotalSec, options: const [30,60,120,150,180,210],
             minCustomSec: 1, maxCustomSec: 3600, onSelected: (value) {
               if (!_isGenerating) setState(() { _selectedTotalSec = value; _productionRequest = null; _productionError = null; });
@@ -483,6 +491,17 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
   );
 
   Widget _normalResultView() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    TextButton(onPressed:_isGenerating?null:() async {
+      try {
+        final request=await StagedScenarioWorkspace.latestRequest();
+        if(!mounted)return;
+        if(request==null){setState(()=>_normalError='Kayıtlı aşamalı çalışma yok.');return;}
+        final service=widget.generationService??widget.comparisonService??const HttpScenarioGenerationService();
+        if(service is! HttpScenarioGenerationService)throw StateError('HTTP hizmeti gerekli.');
+        await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>StagedScenarioScreen(request:request,
+          videoStore:widget.playbackVideoStore,send:service.withAccessKey(()=>_teamAccessKeyController.text.trim()).stagedCall)));
+      }catch(e){if(mounted)setState(()=>_normalError=e.toString());}
+    },child:const Text('Aşamalı çalışmaya devam et')),
     if (_isGenerating && _selectedEngine == 'server')
       const Text('Senaryo yanıtı bekleniyor…', key: ValueKey('scenario-generation-status')),
     if (_normalError != null) Text(_normalError!, key: const ValueKey('scenario-generation-error')),
@@ -725,11 +744,18 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
 
   int _generationSeed = 0;
 
-  void _generateScenario({bool incrementSeed = false}) {
+  Future<void> _generateScenario({bool incrementSeed = false}) async {
     if (_isGenerating) return;
     final server = _selectedEngine == 'server';
     final productionRequest = server ? _validatedProductionRequest() : null;
     if (server && productionRequest == null) return;
+    if(server&&productionRequest!.eventStructureVersion=='2.0') {
+      final service=widget.generationService??widget.comparisonService??const HttpScenarioGenerationService();
+      if(service is! HttpScenarioGenerationService){setState(()=>_normalError='Aşamalı üretim için HTTP hizmeti gerekli.');return;}
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>StagedScenarioScreen(request:productionRequest,
+        videoStore:widget.playbackVideoStore,send:service.withAccessKey(()=>_teamAccessKeyController.text.trim()).stagedCall)));
+      return;
+    }
     if (incrementSeed) {
       _generationSeed++;
     }
@@ -1070,6 +1096,21 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                     subtitle: const Text('Ortak başlangıç ve seçilebilir iki kısa devam.'),
                     trailing: const Icon(Icons.chevron_right, size: 18),
                     onTap: _openingD01Playback ? null : () => _openBundledExample(d02PointingDirectionExample),
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFF1F5F9)),
+                  ListTile(
+                    key: const ValueKey('open-codex-rag-en8-plan'),
+                    title: const Text('RAG kaynaklı İngilizce plan · 8 saniyelik klipler', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    subtitle: const Text('Codex tarafından yazıldı · 8 × 8 sn · Gemini çağrısı yok'),
+                    leading: const Icon(Icons.movie_creation_outlined),
+                    trailing: const Icon(Icons.chevron_right, size: 18),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ClipProductionPlanScreen(
+                      graphAssetPath: 'assets/scenarios/d01_codex_rag_en8_graph.json',
+                      planAssetPath: 'assets/scenarios/d01_codex_rag_en8_plan.json',
+                      sourceContext: {'source': 'codex_rag_authored', 'author': 'Codex', 'geminiUsed': false,
+                        'retrievalSourceAsset': 'assets/scenarios/d01_codex_rag_en8_source.json',
+                        'clipSeconds': 8, 'totalSeconds': 64},
+                    ))),
                   ),
                   const Divider(height: 1, indent: 16, endIndent: 16, color: Color(0xFFF1F5F9)),
                   ListTile(

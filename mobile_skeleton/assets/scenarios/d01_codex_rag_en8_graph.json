@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "1.2",
+  "scenarioId": "generated-codex-rag-d01-en8-20261207",
+  "title": "D01 - Codex RAG draft, eight-second English video extensions",
+  "language": "en",
+  "ageGroup": {
+    "contractVersion": "1.0",
+    "id": "24_36"
+  },
+  "behaviorId": "D01",
+  "cardVersion": "0.2",
+  "behaviors": [
+    {
+      "behaviorId": "D01",
+      "cardVersion": "0.2"
+    }
+  ],
+  "eventStructureVersion": "1.0",
+  "startSceneId": "d01_en8_01",
+  "scenes": [
+    {
+      "id": "d01_en8_01",
+      "title": "Pick up the first cube",
+      "description": "0-2 s: keep the initial seated pose and gaze on the blocks, with natural breathing and small spontaneous blinks. 2-6 s: Deniz reaches with the right hand and gently grasps cube A. 6-8 s: lift A to 3 cm above its original mat position and finish holding it steadily. Do not move the other cubes or turn toward mother.",
+      "eventPhase": "preparation",
+      "behaviorIds": [
+        "D01"
+      ]
+    },
+    {
+      "id": "d01_en8_02",
+      "title": "Place two cubes side by side",
+      "description": "Starting from the accepted previous video, lower cube A and place it immediately to the right of cube B with a 2 cm gap. Release it naturally and return the empty right hand toward the knee by the end of the eight seconds. Keep the navy cube, mother and gaze target unchanged.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ]
+    },
+    {
+      "id": "d01_en8_03",
+      "title": "Build the two-cube tower",
+      "description": "Deniz grasps cube A with the right hand, lifts it over cube B and carefully places A squarely on B. Release the cube only after contact, then withdraw the empty hand near the knee. Complete this one natural stacking action within eight seconds. The navy cube does not move; mother stays silent.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ]
+    },
+    {
+      "id": "d01_en8_04",
+      "title": "One natural name call",
+      "description": "0-6.8 s: Deniz remains interested in the completed tower, with natural breathing, blinks and tiny finger adjustments, without moving any cube. 6.8-8.0 s: mother naturally says the single name \"Deniz\" exactly once, finishing precisely at local 8.0 s. Do not stretch or sing the name. Deniz remains focused on the tower until this call ends. Mother does not touch, wave, point, lean closer or add another instruction.",
+      "eventPhase": "name_call",
+      "behaviorIds": [
+        "D01"
+      ]
+    },
+    {
+      "id": "d01_en8_05",
+      "title": "Observe the planned head turn",
+      "description": "Continue directly from the accepted call clip, with no cut or time jump. After the call has ended, Deniz begins a natural head and gaze turn toward mother, beginning around local 0.4 s and completing around 2.0 s. These are fictional production timings, not clinical response thresholds. For the rest of this eight-second extension, preserve the orientation with ordinary breathing and blinks. Full-body turning, eye contact and a spoken response are not required. No cube moves; mother remains silent.",
+      "eventPhase": "response_observation",
+      "behaviorIds": [
+        "D01"
+      ]
+    },
+    {
+      "id": "d01_en8_06",
+      "title": "Continue the uninterrupted observation",
+      "description": "Extend the same accepted recording for eight more seconds. Deniz remains comfortably oriented toward mother with subtle natural breathing and blinking, without a new cue or repeated head turn. Hands and cubes remain where they were. The first two seconds complete the card's ten-second post-call observation window when joined to the preceding eight-second observation clip; the remaining six seconds are additional visible footage, not a new clinical deadline. Do not restart the observation or repeat the name.",
+      "eventPhase": "response_observation",
+      "behaviorIds": [
+        "D01"
+      ]
+    },
+    {
+      "id": "d01_en8_07",
+      "title": "Dismantle the tower and place the navy cube",
+      "description": "After the completed observation, Deniz naturally returns the gaze to the blocks. With the right hand, lift cube A off B and place A 10 cm to B's right. Then use the left hand to move the navy cube from the left into the gap between B and A. Keep cube B fixed at the old tower base position. Finish with all three cubes on the mat and empty hands. Mother gives no instruction.",
+      "eventPhase": "continuation",
+      "behaviorIds": [
+        "D01"
+      ]
+    },
+    {
+      "id": "d01_en8_08",
+      "title": "Align the row and finish",
+      "description": "Using small natural hand movements, Deniz gently aligns the existing three cubes into a compact row, preserving the order B, navy, A from left to right relative to the child. Do not stack them or introduce a new object. Finish with both empty hands near the knees and gaze on the row. Mother stays quiet; hold the final framing naturally without fading out or cutting.",
+      "eventPhase": "closure",
+      "behaviorIds": [
+        "D01"
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "fromSceneId": "d01_en8_01",
+      "toSceneId": "d01_en8_02",
+      "description": "Continue from the accepted previous video without a cut or repeated stimulus.",
+      "label": "Extend"
+    },
+    {
+      "fromSceneId": "d01_en8_02",
+      "toSceneId": "d01_en8_03",
+      "description": "Continue from the accepted previous video without a cut or repeated stimulus.",
+      "label": "Extend"
+    },
+    {
+      "fromSceneId": "d01_en8_03",
+      "toSceneId": "d01_en8_04",
+      "description": "Continue from the accepted previous video without a cut or repeated stimulus.",
+      "label": "Extend"
+    },
+    {
+      "fromSceneId": "d01_en8_04",
+      "toSceneId": "d01_en8_05",
+      "description": "Continue from the accepted previous video without a cut or repeated stimulus.",
+      "label": "Extend"
+    },
+    {
+      "fromSceneId": "d01_en8_05",
+      "toSceneId": "d01_en8_06",
+      "description": "Continue from the accepted previous video without a cut or repeated stimulus.",
+      "label": "Extend"
+    },
+    {
+      "fromSceneId": "d01_en8_06",
+      "toSceneId": "d01_en8_07",
+      "description": "Continue from the accepted previous video without a cut or repeated stimulus.",
+      "label": "Extend"
+    },
+    {
+      "fromSceneId": "d01_en8_07",
+      "toSceneId": "d01_en8_08",
+      "description": "Continue from the accepted previous video without a cut or repeated stimulus.",
+      "label": "Extend"
+    }
+  ],
+  "endSceneIds": [
+    "d01_en8_08"
+  ],
+  "authoringNote": "Authored by Codex using local retrieval of D01 card v0.2 and its common rules. No Gemini. Fictional production targets, not observed behaviour or clinical conclusions."
+}
