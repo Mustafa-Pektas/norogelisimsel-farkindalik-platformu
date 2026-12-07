@@ -68,6 +68,10 @@ void main() {
     });
     await tester.pumpWidget(const MaterialApp(home: SyntheticVideoStudioScreen()));
     await tester.pumpAndSettle();
+    final localEngine = find.byKey(const ValueKey('studio-engine-local'));
+    await tester.ensureVisible(localEngine);
+    await tester.tap(localEngine);
+    await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.byKey(const ValueKey('studio-template-source'))).data,
       contains('Hazır şablon; model çıkarımı yapılmadı'));
     final generate = find.byKey(const ValueKey('studio-generate-scenario'));

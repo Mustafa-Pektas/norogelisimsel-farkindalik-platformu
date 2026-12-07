@@ -279,8 +279,8 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
   // SENARYO TÜRÜ: 'doctor' (Tür 1: Doktor Klinik Senaryosu - Saniyesiz) veya 'video' (Tür 2: Sentetik Video & Prompt Stüdyosu - Saniyeli)
   String _scenarioType = 'doctor';
 
-  // MOTOR SEÇİMİ: 'local' (0 MB Yerel Klinik), 'server' (Sunucu Gemini AI)
-  String _selectedEngine = 'local';
+  // MOTOR SEÇİMİ: varsayılan 'server' (gerçek senaryo üretimi); 'local' yalnızca eski çevrimdışı şablon içindir
+  String _selectedEngine = 'server';
   Map<String, dynamic>? get _lastBenchmark => _normalResult?.measurement;
   Map<String, dynamic>? get _lastComparison => _normalResult == null ? null :
       {'model': _normalResult!.model, 'sourceMode': 'Ortak anlatı sözleşmesi'};
@@ -449,15 +449,19 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
       const SizedBox(height: 12),
       const Text('Senaryonun düzeni', style: TextStyle(fontWeight: FontWeight.bold)),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final entry in (const {'branched': 'Alternatifli anlatı', 'linear26': '26 sahnelik doğrusal anlatı'}).entries)
+        for (final entry in (const {'branched': 'Alternatifli anlatı (Önerilen)', 'linear26': '26 sahne (Eski doğrusal)'}).entries)
           ChoiceChip(key: ValueKey('scenario-structure-${entry.key}'), label: Text(entry.value),
-            selectedColor: const Color(0xFFDDEBFF), labelStyle: const TextStyle(color: Color(0xFF142540)),
+            selectedColor: AppColors.primarySoft, labelStyle: const TextStyle(color: AppColors.ink),
             selected: _productionStructure == entry.key, onSelected: _isGenerating ? null : (_) => setState(() {
               _productionStructure = entry.key; _productionRequest = null; _productionSignature = null; _productionError = null;
             })),
       ]),
-      Text(_productionStructure == 'linear26' ? '26 sahne sırayla ilerler; kendiliğinden alternatif eklenmez.'
-        : 'Ortak başlangıcın ardından birbirinden ayrı devamlar hazırlanır.'),
+      Text(
+        _productionStructure == 'linear26'
+            ? 'Eski Veo 3 deneyi (6+11+9 = 26 sahne, ~3,5 dk). Klinik zorunluluk değildir; alternatif dal içermez.'
+            : 'Ortak başlangıcın ardından seçilebilir tipik/atipik devamlar hazırlanır.',
+        style: const TextStyle(fontSize: 12, color: AppColors.inkMuted),
+      ),
       if (_productionStructure == 'linear26' && _selectedTotalSec > 26 * _selectedDuration)
         Padding(
           padding: const EdgeInsets.only(top: 8),
@@ -688,7 +692,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
       if (mounted) setState(() {});
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (mounted && _selectedEngine != 'server') {
         _generateScenario();
       }
     });
@@ -1522,47 +1526,48 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           const SizedBox(height: 12),
           Row(
             children: [
-              // MOTOR 1: YEREL MOTOR (ÇEVRİMDIŞI)
+              // ANA MOTOR: SUNUCU SENARYO ÜRETİMİ
               Expanded(
+                flex: 3,
                 child: InkWell(
-                  key: const ValueKey('studio-engine-local'),
+                  key: const ValueKey('studio-engine-server'),
                   onTap: _isGenerating ? null : () {
-                    setState(() => _selectedEngine = 'local');
+                    setState(() => _selectedEngine = 'server');
                   },
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
                     decoration: BoxDecoration(
-                      color: isLocal ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                      color: isServer ? AppColors.ink : AppColors.surfaceSubtle,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: isLocal ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
-                        width: isLocal ? 1.5 : 1,
+                        color: isServer ? AppColors.ink : AppColors.border,
+                        width: isServer ? 1.5 : 1,
                       ),
                     ),
                     child: Column(
                       children: [
                         Icon(
-                          Icons.bolt_rounded,
-                          color: isLocal ? Colors.amberAccent : const Color(0xFF64748B),
-                          size: 24,
+                          Icons.cloud_sync_rounded,
+                          color: isServer ? const Color(0xFF34D399) : AppColors.inkMuted,
+                          size: 22,
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 4),
                         Text(
-                          'Yerel Motor',
+                          'Sunucu (Senaryo Üretimi)',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: isLocal ? Colors.white : const Color(0xFF1E293B),
+                            color: isServer ? Colors.white : AppColors.ink,
                           ),
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Çevrimdışı Şablon',
+                          'Aktif · Yerel / Uzak API',
                           style: TextStyle(
                             fontSize: 10,
-                            color: isLocal ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                            color: isServer ? const Color(0xFF94A3B8) : AppColors.inkMuted,
                           ),
                           textAlign: TextAlign.center,
                         ),
@@ -1573,47 +1578,51 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               ),
               const SizedBox(width: 10),
 
-              // MOTOR 2: YEREL SUNUCU (GEMINI AI)
+              // İKİNCİL: ESKİ ÇEVRİMDIŞI ŞABLON
               Expanded(
+                flex: 2,
                 child: InkWell(
-                  key: const ValueKey('studio-engine-server'),
+                  key: const ValueKey('studio-engine-local'),
                   onTap: _isGenerating ? null : () {
-                    setState(() => _selectedEngine = 'server');
+                    setState(() => _selectedEngine = 'local');
+                    if (_doctorScenario == null && _session == null) {
+                      _generateScenario();
+                    }
                   },
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
                     decoration: BoxDecoration(
-                      color: isServer ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                      color: isLocal ? AppColors.ink : AppColors.surfaceSubtle,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: isServer ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
-                        width: isServer ? 1.5 : 1,
+                        color: isLocal ? AppColors.ink : AppColors.border,
+                        width: isLocal ? 1.5 : 1,
                       ),
                     ),
                     child: Column(
                       children: [
                         Icon(
-                          Icons.cloud_sync_rounded,
-                          color: isServer ? const Color(0xFF34D399) : const Color(0xFF64748B),
-                          size: 24,
+                          Icons.description_outlined,
+                          color: isLocal ? Colors.amberAccent : AppColors.inkMuted,
+                          size: 22,
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: 4),
                         Text(
-                          'Sunucu (Gemini AI)',
+                          'Çevrimdışı Şablon',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: isServer ? Colors.white : const Color(0xFF1E293B),
+                            color: isLocal ? Colors.white : AppColors.inkSecondary,
                           ),
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Yapay Zeka (Bulut)',
+                          'Eski · Sabit Örnek',
                           style: TextStyle(
                             fontSize: 10,
-                            color: isServer ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                            color: isLocal ? const Color(0xFF94A3B8) : AppColors.inkMuted,
                           ),
                           textAlign: TextAlign.center,
                         ),
@@ -1726,7 +1735,9 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               readOnly: _isGenerating,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                labelText: 'Ekip anahtarı',
+                labelText: 'Ekip anahtarı (İsteğe bağlı)',
+                helperText: 'Yerel geliştirme sunucusunda boş bırakabilirsiniz; yalnızca korumalı uzak sunucuda gerekir.',
+                helperMaxLines: 2,
                 border: const OutlineInputBorder(),
                 suffixIcon: IconButton(
                   key: const ValueKey('studio-team-access-clear'),

@@ -220,6 +220,10 @@ void main() {
     await mount(tester);
     await tester.tap(destination('Simülasyon ve Eğitim'));
     await tester.pumpAndSettle();
+    final localBtn = find.byKey(const ValueKey('studio-engine-local'));
+    await tester.ensureVisible(localBtn);
+    await tester.tap(localBtn);
+    await tester.pumpAndSettle();
     final studio = tester.state(find.byType(SyntheticVideoStudioScreen));
     final source = tester.widget<Text>(find.byKey(const ValueKey('studio-template-source'))).data;
     void expectRetained() {

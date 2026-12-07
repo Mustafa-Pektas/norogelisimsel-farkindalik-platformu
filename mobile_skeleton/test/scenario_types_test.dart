@@ -34,6 +34,10 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const MaterialApp(home: SyntheticVideoStudioScreen()));
     await tester.pumpAndSettle();
+    final localEngine = find.byKey(const ValueKey('studio-engine-local'));
+    await tester.ensureVisible(localEngine);
+    await tester.tap(localEngine);
+    await tester.pumpAndSettle();
     final state = tester.state(find.byType(SyntheticVideoStudioScreen));
     for (final key in ['open-d01-playback', 'open-scenario-graph',
       'open-scenario-content', 'open-clip-production-plan']) {

@@ -102,7 +102,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
   List<Map<String, dynamic>> get _clinicalCases => [
     {
       'title': 'Deniz — Doğal Gözlem Kaydı',
-      'videoAsset': 'assets/videos/Deniz_Senaryo_Kurtarilan.mp4',
+      'videoAsset': 'assets/videos/d01_name_turning/20261024200425.mp4',
       'level': AwarenessLevel.yellow,
       'summary': 'Video kaydında çocuğun ilk bölümlerde isme yönelim ve sosyal gülümsemesi tipik normlarda izlenirken; 65. saniyede kısa süreli göz teması (takip) ve 88. saniyede tekrarlayıcı motor hareket (risk) bulguları saptanmıştır. Gelişimsel göstergeler zaman çizelgesine işlenmiştir.',
       'findings': [
@@ -174,7 +174,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     },
     {
       'title': 'Gecikmeli Tepki / Takip Gerektiren Vaka',
-      'videoAsset': 'assets/videos/branch_yellow.mp4',
+      'videoAsset': 'assets/videos/d01_name_turning/20261024200833.mp4',
       'level': AwarenessLevel.yellow,
       'summary': 'Yapılan analizde, çocuğun 1. seslenişte tepki vermediği, 2. sesleniş sonrasında gecikmeyle kısa süreli göz teması kurduğu gözlenmiştir. Nesne odaklanması yüksek seyretmektedir; gelişimsel periyodik takip önerilir.',
       'findings': [
@@ -226,7 +226,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     },
     {
       'title': 'Atipik Tepki / İnceleme Gerektiren Vaka',
-      'videoAsset': 'assets/videos/branch_red.mp4',
+      'videoAsset': 'assets/videos/d01_name_turning/20261024201633.mp4',
       'level': AwarenessLevel.red,
       'summary': 'Yapılan analizde, 3 kez tekrarlanan işitsel uyarana karşın baş çevirme veya göz teması gerçekleşmemiştir (Δt > 5.0 sn). Aynı zamanda tekrarlayıcı nesne döndürme ve ortak dikkat başlatmama bulguları saptanmıştır. Çocuk Ruh Sağlığı uzmanı değerlendirmesi tavsiye edilir.',
       'findings': [
