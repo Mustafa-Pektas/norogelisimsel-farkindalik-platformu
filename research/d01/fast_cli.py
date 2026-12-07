@@ -75,14 +75,14 @@ def run(args):
             raise PilotInputError('invalid_target','Stride4 requires an explicit target point')
         manual_start,manual_end=call_start,call_end
         checkpoint(stage='automatic_call',video_metadata=info)
-        audio=detect_call(args.video,getattr(args,'audio_model',None),info['duration_s'])
+        audio=detect_call(args.video,getattr(args,'audio_model',None),info['duration_s'],name=getattr(args,'target_name','Deniz'),device=getattr(args,'audio_device','cpu'))
         atomic(details/'audio_call.json',audio)
         timings['audio_s']=audio['timings']['total_s']
         timings['audio_model_load_s']=audio['timings'].get('model_load_s')
         timings['audio_transcribe_s']=audio['timings'].get('transcribe_s')
         timing=effective_timing(audio,manual_start,manual_end)
         call_start,call_end=timing['startS'],timing['endS']
-        atomic(out/'settings.json',dict(video_hash=checksum,video=info,target_point=point,manual_call_times=[manual_start,manual_end],protocol='d01-fast-1.0',face_model_sha256=sha(args.face_model),association=dict(min_iou=.15,max_histogram_l2=.45,max_loss_s=2.5,no_reacquisition_after_long_loss=pose_engine!='cascade_stride4_onnx'),automatic_call=dict(name='Deniz',language='tr',local_files_only=True,word_probability_min=.8,segment_no_speech_max=.5,segment_avg_logprob_min=-1.,not_clinical_thresholds=True)))
+        atomic(out/'settings.json',dict(video_hash=checksum,video=info,target_point=point,manual_call_times=[manual_start,manual_end],protocol='d01-fast-1.0',face_model_sha256=sha(args.face_model),association=dict(min_iou=.15,max_histogram_l2=.45,max_loss_s=2.5,no_reacquisition_after_long_loss=pose_engine!='cascade_stride4_onnx'),automatic_call=dict(name=getattr(args,'target_name','Deniz'),language='tr',local_files_only=True,word_probability_min=.8,segment_no_speech_max=.5,segment_avg_logprob_min=-1.,not_clinical_thresholds=True)))
         checkpoint(stage='model_load',video_metadata=info)
         t=time.perf_counter()
         if pose_engine=='cascade_stride4_onnx':
@@ -142,7 +142,7 @@ def run(args):
         atomic(out/'result.json',result);atomic(out/'source_preservation.json',dict(files=protected,unchanged=True));checkpoint(status='completed',stage='finished',invalid_frames=result['counts']['invalid'])
         return result
     except BaseException as error:
-        checkpoint(status='interrupted' if isinstance(error,KeyboardInterrupt) else 'failed',code=getattr(error,'code','fast_cli_failed'));raise
+        checkpoint(status='interrupted' if isinstance(error,KeyboardInterrupt) else 'failed',code=getattr(error,'code','cuda_inference_failed' if os.environ.get('D01_REQUIRE_CUDA') == '1' else 'fast_cli_failed'));raise
     finally:
         if tracker is not None:tracker.close()
 
@@ -153,7 +153,9 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     for k in ('video','face-model','output-dir'):parser.add_argument('--'+k,type=Path,required=True)
     parser.add_argument('--manual',type=Path);parser.add_argument('--target-point',type=Path)
+    parser.add_argument('--target-name',default='Deniz')
     parser.add_argument('--audio-model',type=Path,help='Prepared local faster-whisper directory only; never download during analysis')
+    parser.add_argument('--audio-device',choices=['cpu','cuda'],default='cpu',help='cuda uses int8_float16; cpu uses int8; no automatic fallback')
     parser.add_argument('--pose-engine',choices=['mediapipe_pnp_flow','cascade_stride4_onnx'],default='mediapipe_pnp_flow')
     parser.add_argument('--stride4-source',type=Path)
     parser.add_argument('--onnx-model',type=Path)

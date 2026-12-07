@@ -13,13 +13,13 @@ const continuitySchema={type:'object',properties:{
   nameCall:{type:'object',properties:{speakerId:string,childId:string,name:string},required:['speakerId','childId','name']},
 },required:['entities','initialState']};
 const productionSchema={type:'object',description:'Event phase is narrative function, actionKind is state behaviour. preparation/play/continuation/closure may use change. Only name_call phase <-> name_call kind and response_observation phase <-> observe kind are coupled.',properties:{
-  actionKind:{type:'string',enum:['establish','hold','change','name_call','observe'],description:'establish/hold/name_call MUST have effects: []. change MUST have nonempty effects changing exactly ONE entity. observe may have empty effects or explicit visible response effects; do not change its kind to change.'},
+  actionKind:{type:'string',enum:['establish','hold','change','name_call','observe'],description:'establish/hold/name_call MUST have effects: []. change MUST have nonempty effects for one coherent action, including related changes to multiple registered entities. observe may have empty effects or explicit visible response effects; do not change its kind to change.'},
   subjects:{type:'array',items:string,description:'Nonempty unique registered entity IDs; include every entity changed by effects.'},
   minDurationS:{...number,description:'Positive seconds, at most three decimal places; min <= preferred <= max.'},
   preferredDurationS:{...number,description:'Realistic action preference within bounds. establish/hold are fixed at this value by the scheduler; never padded.'},
   maxDurationS:{...number,description:'Atomic changes must fit request clip limit. establish <= 4, hold <= 2. Only observe with empty effects may exceed the clip limit. name_call min/preferred/max are all exactly 2 seconds.'},
   preconditions:{...factsSchema,description:'May be empty. Every supplied fact must exactly match state arriving from initialState plus prior explicit effects on this path.'},
-  effects:{type:'array',description:'[] for establish/hold/name_call. Nonempty for change, affecting exactly one entity (multiple properties allowed). Every effect entity must be in subjects; entityId/property must already exist, from must exactly match prior state, to must differ, each property changes at most once in an event. Observe effects allowed only within one clip. No implicit state creation.',items:{type:'object',properties:{entityId:string,property:{type:'string',enum:stateProperties},from:string,to:string},required:['entityId','property','from','to']}},
+  effects:{type:'array',description:'[] for establish/hold/name_call. Nonempty for change, covering all related changes of one coherent action across registered entities (multiple properties allowed). Every effect entity must be in subjects; entityId/property must already exist, from must exactly match prior state, to must differ, each property changes at most once in an event. Observe effects allowed only within one clip. No implicit state creation.',items:{type:'object',properties:{entityId:string,property:{type:'string',enum:stateProperties},from:string,to:string},required:['entityId','property','from','to']}},
   audio:{type:'object',description:'Silence: exactly {kind:"silence"}, OMIT speakerId/text. Speech: kind, registered speakerId, nonempty text required. name_call: exactly continuity.nameCall speaker/name, once; no adult speech elsewhere in D01.',properties:{kind:{type:'string',enum:['silence','speech']},speakerId:string,text:string},required:['kind']},
 },required:['actionKind','subjects','minDurationS','preferredDurationS','maxDurationS','preconditions','effects','audio']};
 const fail=m=>{throw new Error('Action contract: '+m);};
@@ -67,7 +67,6 @@ function validateActionGraph(g,paths,{maxClipDurationS=8,targetDurationS}={}) {
     if(!Array.isArray(p.preconditions)||!Array.isArray(p.effects)||p.effects.some(e=>!obj(e))) fail('preconditions/effects required: '+s.id);
     if(['establish','hold','name_call'].includes(p.actionKind)&&p.effects.length) fail('static/call action cannot silently change state: '+s.id);
     if(p.actionKind==='change'&&!p.effects.length) fail('concrete change action needs a visible effect: '+s.id);
-    if(p.actionKind==='change'&&new Set(p.effects.map(e=>e.entityId)).size!==1) fail('split compound actions changing different entities: '+s.id);
     if((s.eventPhase==='name_call')!==(p.actionKind==='name_call')||(s.eventPhase==='response_observation')!==(p.actionKind==='observe')) fail('action kind/phase mismatch: '+s.id);
     if(s.eventPhase!=='response_observation'&&p.maxDurationS>maxClipDurationS) fail('split compound actions into atomic events, not duration-filling clips: '+s.id);
     if(s.eventPhase==='response_observation'&&p.effects.length&&p.maxDurationS>maxClipDurationS) fail('state-changing observation must fit one clip: '+s.id);
@@ -91,15 +90,22 @@ function validateActionGraph(g,paths,{maxClipDurationS=8,targetDurationS}={}) {
       if(!['response_observation','name_call'].includes(s.eventPhase)&&seen.has(signatures.get(id))) fail('duplicate action/state transition cannot fill duration: '+id);
       seen.add(signatures.get(id));
       const previous=states.get(id);
-      if(previous&&!same(current,previous.before)) fail('branch merge contradicts state: '+id);
+      if(previous&&!same(current,previous.before)) {
+        const differences=[...current.keys()].filter(key=>current.get(key)!==previous.before.get(key));
+        fail('branch merge contradicts state: '+id+' ('+differences.map(key=>key+': '+previous.before.get(key)+' / '+current.get(key)).join(', ')+')');
+      }
       if(p.preconditions.length) {
         const required=facts(p.preconditions,entities);
-        if([...required].some(([k,v])=>current.get(k)!==v)) fail('unearned initial state/precondition: '+id);
+        const mismatch=[...required].find(([key,value])=>current.get(key)!==value);
+        if(mismatch) {
+          const [key,value]=mismatch;
+          fail('unearned initial state/precondition: '+id+' '+key+' (incoming '+(current.get(key)??'undefined')+', required '+value+')');
+        }
       }
       const before=new Map(current),changed=new Set();
       for(const e of p.effects) {
         const k=stateKey(e);
-        if(!keys(e,['entityId','property','from','to'])||!p.subjects.includes(e.entityId)||!text(e.from)||!text(e.to)||!before.has(k)||e.from===e.to||before.get(k)!==e.from||changed.has(k)) fail('effect lacks a prior causal state: '+id);
+        if(!keys(e,['entityId','property','from','to'])||!p.subjects.includes(e.entityId)||!text(e.from)||!text(e.to)||!before.has(k)||e.from===e.to||before.get(k)!==e.from||changed.has(k)) fail('effect lacks a prior causal state: '+id+' '+k+' (incoming '+(before.get(k)??'undefined')+', from '+e.from+', to '+e.to+')');
         changed.add(k);current.set(k,e.to);
       }
       // Validate enum/reference values after all explicit changes.

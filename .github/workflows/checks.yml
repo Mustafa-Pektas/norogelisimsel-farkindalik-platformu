@@ -1,0 +1,54 @@
+name: Project checks
+
+on:
+  pull_request:
+    branches: [entegrasyon]
+  push:
+    branches: [entegrasyon]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+        working-directory: backend
+      - run: npm test
+        working-directory: backend
+
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+        working-directory: mobile_skeleton
+      - run: flutter analyze --no-pub
+        working-directory: mobile_skeleton
+      - run: flutter test --no-pub
+        working-directory: mobile_skeleton
+
+  analysis-evaluation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      # video_analizi kaynak dalının NumPy/SciPy sürümleri; model/GPU paketi yok.
+      - run: python -m pip install numpy==1.26.4 scipy==1.13.1
+      - run: python -B -m unittest test_label_agreement test_evaluate_recorded_run test_motion_candidates test_automatic_call test_pilot_time_relations
+        working-directory: research/d01

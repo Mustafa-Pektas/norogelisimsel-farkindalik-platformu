@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { createGenerationMeasurement } = require('./generation_measurement');
+const { providerTransportFor } = require('./gemini_text');
 const { validateAgeGroup, describeAgeGroup } = require('./scenario_age_group');
 
 const defaultCardsPath = path.resolve(__dirname, 'resources/Davranis_Kartlari_v02.md');
@@ -215,10 +216,10 @@ appearance yalnız değişmez kıyafet/renk/biçimdir; duruş/konum veya kurulmu
 initialState ZORUNLU KAPSAMA: entities içindeki HER child ve adult için üç AYRI {entityId,property,value} kaydı (location, posture, gazeTarget); HER object için iki AYRI kayıt (location, status) yaz. status=on_floor ayrı location kaydının yerine geçmez; anlatıdaki/appearance içindeki konum da yerine geçmez. Örnek biçim (kimlik/değerleri kendi senaryondan seç): [{"entityId":"child","property":"location","value":"halı önü"},{"entityId":"child","property":"posture","value":"sitting"},{"entityId":"child","property":"gazeTarget","value":"block"},{"entityId":"block","property":"location","value":"halı önü"},{"entityId":"block","property":"status","value":"loose"}]. Anneyi de aynı üç kayıtla ekle. Sonraki effects.from veya preconditions içinde kullanacağın heldBy/orientation dahil HER özelliğin ilk değerini de kaydet; yeni durum özelliği sonradan yoktan oluşamaz. JSON'u bitirmeden bütün varlıkların bu kapsamasını denetle. Eksik kayıt varsayımla tamamlanmaz, yanıt reddedilir.
 Her olay ayrıca production taşır: actionKind (establish/hold/change/name_call/observe), subjects (entity id listesi), minDurationS/preferredDurationS/maxDurationS, preconditions[{entityId,property,value}], effects[{entityId,property,from,to}], audio{kind:silence} veya {kind:speech,speakerId,text}.
 EVRE VE EYLEM TÜRÜ AYRIDIR: preparation/play/continuation/closure anlatıdaki işlevdir; bu evrelerin herhangi birinde gerçek hareket varsa actionKind=change kullanılabilir. preparation=establish veya closure=establish diye eşleme yapma. Yalnız name_call evresi ↔ name_call türü ve response_observation evresi ↔ observe türü karşılıklı zorunludur.
-EFFECTS MATRİSİ: establish, hold ve name_call için effects MUTLAKA [] olur; bunlar hiçbir kayıtlı durumu değiştirmez. Hazırlıkta bloğu alma/dokunma gibi durum değişimi varsa preparation + change yaz; değişmeyen görüntüyü tanıtıyorsan establish yaz ve hareket/etki ekleme. change en az bir etkiyle tam TEK varlığın durumunu değiştirir; aynı varlığın birden çok özelliği değişebilir. observe için effects boş olabilir veya yalnız gözlenen tepkinin açık etkileri olabilir. Çağrı sırasında yön/duruş/bakış değişimi kodlama; yetişkinin gerekli yerleşimini önceki ayrı eylemde tamamla, çocuğun tepkisini sonraki observe olayına koy.
+EFFECTS MATRİSİ: establish, hold ve name_call için effects MUTLAKA [] olur; bunlar hiçbir kayıtlı durumu değiştirmez. Hazırlıkta bloğu alma/dokunma gibi durum değişimi varsa preparation + change yaz; değişmeyen görüntüyü tanıtıyorsan establish yaz ve hareket/etki ekleme. change en az bir etkiyle tek tutarlı eylemin bütün ilişkili değişimlerini bildirir; çocuk ve nesne dahil birden çok kayıtlı varlık değişebilir. Bakış dönüşüyle blok alma gibi bağlantılı hareketlerde hiçbir etkiyi atlama, bütün sahneyi tek varlık sayma. observe için effects boş olabilir veya yalnız gözlenen tepkinin açık etkileri olabilir. Çağrı sırasında yön/duruş/bakış değişimi kodlama; yetişkinin gerekli yerleşimini önceki ayrı eylemde tamamla, çocuğun tepkisini sonraki observe olayına koy.
 subjects boş olmayan, tekrarsız kayıtlı kimliklerdir; değişen her varlığı içersin. Her etki entityId/property çifti önceki durumda mevcut olmalı; from o durumla birebir aynı, to farklı olmalı; aynı özellik tek olayda iki kez değişmez. Preconditions boş olabilir; doluysa her kayıt gelen duruma birebir uyar. Bildirilmeyen özellikler değişmez. gazeTarget/heldBy yalnız kayıtlı varlık kimliği veya none; pending uydurma. posture yalnız sitting/standing/kneeling/crouching/lying; resting gibi yeni değer üretme. Kimlikler ve entityId/property kayıtları tekrarlanmaz, boş metin/ek alan ekleme.
 Ortak kapanışa birleşen bütün dalların TAM durum defteri aynı olmalı; yalnız görünen çocuk duruşunun aynı olması yetmez. Nesne durumları veya bakış farklı kalıyorsa ilgili dalların kendi kapanışlarını kullan; otomatik eşitleme/varsayım yok. Hazırlık yalnız yolun başında, ilk closure'dan sonra yalnız closure gelir. Aynı yolda aynı tür + aynı subjects kümesi + aynı etkileri yeniden adlandırarak tekrar etme; preconditions veya olay kimliğini değiştirmek bunu yeni eylem yapmaz (çağrı/gözlem bunun dışında ayrı sıra kuralına tabidir).
-Tek somut görünür eylem/olay ve tek değişen varlık; farklı nesneleri düzeltme, anneye dönüş, yapıyı bitirme ve kapanışı aynı olaya sıkıştırma. Devrilme ve düzeltme ayrı olaylardır: düzeltmenin from durumu önceki bir olayın to etkisi olmalıdır. Kod bütün dallarda durum defterini taşır; eksik nedensel başlangıcı ve uyumsuz dal birleşmesini reddeder. Açıklama da bu etkilerle aynı hareketi anlatmalıdır; yapılandırılmış tutarlılık prose doğruluğunu kanıtlamaz.
+Tek somut, tutarlı görünür eylem/olay; ilişkili çoklu etkiler bu eylemi tam temsil etsin, bağımsız işleri sırf süre doldurmak için birleştirme. İlişkililik ve çekilebilirlik insan incelemesidir; kod varlık sayısından bu anlamı çıkarmıyor. Devrilme ve düzeltme ayrı olaylardır: düzeltmenin from durumu önceki bir olayın to etkisi olmalıdır. Kod bütün dallarda durum defterini taşır; eksik nedensel başlangıcı ve uyumsuz dal birleşmesini reddeder. Açıklama da bu etkilerle aynı hareketi anlatmalıdır; yapılandırılmış tutarlılık prose doğruluğunu kanıtlamaz.
 Her olayın süre aralığı o somut eylemin üretim önerisidir. Sabit olay sayısı yok; hedefi karşılayacak farklı eylemler, görünür ilerleme ve doğal kapanış üret. Kapasite yetersizse kod yanıtı reddeder; hareketsiz bekleme, tekrarlı hazırlık, ağır çekim veya yeni çağrıyla hedef doldurulmaz.
 establish en fazla 4 sn, gözlem dışı hold en fazla 2 sn; bunların yol toplam tercih süresi en fazla 8 sn. Hazırlık yalnız kısa başlangıç: yol toplamı en fazla min(15 sn, hedefin %10'u). Diğer somut değişim eylemleri klip sınırını aşamaz; daha çok eylem gerekiyorsa ayrı olaylara ayır. closure sabit 4 sn değildir: her kapanış eylemine ayrı gerçekçi min/tercih/max ver; en az bir closure ile bitir.
 name_call min=tercih=max=${Math.min(2,request.production.maxClipDurationS)} sn; nameCall'daki adı tek kez audio.text olarak aynen taşı. Diğer yetişkin çağrı/yönergesi ekleme. Gözlem olayları actionKind=observe; süre aralıklarının TOPLAMI güncel kart penceresini taşımalı, kod pencereyi sabitler. Gözlemi hedef süreyi doldurmak için uzatma. Sessiz olaylara konuşma ekleme.
@@ -350,22 +351,84 @@ function validateNarrative(raw, request, card) {
   }
   return value;
 }
+function safeSchemaViolation(error) {
+  const prefix=/(?:\bGenerateContentRequest\.)?\bgeneration_?config\.response_?(?:json_?)?schema\b/i;
+  const fields=new Set(['properties','items','type','anyof','oneof','minitems','maxitems','required',
+    'propertyordering','enum','value','continuity','changestates','eventstates','effects',
+    'subjects','preconditions','audio','issues','initialstate','entities','eventid']);
+  function fieldPath(text) {
+    if(typeof text!=='string')return null;
+    const path=text.match(prefix);
+    if(!path)return null;
+    const suffix=text.slice(path.index+path[0].length).match(/^[.\[\]a-zA-Z0-9_]{0,256}/)[0];
+    const rest=suffix.replace(/[a-zA-Z_][a-zA-Z0-9_]*/g,
+      part=>fields.has(part.toLowerCase().replaceAll('_',''))?part:'field');
+    return `generationConfig.responseSchema${rest}`;
+  }
+  function reason(text) {
+    if(typeof text!=='string')return null;
+    if(/too many states|too much branching|state space limit|schema.{0,32}too complex/i.test(text))return 'schema_complexity';
+    if(/type.{0,48}(?:must be specified|is required)|must be specified when not using (?:any|one)_?of/i.test(text))return 'schema_type_required';
+    if(/unknown name|unknown field|cannot find field|unsupported (?:schema )?(?:keyword|field)/i.test(text))return 'schema_field_unsupported';
+    if(/min_?items|max_?items|array bounds/i.test(text))return 'schema_array_bound_invalid';
+    return null;
+  }
+  for(const detail of Array.isArray(error?.errorDetails)?error.errorDetails:[]) {
+    if(detail?.['@type']!=='type.googleapis.com/google.rpc.BadRequest'||!Array.isArray(detail.fieldViolations))continue;
+    for(const violation of detail.fieldViolations) {
+      const field=fieldPath(violation?.field);
+      if(field)return {field,reason:reason(violation.description)??'schema_field_rejected'};
+    }
+  }
+  const field=fieldPath(error?.message),kind=reason(error?.message);
+  return field&&kind?{field,reason:kind}:kind==='schema_complexity'?{field:'generationConfig.responseSchema',reason:kind}:null;
+}
 // Serbest message/statusText/stack/URL/header/metadata hiçbir zaman kopyalanmaz.
-function safeProviderDiagnostic(error, phase = 'provider') {
+function safeProviderDiagnostic(error, phase = 'provider', providerDurationMs) {
   const allowedTypes = new Set(['GoogleGenerativeAIError', 'GoogleGenerativeAIFetchError',
     'GoogleGenerativeAIResponseError', 'GoogleGenerativeAIRequestInputError', 'TypeError']);
   const type = allowedTypes.has(error?.constructor?.name) ? error.constructor.name : 'UnknownError';
-  const status = phase === 'provider' && Number.isInteger(error?.status) &&
-    error.status >= 100 && error.status <= 599 ? error.status : null;
+  const transport = phase === 'provider' ? providerTransportFor(error) : null;
+  const reportedStatus = error?.status ?? transport?.httpStatus;
+  const status = phase === 'provider' && Number.isInteger(reportedStatus) &&
+    reportedStatus >= 100 && reportedStatus <= 599 ? reportedStatus : null;
   const auth = new Set(['API_KEY_INVALID', 'API_KEY_EXPIRED', 'API_KEY_SERVICE_BLOCKED',
     'API_KEY_HTTP_REFERRER_BLOCKED', 'API_KEY_IP_ADDRESS_BLOCKED', 'API_KEY_ANDROID_APP_BLOCKED',
     'API_KEY_IOS_APP_BLOCKED', 'PERMISSION_DENIED', 'SERVICE_DISABLED', 'BILLING_DISABLED',
     'ACCESS_TOKEN_SCOPE_INSUFFICIENT']);
   const quota = new Set(['QUOTA_EXCEEDED', 'RATE_LIMIT_EXCEEDED', 'RESOURCE_EXHAUSTED']);
   const models = new Set(['MODEL_NOT_FOUND', 'NOT_FOUND']);
-  const network = new Set(['ENOTFOUND', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT',
-    'UND_ERR_CONNECT_TIMEOUT', 'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE']);
+  const timeouts = new Set(['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT',
+    'UND_ERR_BODY_TIMEOUT', 'ERR_SOCKET_CONNECTION_TIMEOUT', 'TimeoutError']);
+  const cancellations = new Set(['ABORT_ERR', 'UND_ERR_ABORTED', 'AbortError']);
+  const network = new Set([...timeouts, ...cancellations, 'ENOTFOUND', 'EAI_AGAIN', 'ENOENT',
+    'ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_SOCKET',
+    'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'ERR_TLS_CERT_ALTNAME_INVALID',
+    'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'EPROTO']);
   const allowedCodes = new Set([...auth, ...quota, ...models, ...network, 'INVALID_ARGUMENT']);
+  const causeTypes = new Set([...allowedTypes, 'Error', 'AggregateError', 'DOMException', 'TimeoutError',
+    'AbortError', 'ConnectTimeoutError', 'HeadersTimeoutError', 'BodyTimeoutError', 'SocketError',
+    'RequestAbortedError']);
+  const seen = new Set();
+  const causeChain = [];
+  function collectCause(cause) {
+    if (!(cause instanceof Error) || seen.has(cause) || seen.size >= 8) return;
+    seen.add(cause);
+    const candidate = cause.name === 'TimeoutError' || cause.name === 'AbortError'
+      ? cause.name : cause.constructor?.name;
+    causeChain.push({
+      type: causeTypes.has(candidate) ? candidate : 'UnknownError',
+      code: allowedCodes.has(cause.code) ? cause.code : null,
+    });
+    collectCause(cause.cause);
+    if (cause instanceof AggregateError && Array.isArray(cause.errors)) {
+      for (const nested of cause.errors.slice(0, 8)) collectCause(nested);
+    }
+  }
+  if (phase === 'provider') {
+    collectCause(error?.cause);
+    collectCause(transport?.error);
+  }
   let code = null;
   if (Array.isArray(error?.errorDetails)) {
     for (const detail of error.errorDetails) {
@@ -374,7 +437,11 @@ function safeProviderDiagnostic(error, phase = 'provider') {
     }
   }
   if (!code && allowedCodes.has(error?.code)) code = error.code;
+  if (!code) code = causeChain.find(cause => cause.code)?.code ?? null;
   if (!code && allowedCodes.has(error?.cause?.code)) code = error.cause.code;
+  const wrappedFetchFailure = phase === 'provider' && status === null &&
+    type === 'GoogleGenerativeAIError' &&
+    /^\[GoogleGenerativeAI Error\]: Error fetching from https:\/\/generativelanguage\.googleapis\.com\//.test(error?.message);
   let category, description;
   if (phase !== 'provider') {
     category = 'internal_error'; code = 'INTERNAL_ERROR';
@@ -388,9 +455,12 @@ function safeProviderDiagnostic(error, phase = 'provider') {
   } else if (quota.has(code) || status === 429) {
     category = 'quota_or_rate_limit';
     description = 'Sağlayıcı kota veya istek hızı sınırı bildirdi.';
-  } else if (network.has(code)) {
+  } else if (network.has(code) || wrappedFetchFailure || transport?.error ||
+      ['TimeoutError', 'AbortError'].includes(error?.name)) {
     category = 'transport_error';
-    description = 'Sağlayıcıya bağlantı veya TLS hatası oluştu.';
+    if (!code) code = cancellations.has(error?.name) ? 'ABORT_ERR' :
+      timeouts.has(error?.name) ? 'ETIMEDOUT' : 'FETCH_FAILED';
+    description = 'Sağlayıcı isteği sırasında ağ hatası oluştu.';
   } else if (status === 400 || status === 422 || code === 'INVALID_ARGUMENT' ||
       type === 'GoogleGenerativeAIRequestInputError') {
     category = 'invalid_provider_request';
@@ -405,8 +475,17 @@ function safeProviderDiagnostic(error, phase = 'provider') {
     category = 'unknown_provider_error';
     description = 'Sağlayıcı hatasının kesin nedeni güvenli alanlardan belirlenemedi.';
   }
+  const violation=status===400&&type==='GoogleGenerativeAIFetchError'?safeSchemaViolation(error):null;
+  const transportFlags = category === 'transport_error' ? {
+    timedOut: timeouts.has(code) || causeChain.some(cause => timeouts.has(cause.code) || timeouts.has(cause.type)),
+    aborted: cancellations.has(code) || causeChain.some(cause => cancellations.has(cause.code) || cancellations.has(cause.type)),
+  } : null;
   return Object.freeze({ phase: phase === 'provider' ? 'provider' : 'internal',
-    httpStatus: status, type, code: code || (status ? `HTTP_${status}` : 'UNKNOWN'), category, description });
+    httpStatus: status, type, code: code || (status >= 400 ? `HTTP_${status}` : 'UNKNOWN'), category, description,
+    ...(causeChain.length ? { causeChain } : {}),
+    ...(transportFlags ?? {}),
+    ...(Number.isFinite(providerDurationMs) ? { providerDurationMs } : {}),
+    ...(violation?{schemaViolation:violation}:{}) });
 }
 function createScenarioInputHandler({ generate, modelName, cardsPath = defaultCardsPath,
   clipPlan = false, comparison = false, capacity = null, timeoutMs = 90000, timers = { setTimeout, clearTimeout },
@@ -434,7 +513,8 @@ function createScenarioInputHandler({ generate, modelName, cardsPath = defaultCa
         const trial = experiment ? experiment.validateComparisonRequest(req.body) : null;
         const input = planning ? planning.validatePlanRequest(req.body) : null;
         if(input?.graph.eventStructureVersion==='1.0'&&input.request.production) throw new InputError('Bu eski olay grafında eylem süre sınırları ve durum geçişleri bulunmuyor. Süre hedefini seçerek normal formdan v2 senaryo üretin. Kayıt değiştirilmedi.',400,'action_detail_required');
-        const request = validateRequest(trial ? trial.request : planning ? input.request : req.body);
+        const staged = !planning&&!experiment&&req.body.stage ? require('./scenario_staged_generation') : null;
+        const request = validateRequest(staged?req.body.request:trial ? trial.request : planning ? input.request : req.body);
         let card, preview;
         measurement.startRetrieval();
         try {
@@ -443,10 +523,25 @@ function createScenarioInputHandler({ generate, modelName, cardsPath = defaultCa
         } finally {
           measurement.finishRetrieval(preview ? { ...card, ...preview.source } : card);
         }
+        let stagePrepared;
+        if(staged) {
+          try {
+            if(req.body.stage==='review') {
+              const result=staged.budgetGraph(req.body.outline,request,card);
+              return {success:true,request,budget:result.draft.durationBudget,providerCalls:0};
+            }
+            if(req.body.stage==='plan') {
+              staged.budgetGraph(req.body.outline,request,card);
+              const value=staged.validate(req.body.statesRaw,'states',request,req.body.outline,card,{allowLegacy:true});
+              return {success:true,request,...staged.codePlan(request,value,req.body.scenarioId,card),source:'code_from_validated_events',providerCalls:0};
+            }
+            stagePrepared=staged.prepare(req.body.stage,request,req.body.outline,card);
+          }catch(e){throw new InputError(e.message,400,'stage_rejected');}
+        }
         if (!modelName || (trial?.action !== 'preview' && typeof generate !== 'function')) throw new InputError('Sunucuda senaryo modeli/API erişimi yapılandırılmadı.', 503);
         if (disconnected || stopped) throw new InputError('Bekleme sonlandı.', 499);
         if (trial?.action === 'preview') return { success: true, request, preview };
-        const prompts = preview || (planning ? planning.buildPlanPrompts(input, card) : buildNarrativePrompts(request, card));
+        const prompts = stagePrepared?.prompts || preview || (planning ? planning.buildPlanPrompts(input, card) : buildNarrativePrompts(request, card));
         let release = null;
         if (capacity) {
           // acquire: isteğe bağlı FIFO bekleme kuyruğu; yalnız tryAcquire sunan kapasitede eski anında-ret davranışı.
@@ -469,7 +564,7 @@ function createScenarioInputHandler({ generate, modelName, cardsPath = defaultCa
         try {
           const generated = await generate(modelName, prompts,
             experiment ? { schema: narrativeSchemaFor(request), ...experiment.settings } :
-              (planning ? { schema: planning.planSchemaFor(input), maxOutputTokens: 16384 }
+              (stagePrepared ? {schema:stagePrepared.schema,...narrativeSettings}:planning ? { schema: planning.planSchemaFor(input), maxOutputTokens: 16384 }
                 : { schema: narrativeSchemaFor(request), ...narrativeSettings }));
           raw = typeof generated === 'string' ? generated : generated?.text;
           if (typeof generated !== 'string') measurement.captureUsage(generated?.usage);
@@ -481,6 +576,14 @@ function createScenarioInputHandler({ generate, modelName, cardsPath = defaultCa
         if (disconnected || stopped) throw new InputError('Bekleme sonlandı; geç cevap uygulanmadı.', 499);
         if (planning && archivePlanResponse) await archivePlanResponse({ input, rawResponse: raw });
         phase = 'validate';
+        if(staged) {
+          let value;
+          try {value=staged.validate(raw,req.body.stage,request,req.body.outline,card);}
+          catch(e){throw new InputError(e.message,502,'stage_rejected');}
+          return {success:true,request,stage:req.body.stage,rawResponse:raw,model:modelName,
+            ...(req.body.stage==='outline'?{budget:staged.budgetGraph(value,request,card).draft.durationBudget}:{scenarioInput:value}),
+            behaviorSource:{sourceId:card.sourceId,sha256:card.sha256,cardVersion:card.version},validation:'structure_only'};
+        }
         if (experiment) {
           const scenarioInput = experiment.validateComparisonOutput(raw, request, card);
           const { system, user, ...comparisonInfo } = preview;
@@ -518,7 +621,7 @@ function createScenarioInputHandler({ generate, modelName, cardsPath = defaultCa
         : phase === 'provider' ? 'provider_error' : 'internal_error';
       const record = measurement.finish(outcome);
       if (!disconnected) {
-        const diagnostic = error instanceof InputError ? null : safeProviderDiagnostic(error, phase);
+        const diagnostic = error instanceof InputError ? null : safeProviderDiagnostic(error, phase, record.providerDurationMs);
         if (diagnostic) {
           // Tanılama hatası yanıt/kaynak kapatma yolunu kesmemeli.
           try { reportProviderError(diagnostic); } catch (_) { /* İçerik/ham hata loglanmaz. */ }
@@ -526,7 +629,7 @@ function createScenarioInputHandler({ generate, modelName, cardsPath = defaultCa
         res.status(error instanceof InputError ? error.status : 502).json({
           success: false,
           error: error instanceof InputError ? error.message :
-            `${diagnostic.description} [Sağlayıcı HTTP ${diagnostic.httpStatus ?? 'bilinmiyor'}; ${diagnostic.code}] Örnek sonuç üretilmedi.`,
+            `${diagnostic.description} [Sağlayıcı HTTP ${diagnostic.httpStatus ?? 'bilinmiyor'}; ${diagnostic.code}]${diagnostic.schemaViolation ? ` ${diagnostic.schemaViolation.field} (${diagnostic.schemaViolation.reason}).` : ''} Örnek sonuç üretilmedi.`,
           ...(diagnostic ? { providerError: diagnostic } : {}),
           ...(error instanceof InputError && error.code ? { code: error.code } : {}),
           ...(typeof raw === 'string' ? { rawResponse: raw } : {}),

@@ -1,9 +1,9 @@
 'use strict';
 const {validateActionGraph,commonText,contentFor}=require('./scenario_action_contract');
 
-function createActionDurationDraft(input,paths,{d01WindowS}={}) {
+function createActionDurationDraft(input,paths,{d01WindowS,budgetOnly=false}={}) {
   const g=input.graph,p=input.request.production,limit=p.maxClipDurationS||8;
-  const ledger=validateActionGraph(g,paths,{maxClipDurationS:limit,targetDurationS:p.targetDurationS});
+  const ledger=budgetOnly?null:validateActionGraph(g,paths,{maxClipDurationS:limit,targetDurationS:p.targetDurationS});
   const fail=m=>{throw new Error('Action duration: '+m);};
   const nodes=['zero',...g.scenes.flatMap(s=>['in:'+s.id,'out:'+s.id])],edges=[];
   const min=(a,b,n)=>edges.push([a,b,n]);
@@ -55,18 +55,18 @@ function createActionDurationDraft(input,paths,{d01WindowS}={}) {
   for(const s of g.scenes) {
     let pos=time.get('in:'+s.id);const duration=time.get('out:'+s.id)-pos;
     const count=Math.ceil(duration/(limit*1000)),base=Math.floor(duration/count),extra=duration%count;
-    if(count>1&&s.production.effects.length) fail('state-changing action requires an atomic single clip: '+s.id);
+    if(!budgetOnly&&count>1&&s.production.effects.length) fail('state-changing action requires an atomic single clip: '+s.id);
     for(let i=0;i<count;i++) {
       const length=base+(i<extra?1:0);
       const clip={id:`draft-${s.id}-${i+1}`,sceneId:s.id,orderInScene:i+1,targetDurationS:length/1000,
-        phase:s.eventPhase,startS:pos/1000,endS:(pos+length)/1000,content:contentFor(g,s,...['before','after'].map(key=>g.continuity.initialState.map(f=>({...f,value:ledger.states.get(s.id)[key].get(f.entityId+'.'+f.property)}))))};
+        phase:s.eventPhase,startS:pos/1000,endS:(pos+length)/1000,...(budgetOnly?{}:{content:contentFor(g,s,...['before','after'].map(key=>g.continuity.initialState.map(f=>({...f,value:ledger.states.get(s.id)[key].get(f.entityId+'.'+f.property)}))))})};
       clips.push(clip);pos+=length;
       if(s.eventPhase==='name_call') calls.push({clipId:clip.id,callEndS:length/1000});
     }
     sceneBudgets.push({sceneId:s.id,targetDurationS:duration/1000,clipCount:count});
   }
   return {version:'2.0',targetDurationS:total/1000,maxClipDurationS:limit,observationWindowS:d01WindowS??null,
-    callPrefixS:calls.length?Math.min(2,limit):null,continuityNotes:commonText(g),
+    callPrefixS:calls.length?Math.min(2,limit):null,...(budgetOnly?{}:{continuityNotes:commonText(g)}),
     visualSuggestions:'Use the registered appearance and each clip state. Do not invent object, posture or position changes.',
     clips,d01CallTiming:calls,durationBudget:{scenes:sceneBudgets,paths:paths.map(sceneIds=>({sceneIds,targetDurationS:total/1000,clipCount:clips.filter(c=>sceneIds.includes(c.sceneId)).length}))}};
 }

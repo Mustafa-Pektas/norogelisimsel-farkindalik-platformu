@@ -61,7 +61,7 @@ Map<String,ActionState> validateActionGraph(Map<String,dynamic> graph,List<List<
     if(p['preconditions'] is! List||p['effects'] is! List||p['effects'].any((e)=>e is! Map)) _fail('preconditions/effects required.');
     final effects=p['effects'] as List;
     if(['establish','hold','name_call'].contains(p['actionKind'])&&effects.isNotEmpty) _fail('static/call action changed state.');
-    if(p['actionKind']=='change'&&(effects.isEmpty||effects.map((e)=>e['entityId']).toSet().length!=1)) _fail('split compound/empty changes.');
+    if(p['actionKind']=='change'&&effects.isEmpty) _fail('concrete change action needs visible effects.');
     if((s['eventPhase']=='name_call')!=(p['actionKind']=='name_call')||(s['eventPhase']=='response_observation')!=(p['actionKind']=='observe')) _fail('action/phase mismatch.');
     if((s['eventPhase']!='response_observation'||effects.isNotEmpty)&&times[2]>maxClipDurationS) _fail('atomic state change exceeds clip limit.');
     if(p['actionKind']=='establish'&&times[2]>4) _fail('establishing shot cannot exceed 4s.');

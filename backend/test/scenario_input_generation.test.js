@@ -9,6 +9,7 @@ const { validateRequest, loadCard, buildNarrativePrompts, validateNarrative,
   narrativeSchemaFor } = require('../scenario_input_generation');
 const { validateAgeGroup, fromLegacyMonths } = require('../scenario_age_group');
 const { generateText } = require('../gemini_text');
+const { GoogleGenerativeAIError } = require('@google/generative-ai');
 const request = { behaviorId: 'D01', cardVersion: '0.2', ageMonths: 30,
   sceneContext: ' Evde oyuncakla oyun ', additionalInstructions: null };
 const content = { commonStart: '  Ortak başlangıç  ', alternatives: [
@@ -276,6 +277,21 @@ test('Serbest hata türü/kodu/mesajı ve iç içe metadata loga kopyalanmaz; bi
   assert.equal(diagnostic.category, 'unknown_provider_error');
   assert.ok(!JSON.stringify(diagnostic).includes('SENTINEL'));
 });
+test('Schema 400 tanısı alanı ve sabit nedeni korur, sağlayıcı metnini kopyalamaz', () => {
+  const error = new GoogleGenerativeAIFetchError(400);
+  error.message = 'https://invalid.test/?key=SENTINEL GenerateContentRequest.generation_config.response_schema.properties[eventStates].items.type: must be specified when not using one_of';
+  const field = 'generationConfig.responseSchema.properties[eventStates].items.type';
+  assert.deepEqual(safeProviderDiagnostic(error).schemaViolation, { field, reason: 'schema_type_required' });
+  error.errorDetails = [{ '@type': 'type.googleapis.com/google.rpc.BadRequest',
+    fieldViolations: [{ field: 'generation_config.response_schema.properties[SENTINEL].items',
+      description: 'SENTINEL: schema has too much branching' }] }];
+  const diagnostic = safeProviderDiagnostic(error);
+  assert.deepEqual(diagnostic.schemaViolation, {
+    field: 'generationConfig.responseSchema.properties[field].items', reason: 'schema_complexity',
+  });
+  assert.doesNotMatch(JSON.stringify(diagnostic), /SENTINEL|invalid\.test/);
+  assert.equal(safeProviderDiagnostic(error, 'prepare').schemaViolation, undefined);
+});
 test('Yalnız bilinen ağ kodu korunur; iç hata sağlayıcı reddi diye sunulmaz', () => {
   const error = new TypeError('SENTINEL_URL');
   error.cause = { code: 'ENOTFOUND', headers: 'SENTINEL_HEADER' };
@@ -283,6 +299,15 @@ test('Yalnız bilinen ağ kodu korunur; iç hata sağlayıcı reddi diye sunulma
   assert.equal(safeProviderDiagnostic(error).category, 'transport_error');
   assert.equal(safeProviderDiagnostic(error, 'prepare').category, 'internal_error');
   assert.ok(!JSON.stringify(safeProviderDiagnostic(error)).includes('SENTINEL'));
+});
+test('SDK tarafından sarılan fetch hatası HTTP olmayan ulaşım hatası olarak kalır', () => {
+  const error = new GoogleGenerativeAIError(
+    'Error fetching from https://generativelanguage.googleapis.com/v1beta/models/test:generateContent?key=SENTINEL: fetch failed');
+  const diagnostic = safeProviderDiagnostic(error);
+  assert.equal(diagnostic.httpStatus, null);
+  assert.equal(diagnostic.code, 'FETCH_FAILED');
+  assert.equal(diagnostic.category, 'transport_error');
+  assert.doesNotMatch(JSON.stringify(diagnostic), /SENTINEL|googleapis\.com/);
 });
 test('Tanılama callback hatası yanıtı veya temizliği kesmez', async () => {
   const run = call(createScenarioInputHandler({ modelName: 'controlled-model',

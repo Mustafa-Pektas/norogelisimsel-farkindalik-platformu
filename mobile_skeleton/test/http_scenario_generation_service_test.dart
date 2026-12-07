@@ -68,7 +68,10 @@ void main() {
     final before = ServerApiService.baseUrl;
     addTearDown(() { ServerApiService.baseUrl = before; });
     const configured = String.fromEnvironment('SCENARIO_SERVER_URL');
-    final expected = configured.isEmpty ? 'http://31.77.69.171' : configured;
+    final expected = configured.isEmpty ? ServerApiService.defaultBaseUrl : configured;
+    if (configured.isEmpty) {
+      expect(expected, isIn(['http://127.0.0.1:18088', 'http://10.0.2.2:18088']));
+    }
 
     expect(ServerApiService.defaultBaseUrl, expected);
     ServerApiService.baseUrl = 'http://stale-in-memory-value.invalid';
@@ -86,10 +89,12 @@ void main() {
     await job.dispose();
   });
 
-  test('Yalnız bilinen eski emülatör ve tünel adresleri varsayılana taşınır', () async {
+  test('Bilinen eski yerel adresler ve kapatılan uzak sunucu yerel varsayılana taşınır', () async {
     const legacyAddresses = [
       'http://10.0.2.2:8000',
       'http://10.0.2.2:18000',
+      'http://31.77.69.171',
+      'https://31.77.69.171:18486/',
     ];
     final before = ServerApiService.baseUrl;
     addTearDown(() { ServerApiService.baseUrl = before; });

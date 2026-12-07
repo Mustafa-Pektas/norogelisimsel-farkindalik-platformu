@@ -1,5 +1,13 @@
 # Kullanım rehberi
 
+## Kayıtlı D01 videolarını kategoriye göre eşleme — 20 Kasım 2026
+
+Ana panel → **Simülasyon ve Eğitim** → **Kayıtlı videolarla D01 senaryosu** yolunu açın. Kaynak anlatı grafa ve klip planına dönüştürülür; yedi kayıtlı video kategori ve dosya özeti kontrolüyle kalıcı eşlenir. **Senaryoyu oynat** → **Başlat** deyin, ortak başlangıç bittikten sonra bir dal seçin. Seçilen devam ve bitiş videoların gerçek sonuyla ilerler. Yeniden açıldığında önceki kayıtlar kullanılır.
+
+Normal senaryo üretimi → düzenle/doğrula → klip planında da **Kayıtlı videoları otomatik eşle** kullanılabilir. İlk kapsam D01/0.2: ortak başlangıç ve iki kayıtlı kliple karşılanabilen doğrusal devamlar. Ekipçe onaylanan anneye yönelme/tipik ve oyuna devam/atipik etiketleri eşlenir; başka yöne dönme ayrı kategori olarak korunur. Bilinmeyen kategori veya klip sayısı uyuşmazlığı görünür; video seçerek tamamlanabilir. Önceden elle seçilmiş videolar değiştirilmez; kayıp dosya sessizce yenilenmez.
+
+Eşleme davranış analizi veya klinik sonuç değildir. Video içeriği, yaş/ortam uyumu ve süreklilik ayrıca incelenmelidir. Android emülatöründe iki dalın gerçek videoyla tamamlanması ve yeniden açılış doğrulandı; fiziksel telefon/iOS kabulü bu çalışmada yapılmadı. Güncel teknik durum: [CURRENT_STATE](../../docs/CURRENT_STATE.md).
+
 ## Otomatik çağrı zamanı — yerel D01, gerçek kabul bekliyor
 
 Hazır ses modeliyle güncel backend kullanıldığında, Video Analizi → Deneysel D01 hızlı analizinde iki çağrı işaretini boş bırakabilirsiniz. Türkçe **Deniz** kelimesi için tek ve teknik kontrollerden geçen eşleşmenin zamanı “Otomatik çağrı zamanı” olarak gösterilir; onay veya düzeltme istenmez. Bu kelime zamanı bir tahmindir; konuşanı, gerçek seslenmeyi veya çocuğun tepkisini doğrulamaz. Çoklu/eksik eşleşme, düşük güven veya ses hatasında baş hareketi sonucu görünür kalır; çağrı zamanı belirsizdir, çağrıya göre farklar hesaplanmaz. İki manuel çağrı işareti verilirse onlar öncelikli olur. Bitişin bulunamaması “tepki yok” değildir.
@@ -18,7 +26,7 @@ Yeni yerel Python ölçümlerinde iki videoda da başlangıç bulunmasına rağm
 
 ## Üretilmiş D01/D02 planını interaktif oynatıcıya bağlama
 
-Stüdyo → senaryo üretimi/sonuç seçimi → düzenle ve doğrula → graf → klip planı iste → **Klip Üretim Planı**. Bu ekranda doğrulanmış planın her sahnesini açın. Her klip için **Video seç** ile o klibe gerçekten ait yerel videoyu bağlayın. Eşleme uygulamanın mevcut deposunda planId+clipId ile saklanır; başka planın aynı adlı klibi veya hazır D01/D02 videosu otomatik kullanılmaz. Klip planı tek başına video değildir; yeni videolar bu görevde üretilmez.
+Stüdyo → senaryo üretimi/sonuç seçimi → düzenle ve doğrula → graf → klip planı iste → **Klip Üretim Planı**. D01 katalog eşlemesini kullanabilir veya her klip için **Video seç** ile yerel videoyu bağlayabilirsiniz. Eşleme planId+clipId ile saklanır; başka planın aynı adlı klibi devralınmaz. D02 ve katalogda bulunmayan kategorilerde manuel eşleme gerekir. Klip planı tek başına video değildir; yeni videolar bu işlemde üretilmez.
 
 **Eksik veya bulunamayan klip videoları** bölümünde plan, sahne, klip kimliği ve sıra gösterilir. Bu alan eksik dosyaları sizin yerinize seçmez. Bir klibin önizlemesini kontrol edip kalanları eşleyin. **Grafı dene** aynı mevcut graf oynatıcısını açar; **Başlat** öncesinde video açılmaz. Ortak başlangıç gerçek video sonunda bitince dal seçin; seçilen sahnenin klipleri orderInScene sırasıyla devam eder. Eksik bir klipte açık hata olur, klip atlanmaz. Yol sonunda **Seçtiğim yolu tekrar oynat** ortak başlangıç ve yalnız seçilmiş yolu tekrarlar; yeniden seçim ayrı eylemdir. Birleştirilmiş MP4 veya boşluksuz geçiş garantisi değildir.
 

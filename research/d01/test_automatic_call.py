@@ -1,6 +1,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as N
+from contextlib import redirect_stderr
+from io import StringIO
 import unittest
 from automatic_call import normalize,evaluate_words,detect_call,effective_timing
 
@@ -10,6 +12,37 @@ def word(name='Deniz!',a=.4,b=1.1,p=.95):return N(word=name,start=a,end=b,probab
 
 
 class AudioTests(unittest.TestCase):
+    def test_explicit_audio_device_and_cuda_failure_never_retry_cpu(self):
+        with TemporaryDirectory() as root:
+            path=Path(root)
+            for f in ('model.bin','config.json','tokenizer.json'):(path/f).touch()
+            for device,compute in [('cuda','int8_float16'),('cpu','int8')]:
+                calls=[]
+                def factory(*a,**kw):
+                    calls.append(kw)
+                    return N(model=N(device=device,compute_type='int8_float32' if device=='cpu' else compute),
+                        transcribe=lambda *a,**k:(iter([segment([word()])]),None))
+                result=detect_call('video',path,7,factory,device=device)
+                self.assertEqual(result['status'],'accepted')
+                self.assertEqual(len(calls),1)
+                self.assertEqual(calls[0],dict(device=device,compute_type=compute,cpu_threads=4,local_files_only=True))
+                self.assertEqual(result['runtime']['device'],device)
+                self.assertEqual(result['runtime']['computeType'],'int8_float32' if device=='cpu' else compute)
+            for failure in ('load','generator','fallback'):
+                calls=[]
+                def broken(*a,**kw):
+                    calls.append(kw)
+                    if failure=='load':raise RuntimeError('CUDA DLL missing')
+                    def segments():raise RuntimeError('CUDA inference failed');yield None
+                    return N(model=N(device='cpu' if failure=='fallback' else 'cuda',compute_type='int8_float16'),
+                        transcribe=lambda *a,**k:(segments(),None))
+                log=StringIO()
+                with redirect_stderr(log):result=detect_call('video',path,7,broken,device='cuda')
+                self.assertEqual(result['code'],'audio_cuda_failed')
+                self.assertEqual(len(calls),1)
+                self.assertIn('no CPU fallback',log.getvalue())
+                self.assertIsNone(effective_timing(result,None,None)['startS'])
+
     def test_three_core_files_load_offline_without_preprocessor_config(self):
         with TemporaryDirectory() as root:
             path=Path(root)
@@ -51,6 +84,16 @@ class AudioTests(unittest.TestCase):
                 return Model()
             self.assertEqual(detect_call('video',path,7,factory)['status'],'failed')
         self.assertEqual(detect_call('video',None,7)['status'],'unavailable')
+    def test_requested_name_and_cpu_runtime(self):
+        result=evaluate_words([segment([word('Ece')])],7,name='Ece')
+        self.assertEqual(result['status'],'accepted')
+        self.assertEqual(result['name'],'Ece')
+        self.assertEqual(evaluate_words([segment([word('Deniz')])],7,name='Ece')['status'],'not_found')
+        audio=detect_call('video',None,7,name='Ece')
+        self.assertIsNone(audio['runtime']['device'])
+        self.assertEqual(audio['runtime']['requestedDevice'],'cpu')
+        self.assertEqual(effective_timing(audio,.2,.8)['name'],'Ece')
+
     def test_manual_precedence_and_unknown_stays_null(self):
         audio=evaluate_words([],7)
         self.assertEqual(effective_timing(audio,.2,.8)['source'],'manual_user_input')

@@ -5,6 +5,20 @@ const {validateEvents}=require('../scenario_events');
 const {durationDraftFor,validatePlanRequest,validatePlan}=require('../scenario_clip_generation');
 const request=validateRequest({requestVersion:'3.0',behaviors:[{behaviorId:'D01',cardVersion:'0.2'}],ageGroup:{contractVersion:'1.0',id:'24_36'},
   sceneContext:'Controlled action-budget regression.',eventStructureVersion:'2.0',production:{structure:'branched',targetDurationS:150,maxClipDurationS:8,acceptedDurationRangeS:{min:120,max:180}}});
+test('related child/object effects retain complete ledger, duration and branch-merge checks',()=>{
+  const {validateActionGraph}=require('../scenario_action_contract');
+  function value(){const v=scenario();v.continuity.initialState.push({entityId:'block_1',property:'heldBy',value:'none'});
+    const e=structuredClone(v.commonEvents[1]);e.id='pickup';e.description='Deniz looks at and takes the block.';e.production.subjects=['child','block_1'];
+    e.production.preconditions=[{entityId:'child',property:'gazeTarget',value:'work_area'},{entityId:'block_1',property:'heldBy',value:'none'}];
+    e.production.effects=[{entityId:'child',property:'gazeTarget',from:'work_area',to:'block_1'},{entityId:'block_1',property:'heldBy',from:'none',to:'child'}];
+    return {continuity:v.continuity,scenes:[e]};}
+  const g=value(),ledger=validateActionGraph(g,[['pickup']]);assert.equal(ledger.states.get('pickup').after.get('block_1.heldBy'),'child');assert.equal(ledger.states.get('pickup').after.get('child.gazeTarget'),'block_1');
+  for(const mutate of [g=>g.scenes[0].production.effects[1].from='mother',g=>g.scenes[0].production.effects.push({...g.scenes[0].production.effects[1],to:'mother'}),g=>g.scenes[0].production.maxDurationS=9,g=>g.scenes[0].production.preconditions[0].value='mother']) {
+    const bad=value();mutate(bad);assert.throws(()=>validateActionGraph(bad,[['pickup']]),/causal|clip limit|atomic events|precondition/);
+  }
+  const merged=value(),hold=structuredClone(merged.scenes[0]);hold.id='merge';hold.eventPhase='closure';hold.production={...hold.production,actionKind:'hold',minDurationS:1,preferredDurationS:1,maxDurationS:1,preconditions:[],effects:[]};
+  merged.scenes.push(hold);assert.throws(()=>validateActionGraph(merged,[['pickup','merge'],['merge']]),/branch merge contradicts/);
+});
 test('v2 provider schema and prompt explicitly describe per-role initial ledger coverage',async()=>{
   const {narrativeSchemaFor,buildNarrativePrompts}=require('../scenario_input_generation');
   const c=narrativeSchemaFor(request).properties.continuity;
@@ -52,16 +66,16 @@ test('provider directions cover phase-kind, effects, ledger, observation capacit
   assert.ok(schema.properties.continuity.required.includes('nameCall'));
   assert.match(production.properties.actionKind.description,/establish\/hold\/name_call MUST have effects: \[\]/);
   assert.match(production.description,/preparation\/play\/continuation\/closure may use change/);
-  assert.match(production.properties.effects.description,/exactly one entity/);
+  assert.match(production.properties.effects.description,/all related changes/);
   assert.deepEqual(production.properties.effects.items.properties.property.enum,production.properties.preconditions.items.properties.property.enum);
   const text=buildNarrativePrompts(request,card).system;
-  for(const phrase of ['preparation + change','effects MUTLAKA []','TEK varlığın','TAM durum defteri','gözlem min toplamı','10 sn','Bütün dalların aynı toplam','ilk closure'])assert.ok(text.includes(phrase),phrase);
+  for(const phrase of ['preparation + change','effects MUTLAKA []','bütün ilişkili değişimlerini','TAM durum defteri','gözlem min toplamı','10 sn','Bütün dalların aynı toplam','ilk closure'])assert.ok(text.includes(phrase),phrase);
   const input=validatePlanRequest({request,graph:graph(scenario()),planId:'generated-controlled-copy'}),prompts=buildPlanPrompts(input,card);
   assert.match(prompts.system,/copy slot.content verbatim/);
   assert.doesNotMatch(prompts.system,/Only fill distinct meaningful|Each slot needs a distinct|Üretilmiş görsel öneri|Her promptta aynı karakter/);
   assert.match(prompts.system,/static shot or an observation without effects need not invent a state transition/);
 });
-test('preparation change is supported; static/call effects and empty/compound changes remain forbidden',()=>{
+test('preparation change is supported; static/call effects, empty changes and invalid effect subjects remain forbidden',()=>{
   const v=scenario({branchCall:true});assert.equal(v.commonEvents[0].eventPhase,'preparation');assert.equal(v.commonEvents[0].production.actionKind,'change');
   assert.doesNotThrow(()=>graph(v));
   for(const kind of ['establish','hold','name_call']) {
@@ -70,7 +84,7 @@ test('preparation change is supported; static/call effects and empty/compound ch
     assert.throws(()=>graph(bad),/static\/call/);
   }
   for(const effects of [[],[{entityId:'child',property:'posture',from:'sitting',to:'standing'},{entityId:'mother',property:'posture',from:'standing',to:'sitting'}]]) {
-    const bad=scenario({branchCall:true});bad.commonEvents[0].production.effects=effects;assert.throws(()=>graph(bad),/change|compound/);
+    const bad=scenario({branchCall:true});bad.commonEvents[0].production.effects=effects;assert.throws(()=>graph(bad),/change|effect/);
   }
 });
 test('forensic inspection accumulates independent errors without altering raw or production validation',()=>{

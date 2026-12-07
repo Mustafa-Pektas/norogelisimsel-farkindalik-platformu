@@ -107,7 +107,7 @@ function finalizeLegacyComparisonOutput(result) {
   })) };
 }
 // Etkin bütün kollar aynı anlatı sözleşmesini doğrular; eski doğrusal işlevler yalnız geçmiş veriler içindir.
-function validateComparisonOutput(raw, request) { return validateNarrative(raw, request); }
+function validateComparisonOutput(raw, request, card) { return validateNarrative(raw, request, card); }
 function finalizeComparisonOutput(result) { return result; }
 module.exports = { settings, schema: narrativeSchema, validateComparisonRequest, prepareComparison,
   validateComparisonOutput, finalizeComparisonOutput,

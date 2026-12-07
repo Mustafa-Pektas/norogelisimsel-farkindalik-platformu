@@ -283,6 +283,11 @@ Bu üretim yönergesidir; nesne/konum/hedef uyumunu anlamsal olarak doğrulamaz 
 ` : '';
   const d01 = hasBehavior(input.request, 'D01') ? `
 D01 ÇAĞRI VE GÖZLEM PLANI:
+${input.graph.eventStructureVersion ? `EXPLICIT EVENT PHASES (${input.graph.eventStructureVersion}) OVERRIDE THE GENERIC CALL-PREFIX GUIDANCE BELOW:
+For EVERY scene with eventPhase=name_call, return exactly ONE clip. Its targetDurationS MUST EQUAL its d01CallTiming.callEndS. For example, a call ending at 2 seconds requires a 2-second dedicated call clip, NOT a 3-second clip with 1 second of observation appended. Keep its voiceoverInstructions consistent with that same end time.
+Do not place post-call observation in the name_call scene, even when the call is inside an alternative. All post-call response/observation belongs to the following response_observation scene(s), together covering the card window. Do not move or repeat the call in another phase. This rule applies even when no total duration target/durationDraft is supplied.
+On EACH path, sum ONLY the targetDurationS of clips whose scenes have eventPhase=response_observation: this sum must be at least ${required} seconds. Preparation, play, name_call, continuation and closure time contribute ZERO to this sum. For a 10-second window and an 8-second clip limit, use observation clips of 8+2 seconds with the SAME response_observation sceneId if that path has only one observation event; an 8-second observation followed by a 2-second closure is INVALID. Do not merge the missing observation time into closure or speech.
+` : ''}
 Preparation play must precede the call. Alternative responses and observation occupy the SAME post-call timeline, followed by natural play continuation and closure.
 If the call is shared, end the shared scene exactly at call completion and branch there; do not place neutral play between call and response fork.
 Alternatively put the same call prefix in the FIRST clip of each alternative, with identical call-end offsets; subsequent time belongs to response/observation.

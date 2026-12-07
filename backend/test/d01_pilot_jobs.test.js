@@ -372,6 +372,21 @@ test('Automatic Deniz timing is distinct from manual; unavailable/name absent pr
     assert.equal(reply.body.timings.audio_s,.04);
   }
 });
+
+test('Explicit CUDA or CPU audio selection reaches fast CLI; invalid device is rejected',async t=>{
+  assert.throws(()=>createPilotJobs({PILOT_D01_AUDIO_DEVICE:'auto'}),/PILOT_D01_AUDIO_DEVICE/);
+  for (const device of ['cuda','cpu']) {
+    const f=fixture(t,'deployment',{envOverrides:{PILOT_D01_AUDIO_MODEL:path.resolve('prepared-audio-model'),PILOT_D01_AUDIO_DEVICE:device}});
+    const accepted=await f.upload({method:'mediapipe_pnp_flow'});
+    const args=f.children[0].args;
+    assert.equal(args[args.indexOf('--audio-device')+1],device);
+    f.children[0].finish('completed',{schemaVersion:'d01-call-timing-1.0',source:'unknown',startS:null,endS:null,
+      audioStatus:'not_found',matchCount:0,name:'Deniz',language:'tr',audioRuntime:{device,computeType:device==='cuda'?'int8_float16':'int8_float32'}});
+    const reply=await request(f.app,'GET',`/api/pilot-d01/jobs/${accepted.body.jobId}/result`);
+    assert.equal(reply.status,200);
+    assert.equal(reply.body.callTiming.audioRuntime.device,device);
+  }
+});
 test('Spawn rejection retains only a local safe diagnostic; API never exposes process errors',async t=>{
   for (const code of ['EPERM','untrusted-secret-code']) {
     const f=fixture(t,'deployment',{runner(){const error=new Error('private path and secret must not escape');error.code=code;throw error;}});
@@ -398,4 +413,37 @@ test('Fast cancel/timeout cannot release the shared slot or accept late success 
     assert.equal(state.status,'interrupted');assert.equal(state.code,cancellation?'cancelled_locally':'analysis_timeout');
     assert.equal((await request(f.app,'GET',`/api/pilot-d01/jobs/${accepted.body.jobId}/result`)).status,409);
   }
+});
+
+test('CUDA acceptance requires real-call and node evidence and forwards only counts', async t => {
+ for (const evidence of [null,{repnetCalls:0,cudaNodes:12},{repnetCalls:2,cudaNodes:0},{repnetCalls:2,cudaNodes:12}]) {
+  const f=fixture(t,'deployment',{envOverrides:{PILOT_D01_REQUIRE_CUDA:'true'}});
+  const accepted=await f.upload({method:'mediapipe_pnp_flow'},Buffer.from('fake CUDA transport only'));
+  assert.equal(f.children[0].options.env.D01_REQUIRE_CUDA,'1');
+  if(evidence) fs.writeFileSync(path.join(f.env.PILOT_D01_JOBS_DIR,accepted.body.jobId,'cuda_evidence.json'),JSON.stringify(evidence));
+  f.children[0].finish();
+  const state=await request(f.app,'GET',`/api/pilot-d01/jobs/${accepted.body.jobId}`);
+  assert.equal(state.body.status,evidence?.repnetCalls>0 && evidence?.cudaNodes>0?'completed':'failed');
+  if(state.body.status==='completed') {
+   const result=await request(f.app,'GET',`/api/pilot-d01/jobs/${accepted.body.jobId}/result`);
+   assert.deepEqual(result.body.gpuEvidence,evidence);
+  }
+ }
+});
+
+test('Fast target name reaches Python; invalid names rejected before inference',async t=>{
+ const f=fixture(t);
+ for(const name of ['','a b','../x']) {
+  assert.equal((await f.upload({method:'mediapipe_pnp_flow',targetName:name})).status,400);
+ }
+ assert.equal(f.children.length,0);
+ const accepted=await f.upload({method:'mediapipe_pnp_flow',targetName:'Ece'});
+ assert.equal(accepted.status,202);
+ const args=f.children[0].args;
+ assert.equal(args[args.indexOf('--target-name')+1],'Ece');
+ f.children[0].finish('completed',{schemaVersion:'d01-call-timing-1.0',source:'automatic_word_timing',
+   startS:.1,endS:.15,audioStatus:'accepted',matchCount:1,name:'Ece',language:'tr',audioRuntime:{device:'cpu',computeType:'int8'}});
+ const reply=await request(f.app,'GET',`/api/pilot-d01/jobs/${accepted.body.jobId}/result`);
+ assert.equal(reply.status,200); assert.equal(reply.body.callTiming.name,'Ece');
+ assert.equal(reply.body.callTiming.audioRuntime.device,'cpu');
 });

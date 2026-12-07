@@ -7,6 +7,8 @@ from pathlib import Path
 import hashlib
 import importlib
 import math
+import os
+import json
 import sys
 import time
 import numpy as np
@@ -75,10 +77,32 @@ def load_estimator(source, model):
         raise ValueError('Unexpected benchmark import origin')
     estimator = module.CascadePnpRepNetStridedEstimator(stride=4,backend='onnx')
     estimator.repnet.onnx_path = str(model)
+    require_cuda = os.environ.get('D01_REQUIRE_CUDA') == '1'
+    if require_cuda:
+        import onnxruntime as ort
+        ort.preload_dlls(directory='')
+        if 'CUDAExecutionProvider' not in ort.get_available_providers():
+            raise RuntimeError('CUDAExecutionProvider unavailable; CPU fallback forbidden')
+        def setup_cuda():
+            options = ort.SessionOptions()
+            options.intra_op_num_threads = 4
+            options.inter_op_num_threads = 1
+            options.enable_profiling = True
+            options.profile_file_prefix = os.environ['D01_CUDA_PROFILE']
+            session = ort.InferenceSession(str(model), sess_options=options,
+                providers=['CUDAExecutionProvider','CPUExecutionProvider'])
+            if 'CUDAExecutionProvider' not in session.get_providers():
+                raise RuntimeError('CUDA session creation failed; CPU fallback forbidden')
+            session.disable_fallback()
+            estimator.repnet.session = session
+            estimator.repnet.input_name = session.get_inputs()[0].name
+            estimator.repnet.is_ready = True
+            return True
+        estimator.repnet._setup_onnx = setup_cuda
     try:
         if not estimator.setup():
             raise ValueError('Stride4 runtime setup failed; no engine fallback')
-        if estimator.repnet.session.get_providers() != ['CPUExecutionProvider']:
+        if not require_cuda and estimator.repnet.session.get_providers() != ['CPUExecutionProvider']:
             raise ValueError('Stride4 requires CPUExecutionProvider only')
     except BaseException:
         estimator.reset()
@@ -89,7 +113,7 @@ def load_estimator(source, model):
         targetAssociation=dict(minIoU=.15,maxHistogramL2=.45,longGapS=2.5),
         sourceSHA256={name:hashlib.sha256((source/name).read_bytes()).hexdigest() for name in SOURCE_FILES},
         onnxSHA256=hashlib.sha256(model.read_bytes()).hexdigest(),
-        intraOpThreads=4,interOpThreads=1,providers=['CPUExecutionProvider'])
+        intraOpThreads=4,interOpThreads=1,providers=estimator.repnet.session.get_providers(), requireCuda=require_cuda)
     return estimator,provenance
 
 
@@ -183,5 +207,15 @@ class Stride4Tracker:
         return row
 
     def close(self):
-        try:self.estimator.reset()
+        try:
+            if self.provenance.get('requireCuda'):
+                profile = Path(self.estimator.repnet.session.end_profiling())
+                events = json.loads(profile.read_text())
+                cuda_nodes = sum(e.get('args',{}).get('provider') == 'CUDAExecutionProvider' for e in events)
+                evidence = dict(repnetCalls=self.repnet_calls, cudaNodes=cuda_nodes,
+                    profile=str(profile), cpuSteps=['video decode','MediaPipe face tracking','PnP','optical flow','motion detection','audio'])
+                profile.with_name('cuda_evidence.json').write_text(json.dumps(evidence,indent=2))
+                if not self.repnet_calls or not cuda_nodes:
+                    raise RuntimeError('No actual CUDA image inference; GPU acceptance failed')
+            self.estimator.reset()
         finally:self.track.close()

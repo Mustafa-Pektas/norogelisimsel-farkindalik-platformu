@@ -38,7 +38,7 @@ for(const name of ['scenario_age_group.js','generation_measurement.js','gemini_t
   fs.writeFileSync(path.join(stage,'checks',name),fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n'));
 }
 for(const name of manifest.tests) fs.writeFileSync(path.join(stage,'checks/test',name),fs.readFileSync(path.join(root,'backend/test',name),'utf8').replace(/\r\n/g,'\n'));
-for(const name of ['duration_draft_existing_d01.json','d01_timeline_regression.json'])
+for(const name of ['duration_draft_existing_d01.json','d01_timeline_regression.json','reported_shared_call_1795342168250066.json'])
   fs.copyFileSync(path.join(root,'backend/test/fixtures',name),path.join(stage,'checks/test/fixtures',name));
 for(const name of ['deploy.cjs','rollback.test.cjs','README.md']) fs.writeFileSync(path.join(stage,name),fs.readFileSync(path.join(__dirname,name),'utf8').replace(/\r\n/g,'\n'));
 fs.writeFileSync(path.join(stage,'DELIVERY_ID'),id+'\n');

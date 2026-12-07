@@ -129,15 +129,22 @@ test('Normal ve A/B/C aynı çoklu istek/şema/ayarları kullanır; seçim için
 test('Çoklu graf/plan kimliği ve sahne ilişkileri doğrulanır; süre hedefi ölçüm değildir', async () => {
   const graph = { schemaVersion: '1.1', scenarioId: 'multi', title: 'Taslak', language: 'tr', ageMonths: 31,
     behaviorId: 'D01', cardVersion: '0.2', behaviors: refs, startSceneId: 'start',
-    scenes: ['start','end'].map(id => ({ id, description: id, behaviorIds: ['D01','D02'] })),
-    transitions: [{ fromSceneId: 'start', toSceneId: 'end', description: 'Devam' }], endSceneIds: ['end'] };
+    scenes: [
+      { id: 'start', description: 'start', behaviorIds: ['D01'] },
+      { id: 'obs', description: 'obs', behaviorIds: ['D01'] },
+      { id: 'end', description: 'end', behaviorIds: ['D02'] },
+    ],
+    transitions: [
+      { fromSceneId: 'start', toSceneId: 'obs', description: 'Gözlem' },
+      { fromSceneId: 'obs', toSceneId: 'end', description: 'Devam' },
+    ], endSceneIds: ['end'] };
   const input = validatePlanRequest({ request, graph, planId: 'generated-multi' });
   const plan = { schemaVersion: '1.0', scenarioId: 'multi', planId: input.planId, authoringNote: 'İncelenmedi',
     continuityNotes: 'Aynı ortam', visualSuggestions: 'Üretilmiş öneri', d01CallTiming: [{ clipId: 'start-clip', callEndS: 3 }],
     clips: graph.scenes.map(scene => ({ id: scene.id + '-clip', sceneId: scene.id, orderInScene: 1, targetDurationS: 8,
       plannedAction: 'Eylem', initialState: 'Önce', finalState: 'Sonra', productionPrompt: 'Görsel prompt', voiceoverInstructions: 'Ayrı ses' })) };
   const card = await loadCard(request);
-  assert.equal(validatePlan(JSON.stringify(plan), input, card).clips.length, 2); // 8-3+8 = 13 sn
+  assert.equal(validatePlan(JSON.stringify(plan), input, card).clips.length, 3); // D01: 8-3+8 = 13 sn, ardından ayrı D02 sahnesi
   assert.deepEqual(JSON.parse(buildPlanPrompts(input, card).user).request.behaviors, refs);
   assert.throws(() => validatePlanRequest({ ...input, graph: { ...graph, behaviors: [refs[0]] } }), /uyuşmuyor/);
   assert.throws(() => validatePlanRequest({ ...input, graph: { ...graph,

@@ -40,7 +40,7 @@ function fastMainResult(job, run, state, result, limits = { maxSeconds: 30, maxF
   if (result.callTiming !== undefined) {
     const t = result.callTiming;
     const statuses = ['accepted','not_found','ambiguous','low_confidence','unavailable','failed'];
-    if (!t || t.schemaVersion !== 'd01-call-timing-1.0' || t.name !== 'Deniz' || t.language !== 'tr' ||
+    if (!t || t.schemaVersion !== 'd01-call-timing-1.0' || t.name !== (job.targetName ?? 'Deniz') || t.language !== 'tr' ||
         !statuses.includes(t.audioStatus) || !['manual_user_input','automatic_word_timing','unknown'].includes(t.source) ||
         (t.matchCount !== null && (!Number.isInteger(t.matchCount) || t.matchCount < 0 || t.matchCount > 1000))) bad();
     const manual = job.manual.call_start_s !== undefined;
@@ -49,8 +49,9 @@ function fastMainResult(job, run, state, result, limits = { maxSeconds: 30, maxF
     if (t.source === 'unknown' ? t.startS !== null || t.endS !== null
       : !finite(t.startS) || !finite(t.endS) || t.startS < 0 || t.endS < t.startS ||
         (t.source === 'automatic_word_timing' && t.endS === t.startS) || t.endS > meta.duration_s) bad();
+    if (t.audioRuntime && !((t.audioRuntime.device === 'cpu' && ['int8','int8_float32'].includes(t.audioRuntime.computeType)) || (t.audioRuntime.device === 'cuda' && t.audioRuntime.computeType === 'int8_float16') || (t.audioRuntime.device === null && t.audioRuntime.computeType === null && ['failed','unavailable'].includes(t.audioStatus)))) bad();
     callTiming = {schemaVersion:t.schemaVersion,source:t.source,startS:t.startS,endS:t.endS,
-      audioStatus:t.audioStatus,matchCount:t.matchCount,name:'Deniz',language:'tr'};
+      audioStatus:t.audioStatus,matchCount:t.matchCount,name:t.name,language:'tr',...(t.audioRuntime ? {audioRuntime:{device:t.audioRuntime.device,computeType:t.audioRuntime.computeType}} : {})};
   }
   for (const mode of ['raw', 'ema_050']) {
     const rows = result.movements?.[mode]; if (!Array.isArray(rows) || rows.length > 1000) bad();

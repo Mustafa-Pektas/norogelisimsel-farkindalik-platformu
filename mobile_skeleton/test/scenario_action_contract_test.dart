@@ -21,6 +21,22 @@ void main() {
     'sceneContext':'Controlled structured action regression.','eventStructureVersion':'2.0',
     'production':{'structure':'branched','targetDurationS':150,'maxClipDurationS':8}});
   Map<String,dynamic> fixture()=>jsonDecode(File('../backend/test/fixtures/structured_actions_shared_call.json').readAsStringSync()) as Map<String,dynamic>;
+  test('related child/object effects accepted; contradictory from, duplicate property, duration and merge rejected',(){
+    Map<String,dynamic> value(){final v=fixture();v['continuity']['initialState'].add({'entityId':'block_1','property':'heldBy','value':'none'});
+      final e=v['commonEvents'][1];e['id']='pickup';e['production']['subjects']=['child','block_1'];
+      e['production']['preconditions']=[{'entityId':'child','property':'gazeTarget','value':'work_area'},{'entityId':'block_1','property':'heldBy','value':'none'}];
+      e['production']['effects']=[{'entityId':'child','property':'gazeTarget','from':'work_area','to':'block_1'},{'entityId':'block_1','property':'heldBy','from':'none','to':'child'}];
+      return {'continuity':v['continuity'],'scenes':[e]};}
+    final g=value(),ledger=actions.validateActionGraph(g,[['pickup']]);expect(ledger['pickup']!.after['block_1.heldBy'],'child');expect(ledger['pickup']!.after['child.gazeTarget'],'block_1');
+    for(final mutate in <void Function(Map<String,dynamic>)>[
+      (g)=>g['scenes'][0]['production']['effects'][1]['from']='mother',
+      (g)=>g['scenes'][0]['production']['effects'].add({'entityId':'block_1','property':'heldBy','from':'none','to':'mother'}),
+      (g)=>g['scenes'][0]['production']['maxDurationS']=9,
+      (g)=>g['scenes'][0]['production']['preconditions'][0]['value']='mother',
+    ]){final bad=value();mutate(bad);expect(()=>actions.validateActionGraph(bad,[['pickup']]),throwsFormatException);}
+    final merged=value(),hold=jsonDecode(jsonEncode(merged['scenes'][0]));hold['id']='merge';hold['eventPhase']='closure';hold['production']={...hold['production'] as Map,'actionKind':'hold','minDurationS':1,'preferredDurationS':1,'maxDurationS':1,'preconditions':[],'effects':[]};
+    merged['scenes'].add(hold);expect(()=>actions.validateActionGraph(merged,[['pickup','merge'],['merge']]),throwsFormatException);
+  });
   ScenarioGraph graph(Map<String,dynamic> value)=>const ScenarioGraphConverter().convert(
     ScenarioInput.fromJsonString(request.prepareInput(jsonEncode(value),scenarioId:'controlled-action',edited:false).json));
   test('preparation change is independent of phase; static and call effects still fail',() {

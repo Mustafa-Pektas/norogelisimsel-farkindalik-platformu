@@ -1,0 +1,163 @@
+{
+  "source": "User-supplied real plan; exact relevant text and numeric timeline projection only. Not the original request or graph.",
+  "planId": "generated-1795289851828778-2",
+  "scenarioId": "generated-1795289817046222-1",
+  "ageGroup": {
+    "contractVersion": "1.0",
+    "id": "18_24"
+  },
+  "continuityNotes": "Deniz adli 24-36 ay grubundaki kurmaca cocuk oturma odasindaki hali uzerinde mavi tiort ve gri esortman giymektedir. Anne cocugun gorus alani disinda, kamera kadrajinin kenarinda konumlanmistir. Oyuncak arabasi ve renkli ahsap bloklar sahneler boyunca ayni yerlesimde tutulur. Uretilen gorsel oneriler ve tum kliplerdeki ortam,kiyafet ve isiklandirma birebir tutarlidir.",
+  "productionPrompt": "Uretilmis gorsel oneri: 24-36 ay arasi Deniz adli cocuk mavi tiort ve gri esortmanla oturma odasi halisi uzerinde kirmizi oyuncak arabayla oynamaktadir. Sabit kamera acisi ve genis kadraj korunmaktadir.",
+  "d01CallTiming": [
+    {
+      "clipId": "clip_start_2",
+      "callEndS": 5
+    }
+  ],
+  "clips": [
+    {
+      "id": "clip_start_1",
+      "sceneId": "start",
+      "orderInScene": 1,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_2",
+      "sceneId": "start",
+      "orderInScene": 2,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_3",
+      "sceneId": "start",
+      "orderInScene": 3,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_4",
+      "sceneId": "start",
+      "orderInScene": 4,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_5",
+      "sceneId": "start",
+      "orderInScene": 5,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_6",
+      "sceneId": "start",
+      "orderInScene": 6,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_7",
+      "sceneId": "start",
+      "orderInScene": 7,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_8",
+      "sceneId": "start",
+      "orderInScene": 8,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_9",
+      "sceneId": "start",
+      "orderInScene": 9,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_10",
+      "sceneId": "start",
+      "orderInScene": 10,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_11",
+      "sceneId": "start",
+      "orderInScene": 11,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_12",
+      "sceneId": "start",
+      "orderInScene": 12,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_13",
+      "sceneId": "start",
+      "orderInScene": 13,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_14",
+      "sceneId": "start",
+      "orderInScene": 14,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_15",
+      "sceneId": "start",
+      "orderInScene": 15,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_start_16",
+      "sceneId": "start",
+      "orderInScene": 16,
+      "targetDurationS": 8
+    },
+    {
+      "id": "clip_alt1_1",
+      "sceneId": "alternative_1",
+      "orderInScene": 1,
+      "targetDurationS": 6
+    },
+    {
+      "id": "clip_alt1_2",
+      "sceneId": "alternative_1",
+      "orderInScene": 2,
+      "targetDurationS": 6
+    },
+    {
+      "id": "clip_end1_1",
+      "sceneId": "ending_1",
+      "orderInScene": 1,
+      "targetDurationS": 6
+    },
+    {
+      "id": "clip_end1_2",
+      "sceneId": "ending_1",
+      "orderInScene": 2,
+      "targetDurationS": 5
+    },
+    {
+      "id": "clip_alt2_1",
+      "sceneId": "alternative_2",
+      "orderInScene": 1,
+      "targetDurationS": 6
+    },
+    {
+      "id": "clip_alt2_2",
+      "sceneId": "alternative_2",
+      "orderInScene": 2,
+      "targetDurationS": 6
+    },
+    {
+      "id": "clip_end2_1",
+      "sceneId": "ending_2",
+      "orderInScene": 1,
+      "targetDurationS": 6
+    },
+    {
+      "id": "clip_end2_2",
+      "sceneId": "ending_2",
+      "orderInScene": 2,
+      "targetDurationS": 5
+    }
+  ]
+}

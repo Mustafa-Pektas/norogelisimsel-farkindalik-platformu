@@ -22,6 +22,25 @@ class HttpScenarioGenerationService implements ScenarioGenerationService, ClipPl
   final String? Function()? resolveAccessKey;
   final Duration timeout;
 
+  /// Staged requests use the same normal endpoint/auth. No retries.
+  Future<Map<String,dynamic>> stagedCall(Map<String,dynamic> payload) async {
+    final base=Uri.parse(await (resolveServerUrl??ServerApiService.getBaseUrl)());
+    if(!['http','https'].contains(base.scheme)||base.host.isEmpty||base.userInfo.isNotEmpty||base.hasQuery||base.hasFragment) {
+      throw const FormatException('Sunucu adresi geçersiz.');
+    }
+    final client=(clientFactory??http.Client.new)();
+    try {
+      final key=resolveAccessKey?.call();
+      final reply=await client.post(Uri.parse('${base.toString().replaceFirst(RegExp(r'/+$'),'')}/api/generate-scenario-input'),
+        headers:{'Content-Type':'application/json',if(key!=null&&key.isNotEmpty)'Authorization':'Bearer $key'},body:jsonEncode(payload)).timeout(timeout);
+      // Return the untouched raw field before local validation; the stage store
+      // persists it even for rejected responses.
+      final value=jsonDecode(utf8.decode(reply.bodyBytes));
+      if(value is! Map<String,dynamic>)throw const FormatException('Aşama yanıtı nesne olmalı.');
+      return {...value,'httpStatus':reply.statusCode};
+    } finally {client.close();}
+  }
+
   HttpScenarioGenerationService withAccessKey(String? Function() resolve) =>
       HttpScenarioGenerationService(clientFactory: clientFactory, resolveServerUrl: resolveServerUrl,
         resolveAccessKey: resolve, timeout: timeout);

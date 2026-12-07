@@ -29,7 +29,7 @@ function inspect(value,request,{d01WindowS=10}={}) {
     if(t.some(n=>!Number.isFinite(n)||n<=0||Math.abs(n*1000-Math.round(n*1000))>1e-6)||t[0]>t[1]||t[1]>t[2])add('duration_bounds',e.id,t);
     if(!p.subjects.length||new Set(p.subjects).size!==p.subjects.length||p.subjects.some(id=>!entities.has(id)))add('subjects',e.id,p.subjects);
     if(['establish','hold','name_call'].includes(p.actionKind)&&p.effects.length)add('static_effects',e.id,{kind:p.actionKind,effects:p.effects});
-    if(p.actionKind==='change'&&(!p.effects.length||new Set(p.effects.map(f=>f.entityId)).size!==1))add('change_effects',e.id,p.effects);
+    if(p.actionKind==='change'&&!p.effects.length)add('change_effects',e.id,p.effects);
     if((e.eventPhase==='name_call')!==(p.actionKind==='name_call')||(e.eventPhase==='response_observation')!==(p.actionKind==='observe'))add('phase_kind',e.id,[e.eventPhase,p.actionKind]);
     const limit=request.production.maxClipDurationS;
     if((e.eventPhase!=='response_observation'||p.effects.length)&&p.maxDurationS>limit)add('atomic_clip_limit',e.id,p.maxDurationS);
