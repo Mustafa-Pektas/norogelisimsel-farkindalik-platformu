@@ -16,6 +16,7 @@ import '../models/video_catalog.dart';
 import '../services/catalog_video_matching_service.dart';
 import 'clip_video_preview_screen.dart';
 import 'graph_playback_screen.dart';
+import '../widgets/video_production_panel.dart';
 
 typedef LoadedClipPlan = ({ScenarioGraph graph, ScenarioClipPlan plan});
 
@@ -430,6 +431,8 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                VideoProductionPanel(graph: data.graph, plan: data.plan, videoStore: _videoStore,
+                  onImported: () => setState(() { _loading = _load(); })),
                 Text(
                   widget.providedPlan == null
                     ? 'Elle hazırlanmış üretim planıdır; video veya gözlem kanıtı değildir'
@@ -582,7 +585,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
                         ),
                         children: [
                           for (final clip in data.plan.clipsForScene(scene.id))
-                            _ClipDetails(plan: data.plan, clip: clip, behaviorIds: data.graph.behaviorIdsFor(scene),
+                            _ClipDetails(plan: data.plan, clip: clip, english: data.graph.language == 'en', behaviorIds: data.graph.behaviorIdsFor(scene),
                               videoControls: _videoControls(data.plan.planId, clip.id)),
                         ],
                       ),
@@ -600,7 +603,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
     showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
       title: const Text('Eksik klibi hazırla'),
       content: SizedBox(width: 600, child: SingleChildScrollView(child: _ClipDetails(plan: data.plan,
-        clip: clip, behaviorIds: data.graph.behaviors.map((b) => b.behaviorId).toList(),
+        clip: clip, english: data.graph.language == 'en', behaviorIds: data.graph.behaviors.map((b) => b.behaviorId).toList(),
         videoControls: Wrap(spacing: 8, children: [
           OutlinedButton(onPressed: () {
             Navigator.pop(dialogContext);
@@ -688,11 +691,12 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
 const _navy = Color(0xFF142540);
 
 class _ClipDetails extends StatelessWidget {
-  const _ClipDetails({required this.plan, required this.clip, required this.videoControls, required this.behaviorIds});
+  const _ClipDetails({required this.plan, required this.clip, required this.videoControls, required this.behaviorIds, this.english = false});
   final ScenarioClipPlan plan;
   final PlannedClip clip;
   final Widget videoControls;
   final List<String> behaviorIds;
+  final bool english;
 
   Widget _field(String title, String value) => Padding(
     padding: const EdgeInsets.only(top: 12),
@@ -723,11 +727,11 @@ class _ClipDetails extends StatelessWidget {
         _field('Başlangıç durumu', clip.initialState),
         _field('Bitiş durumu', clip.finalState),
         videoControls,
-        _field('Birleşik video üretim promptu — görüntü ve ses', plan.combinedPromptFor(clip)),
+        _field('Birleşik video üretim promptu — görüntü ve ses', plan.combinedPromptFor(clip, english: english)),
         OutlinedButton.icon(key:ValueKey('copy-clip-combined:${clip.id}'),
           onPressed:clip.voiceoverInstructions == null ? null : () async {
             try {
-              await Clipboard.setData(ClipboardData(text:plan.combinedPromptFor(clip)));
+              await Clipboard.setData(ClipboardData(text:plan.combinedPromptFor(clip, english: english)));
               if(context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Birleşik video promptu kopyalandı.')));
             } catch (_) {
               if(context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Birleşik prompt kopyalanamadı. Tekrar deneyin.')));
@@ -735,7 +739,7 @@ class _ClipDetails extends StatelessWidget {
           },icon:const Icon(Icons.copy),label:const Text('Birleşik video promptunu kopyala')),
         if(clip.voiceoverInstructions == null)
           const Text('Birleşik prompt hazır değil: ayrı ses yönergesi eksik.'),
-        _field('Ayrı görsel üretim promptu', plan.visualPromptFor(clip)),
+        _field('Videonun ayrı görüntü yönergesi — durağan görsel için değildir', plan.visualPromptFor(clip)),
         if (clip.voiceoverInstructions != null)
           _field('Ayrı seslendirme yönergeleri', clip.voiceoverInstructions!),
         if (clip.voiceoverInstructions == null)
@@ -774,7 +778,7 @@ class _ClipDetails extends StatelessWidget {
             }
           },
           icon: const Icon(Icons.copy),
-          label: const Text('Görsel promptunu kopyala'),
+          label: const Text('Video görüntü yönergesini kopyala'),
         ),
       ],
     ),
@@ -921,13 +925,15 @@ List<_Section> _sections(ScenarioGraph graph) {
 String planPromptText(ScenarioGraph graph, ScenarioClipPlan plan) {
   plan.validateAgainst(graph);
   return [
-    'Plan: ${plan.planId} / Senaryo: ${plan.scenarioId}',
+    'Plan: ${plan.planId} / ${graph.language == 'en' ? 'Scenario' : 'Senaryo'}: ${plan.scenarioId}',
     plan.authoringNote,
-    'Her klip ayrı video üretim işidir. Alternatif yolları aynı izleme içinde birleştirmeyin.',
+    graph.language == 'en'
+      ? 'First clip: image-to-video. Every later clip extends the latest accepted video by eight new seconds. Inspect and accept each result before continuing. Planned durations are not measured footage.'
+      : 'Her klip ayrı video üretim işidir. Alternatif yolları aynı izleme içinde birleştirmeyin.',
     for (final scene in graph.scenes)
       for (final clip in plan.clipsForScene(scene.id))
-        'Sahne: ${scene.id} / Davranışlar: ${graph.behaviorIdsFor(scene).join(', ')} / Klip: ${clip.id} / Sıra: ${clip.orderInScene} / Hedef süre: ${clip.targetDurationS} s\n'
-        'Birleşik video üretim promptu:\n${plan.combinedPromptFor(clip)}',
+        '${graph.language == 'en' ? 'Scene' : 'Sahne'}: ${scene.id} / ${graph.language == 'en' ? 'Behaviours' : 'Davranışlar'}: ${graph.behaviorIdsFor(scene).join(', ')} / ${graph.language == 'en' ? 'Clip' : 'Klip'}: ${clip.id} / ${graph.language == 'en' ? 'Order' : 'Sıra'}: ${clip.orderInScene} / ${graph.language == 'en' ? 'Target duration' : 'Hedef süre'}: ${clip.targetDurationS} s\n'
+        '${graph.language == 'en' ? 'Combined video prompt' : 'Birleşik video üretim promptu'}:\n${plan.combinedPromptFor(clip, english: graph.language == 'en')}',
   ].join('\n\n');
 }
 

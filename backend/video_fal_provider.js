@@ -1,0 +1,97 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { createHash, randomUUID } = require('node:crypto');
+function fallbackControlled(capability, type) {
+  return Boolean(capability?.fallbackVerifiedAt) || (type === 'generate' &&
+    (capability?.price?.bounded === true || capability?.boundedPrice === true) &&
+    capability?.fallbackControl?.mode === 'request-disabled' && capability.fallbackControl.verification === 'documented-request-headers');
+}
+// No model is selected by default. A server-owned capability must supply schema
+// validation, a bounded fresh price and measured-media handling before use.
+class FalVideoProvider {
+  simulated = false;
+  requiresReferenceImage = true;
+  constructor({ enabled = false, key, capabilities = {}, fetchImpl = fetch, ingest }) {
+    if (!enabled || !key || typeof ingest !== 'function') throw Error('fal_network_disabled');
+    this.key = key; this.capabilities = capabilities; this.fetch = fetchImpl; this.ingest = ingest;
+  }
+  spec(type, seconds, source, prompt, referenceImage) {
+    const c = this.capabilities[type];
+    if (!c || !c.schemaVerifiedAt || !fallbackControlled(c, type) || !c.validate || !c.price ||
+        !['full', 'continuation'].includes(c.outputMode) || !Number.isFinite(c.minSeconds) || !Number.isFinite(c.maxSeconds) ||
+        (source && !Number.isFinite(c.maxInputSeconds)) || seconds < c.minSeconds || seconds > c.maxSeconds ||
+        (source && source.seconds > c.maxInputSeconds)) throw Error('unverified_model_capability');
+    const parameters = { ...c.parameters(seconds, source, referenceImage), prompt };
+    c.validate(parameters);
+    return { endpoint: c.endpoint, parameters, capabilityVersion: c.version, outputMode: c.outputMode,
+      resultPath: c.resultPath || 'video.url',
+      fallbackControl: c.fallbackControl || null,
+      durationToleranceSeconds: c.durationToleranceSeconds,
+      overlapSeconds: c.overlapSeconds || 0, price: c.price(seconds, parameters, source) };
+  }
+  assertQuote(q) {
+    const c = this.capabilities[q.type];
+    if (!c || c.endpoint !== q.endpoint || !fallbackControlled(c, q.type) || c.version !== q.capabilityVersion) throw Error('unverified_model');
+    c.validate(q.parameters);
+    if (q.type === 'generate' && (!q.referenceImageHash || !q.parameters.image_url?.startsWith('data:image/'))) throw Error('reference_image_required');
+  }
+  async submit(q) {
+    this.assertQuote(q);
+    // Native fetch has no application POST retry. Redirects are forbidden too.
+    const response = await this.fetch('https://queue.fal.run/' + q.endpoint, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
+      headers: { Authorization: 'Key ' + this.key, 'Content-Type': 'application/json',
+        'X-Fal-No-Retry': '1', 'x-app-fal-disable-fallback': 'true' }, body: JSON.stringify(q.parameters),
+    });
+    if (!response.ok) throw Error('submission_unresolved');
+    const r = await response.json();
+    if (!r.request_id || !r.status_url || !r.response_url) throw Error('submission_unresolved');
+    return { requestId: r.request_id, statusUrl: r.status_url, resultUrl: r.response_url };
+  }
+  async get(url) {
+    const u = new URL(url);
+    if (u.origin !== 'https://queue.fal.run' || u.username || u.password) throw Error('invalid_queue_url');
+    const r = await this.fetch(u, { redirect: 'error', signal: AbortSignal.timeout(30000),
+      headers: { Authorization: 'Key ' + this.key } });
+    if (!r.ok) throw Error('queue_read_failed');
+    return r.json();
+  }
+  async result(ticket, quote) {
+    const status = await this.get(ticket.statusUrl);
+    if (status.status !== 'COMPLETED') return null;
+    if (status.error) return { technical: { passed: false }, findings: ['Provider generation failed.'] };
+    const raw = await this.get(ticket.resultUrl);
+    // Result interpretation follows the approved output contract even after
+    // a manifest refresh; a changed endpoint config cannot reinterpret footage.
+    const c = this.capabilities[quote.type];
+    if (!quote.resultPath && (!c || c.version !== quote.capabilityVersion)) throw Error('result_capability_changed');
+    const mediaUrl = quote.resultPath
+      ? quote.resultPath.split('.').reduce((value, field) => value?.[field], raw) : c.mediaUrl(raw);
+    return this.ingest(mediaUrl, quote);
+  }
+}
+
+async function downloadMedia(url, directory, operationId, fetchImpl = fetch) {
+  const u = new URL(url);
+  // Prevent a model result from turning the server into an arbitrary URL reader.
+  if (u.protocol !== 'https:' || u.username || u.password ||
+      !(u.hostname === 'fal.media' || u.hostname.endsWith('.fal.media'))) throw Error('untrusted_media_host');
+  const response = await fetchImpl(u, { redirect: 'error', signal: AbortSignal.timeout(120000) });
+  if (!response.ok || !response.body) throw Error('download_failed');
+  fs.mkdirSync(directory, { recursive: true });
+  const final = path.join(directory, operationId + '.mp4');
+  const temporary = final + '.' + randomUUID() + '.partial';
+  const fd = fs.openSync(temporary, 'w'); let bytes = 0;
+  const hash = createHash('sha256');
+  try {
+    for await (const chunk of response.body) {
+      bytes += chunk.length;
+      if (bytes > 1024 * 1024 * 1024) throw Error('media_too_large');
+      fs.writeSync(fd, chunk); hash.update(chunk);
+    }
+  } finally { fs.closeSync(fd); }
+  fs.renameSync(temporary, final);
+  return { mediaPath: final, hash: hash.digest('hex'), bytes };
+}
+module.exports = { FalVideoProvider, downloadMedia, fallbackControlled };

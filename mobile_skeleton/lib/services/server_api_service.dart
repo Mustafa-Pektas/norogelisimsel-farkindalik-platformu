@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,10 +17,10 @@ class ServerHealthStatus {
 }
 
 class ServerApiService {
-  static const String defaultBaseUrl = String.fromEnvironment(
-    'SCENARIO_SERVER_URL',
-    defaultValue: 'http://31.77.69.171',
-  );
+  static const String _configuredBaseUrl = String.fromEnvironment('SCENARIO_SERVER_URL');
+  static String get defaultBaseUrl => _configuredBaseUrl.isNotEmpty ? _configuredBaseUrl :
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+        ? 'http://10.0.2.2:18088' : 'http://127.0.0.1:18088';
   static const Set<String> _legacyLocalServerUrls = {
     'http://10.0.2.2:8000',
     'http://10.0.2.2:18000',
@@ -36,9 +37,9 @@ class ServerApiService {
       final saved = prefs.getString(_serverUrlKey);
       if (saved != null && saved.trim().isNotEmpty) {
         final normalized = saved.trim();
-        if (_legacyLocalServerUrls.contains(normalized)) {
-          // Remove only the two app-provided emulator/tunnel endpoints. Any
-          // other saved address belongs to the user and must remain intact.
+        if (_legacyLocalServerUrls.contains(normalized) || Uri.tryParse(normalized)?.host == '31.77.69.171') {
+          // Migrate only known old defaults and the retired server the user
+          // explicitly stopped using. Preserve all other custom addresses.
           await prefs.remove(_serverUrlKey);
           baseUrl = defaultBaseUrl;
         } else {

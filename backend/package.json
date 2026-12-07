@@ -5,6 +5,10 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "video:prepare": "node prepare_video_live.js",
+    "video:check": "node check_video_live.js",
+    "video:trial": "node prepare_video_trial.js",
+    "video:start": "node start_video_api.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

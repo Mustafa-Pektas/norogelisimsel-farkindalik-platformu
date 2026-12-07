@@ -17,6 +17,7 @@ const { createPilotJobs } = require('./d01_pilot_jobs');
 const retriever = require('./rag/retriever');
 const { validateFSMContinuity } = require('./validators/fsm_validator');
 const benchmarkService = require('./services/benchmark_service');
+const { installVideoProduction } = require('./video_production');
 
 function createApp({ env = process.env, generate = generateTextWithUsage, genAI: injectedGenAI, generationTimers,
   reportMeasurement, pilotD01 } = {}) {
@@ -50,7 +51,8 @@ if (pilotEnabled) {
 if (deployment) {
   // Ayrıştırıcı ve upload/sağlayıcı yollarından önce kapatılır.
   app.use((req, res, next) => {
-    const allowed = (req.path === '/health' && ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) ||
+    const allowed = (env.VIDEO_PRODUCTION_ENABLED === 'true' && req.path.startsWith('/api/video-production/')) ||
+      (req.path === '/health' && ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) ||
       (['/api/generate-scenario-input', '/api/generate-clip-plan', '/api/compare-scenario'].includes(req.path) &&
         ['POST', 'OPTIONS'].includes(req.method)) || (pilotEnabled &&
         ((req.path === '/api/pilot-d01/jobs' && ['POST', 'OPTIONS'].includes(req.method)) ||
@@ -64,7 +66,8 @@ app.use(cors());
 if (deployment || pilotEnabled) {
   app.use((req, res, next) => {
     if (!deployment && !req.path.startsWith('/api/pilot-d01/')) return next();
-    if (req.path === '/health' || req.method === 'OPTIONS') return next();
+    if (req.path === '/health' || req.method === 'OPTIONS' ||
+        (env.VIDEO_PRODUCTION_ENABLED === 'true' && req.path.startsWith('/api/video-production/'))) return next();
     const authorization = req.get('authorization');
     const match = typeof authorization === 'string' ? /^Bearer ([^\s]+)$/i.exec(authorization) : null;
     // Sabit boyutlu hash'ler: uzunluk farkında erken secret karşılaştırması yapılmaz.
@@ -80,6 +83,7 @@ if (deployment || pilotEnabled) {
 }
 app.use(express.json({ limit: deployment ? '1mb' : '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: deployment ? '1mb' : '50mb' }));
+if (env.VIDEO_PRODUCTION_ENABLED === 'true') installVideoProduction(app, env);
 if (pilotEnabled) {
   app.locals.pilotD01.install(app);
 }

@@ -228,6 +228,36 @@ class ScenarioClipPlan {
       ..sort((a, b) => a.orderInScene.compareTo(b.orderInScene)),
   );
 
+  /// One still at t=0, separate from the clip's motion and end-state prompt.
+  String initialImagePromptFor(PlannedClip clip, {bool english = false}) => english ? [
+    'INITIAL IMAGE - SINGLE STILL FRAME: ${clip.id}',
+    'Create one realistic still image for the exact starting frame of the first video.',
+    'CHARACTER / ENVIRONMENT / CAMERA REFERENCE\n$continuityNotes',
+    if (visualSuggestions != null) 'Visual design suggestions: $visualSuggestions',
+    'EXACT INITIAL STATE\n${clip.initialState}',
+    'Use the shared notes only for appearance, clothing, objects, room, lighting and framing. Ignore all later action, speech and future-clip references. The initial state determines poses, gaze and object positions.',
+    'Do not start the action or depict its final state. One image only: no collage, panels, captions, speech bubbles, labels or watermark.',
+  ].join('\n\n') : [
+    'BAŞLANGIÇ GÖRSELİ — TEK KARE: ${clip.id}',
+    'İlk videonun 0. saniyesi için tek bir durağan görsel oluştur.',
+    'KARAKTER / ORTAM / KADRAJ REFERANSI\n$continuityNotes',
+    if (visualSuggestions != null)
+      'Planın görsel önerileri (başlangıç durumuyla çelişirse başlangıç durumunu koru): $visualSuggestions',
+    'KAREDE GÖRÜLECEK BAŞLANGIÇ DURUMU\n${clip.initialState}',
+    'Yukarıdaki ortak notlardan yalnız karakterlerin görünümü, kıyafet, nesneler, ortam, ışık ve kamera bilgisini kullan. Zamana, konuşmaya ve sonraki kliplere ait yönergeleri bu kareye uygulama. Pozlar, bakışlar ve nesne konumlarında başlangıç durumu belirleyicidir.',
+    'Hareketi henüz başlatma; sonraki eylemi veya bitiş durumunu gösterme. Kolaj, çoklu kare, yazı veya konuşma balonu ekleme.',
+  ].join('\n\n');
+
+  String initialVideoPromptFor(PlannedClip clip, {bool english = false}) => english ? [
+    'INPUT: The user-provided initial image for this clip.',
+    'Use the supplied image as the exact first frame. Preserve identities, clothing, objects, room, lighting and framing. If it does not match the required initial state, stop for image review before generating.',
+    combinedPromptFor(clip, english: true),
+  ].join('\n\n') : [
+    'GİRDİ: Kullanıcının bu klibin başlangıç görseli promptuyla oluşturup yüklediği görsel.',
+    'Bu görseli ilk kare olarak kullan. Karakter kimliklerini, kıyafetleri, nesneleri, ortamı, ışığı ve kadrajı koru. Görsel başlangıç durumuyla uyuşmuyorsa üretimden önce görseli düzelt.',
+    combinedPromptFor(clip),
+  ].join('\n\n');
+
   List<String> _visualPromptParts(PlannedClip clip) => [
     'Shared character/environment continuity: $continuityNotes',
     if (visualSuggestions != null) 'Visual suggestions: $visualSuggestions',
@@ -244,9 +274,24 @@ class ScenarioClipPlan {
   ].join('\n\n');
 
   /// A rendering of the source fields and structured timing; never changes the plan.
-  String combinedPromptFor(PlannedClip clip) {
+  String combinedPromptFor(PlannedClip clip, {bool english = false}) {
     final calls=(d01CallTiming ?? <D01PlannedCall>[]).where((call)=>call.clipId==clip.id).toList();
     if(calls.length>1) throw const FormatException('Aynı klipte tekrarlı D01 çağrı kaydı var.');
+    if (english) { return [
+      'VIDEO PRODUCTION - ONE CLIP: ${clip.id}',
+      'VISUALS\n${_visualPromptParts(clip).join('\n\n')}',
+      'Begin in the Initial state, perform only this Action and finish in the Final state. Do not execute later clips early. For an extension, continue the accepted source video without a cut, replay or state reset; if the actual source state differs, stop for review.',
+      'AUDIO / SPEECH / SILENCE\n${clip.voiceoverInstructions ?? 'Audio instructions are missing. Complete them before production; do not invent speech or silence.'}',
+      'LOCAL AUDIO TIMING: this clip begins at 0 seconds and ends at ${clip.targetDurationS} seconds.',
+      if (calls.isNotEmpty) ...[
+        'The single D01 name call must finish at local ${calls.single.callEndS} seconds. Preserve its explicit start time from the audio instructions; do not invent another start time.',
+        'The visual utterance and the audio instruction describe ONE event. Do not say the name twice or add a later call.',
+      ] else if (d01CallTiming?.isNotEmpty == true)
+        'No new D01 name call is planned in this clip. Do not voice references to a previous call or repeat its sound.',
+      if (clip.extraStimulusStartS != null)
+        'Planned separate additional stimulus begins at local ${clip.extraStimulusStartS} seconds. Its audio is determined by the source instructions; do not invent another cue.',
+      'Follow the source speech or silence exactly. When silence is specified, add no speech, narrator, music or sound effects. Do not invent additional audio timing.',
+    ].join('\n\n'); }
     return [
       'VIDEO ÜRETİMİ — TEK KLİP: ${clip.id}',
       'GÖRÜNTÜ\n${_visualPromptParts(clip).join('\n\n')}',

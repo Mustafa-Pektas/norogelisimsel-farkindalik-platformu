@@ -87,3 +87,7 @@ desktop.ini
 # Temporary scratch & large test videos
 scratch/
 vidyo.webm
+
+# Video production records, downloaded media and private live configuration
+backend/data/video-production/
+backend/video_fal_manifest.local.json

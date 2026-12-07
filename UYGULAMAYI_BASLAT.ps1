@@ -6,6 +6,28 @@ if ($D01Gpu) {
     exit $LASTEXITCODE
 }
 $flutterCommand = (Get-Command flutter -ErrorAction Stop).Source
+# The retired remote server is no longer the development target. Start only
+# the local video/scenario backend; no inference job is submitted at startup.
+$videoApiPort = 18088
+$videoApiReady = $false
+try {
+    $videoApiReady = (Invoke-RestMethod -Uri "http://127.0.0.1:$videoApiPort/health" -TimeoutSec 2).status -eq 'online'
+} catch { }
+if (-not $videoApiReady) {
+    $videoNode = (Get-Command node -ErrorAction Stop).Source
+    $videoBackendDir = Join-Path $PSScriptRoot 'backend'
+    $videoLogDir = Join-Path $PSScriptRoot 'outputs/video_local_api'
+    New-Item -ItemType Directory -Path $videoLogDir -Force | Out-Null
+    $videoProcess = Start-Process -FilePath $videoNode -ArgumentList @('start_video_api.js') -WorkingDirectory $videoBackendDir `
+        -WindowStyle Hidden -RedirectStandardOutput (Join-Path $videoLogDir 'stdout.log') `
+        -RedirectStandardError (Join-Path $videoLogDir 'stderr.log') -PassThru
+    $videoStartupDeadline = (Get-Date).AddSeconds(15)
+    do {
+        Start-Sleep -Milliseconds 250
+        try { $videoApiReady = (Invoke-RestMethod -Uri "http://127.0.0.1:$videoApiPort/health" -TimeoutSec 1).status -eq 'online' } catch { }
+    } until ($videoApiReady -or $videoProcess.HasExited -or (Get-Date) -gt $videoStartupDeadline)
+    if (-not $videoApiReady) { throw 'Yerel backend baslatilamadi. outputs/video_local_api kayitlarini kontrol edin.' }
+}
 Push-Location (Join-Path $PSScriptRoot 'mobile_skeleton')
 try {
     if (-not $DeviceId) {
@@ -37,7 +59,19 @@ try {
         $DeviceId = $devices[0].id
     }
     Write-Host ('Uygulama baslatiliyor: ' + $DeviceId)
+    $videoMobileUrl = "http://127.0.0.1:$videoApiPort"
+    $videoSelectedDevice = @(& $flutterCommand devices --machine | Out-String | ConvertFrom-Json) |
+        Where-Object { $_.id -eq $DeviceId } | Select-Object -First 1
+    if ($videoSelectedDevice.targetPlatform -like 'android*' -and $DeviceId -match '^emulator-') {
+        $videoMobileUrl = "http://10.0.2.2:$videoApiPort"
+    } elseif ($videoSelectedDevice.targetPlatform -like 'android*') {
+        $videoAdb = Join-Path $env:LOCALAPPDATA 'Android/sdk/platform-tools/adb.exe'
+        if (-not (Test-Path -LiteralPath $videoAdb)) { throw 'Yerel fiziksel cihaz baglantisi icin adb bulunamadi.' }
+        & $videoAdb -s $DeviceId reverse "tcp:$videoApiPort" "tcp:$videoApiPort"
+        if ($LASTEXITCODE -ne 0) { throw 'USB yerel backend yonlendirmesi kurulamadi.' }
+        $videoMobileUrl = "http://127.0.0.1:$videoApiPort"
+    }
     Write-Host 'Akis: Simulasyon ve Egitim > Kayitli videolarla D01 senaryosu > Senaryoyu oynat'
-    & $flutterCommand run -d $DeviceId --target lib/main.dart
+    & $flutterCommand run -d $DeviceId --target lib/main.dart "--dart-define=SCENARIO_SERVER_URL=$videoMobileUrl"
     if ($LASTEXITCODE -ne 0) { throw 'Uygulama baslatilamadi; Flutter ciktisini kontrol edin.' }
 } finally { Pop-Location }
