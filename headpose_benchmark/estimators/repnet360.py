@@ -76,6 +76,29 @@ def ortho6d_to_rotation_matrix(poses: np.ndarray) -> np.ndarray:
     return np.stack([x, y, z], axis=2)
 
 
+_DLL_DIR_HANDLES = []
+
+
+def _preload_cuda_dlls() -> None:
+    """Windows'ta site-packages/nvidia/*/bin ve torch/lib CUDA DLL dizinlerini güvenle yükler."""
+    try:
+        import onnxruntime as ort
+        if hasattr(ort, "preload_dlls"):
+            ort.preload_dlls()
+    except Exception:
+        pass
+    if os.name != "nt" or not hasattr(os, "add_dll_directory"):
+        return
+    roots = [Path(sys.prefix) / "Lib" / "site-packages"]
+    for root in roots:
+        for dll_dir in list((root / "nvidia").glob("*/bin")) + [root / "torch" / "lib"]:
+            if dll_dir.is_dir():
+                try:
+                    _DLL_DIR_HANDLES.append(os.add_dll_directory(str(dll_dir)))
+                except OSError:
+                    pass
+
+
 class SixDRepNet360Estimator(BaseEstimator):
     def __init__(
         self,
@@ -84,6 +107,7 @@ class SixDRepNet360Estimator(BaseEstimator):
         cpu_threads: int = 4,
         backend: str = "torch",
         onnx_path: Optional[str] = None,
+        device: Optional[str] = None,
     ):
         if backend not in ("torch", "onnx"):
             raise ValueError("backend 'torch' veya 'onnx' olmalıdır")
@@ -93,6 +117,8 @@ class SixDRepNet360Estimator(BaseEstimator):
         self.onnx_path = onnx_path
         self.cpu_threads = cpu_threads
         self.backend = backend
+        self.device = device
+        self.torch_device = "cpu"
         self.model = None
         self.utils = None
         self.session = None
@@ -100,6 +126,12 @@ class SixDRepNet360Estimator(BaseEstimator):
         self.resize = None
         self.crop = None
         self.normalize = None
+
+    def _device_mode(self) -> str:
+        mode = (self.device or os.environ.get("PILOT_D01_DEVICE") or "cpu").strip().lower()
+        if mode not in ("cpu", "cuda", "auto"):
+            raise ValueError("PILOT_D01_DEVICE 'cpu', 'cuda' veya 'auto' olmalıdır")
+        return mode
 
     # ------------------------------------------------------------------ kurulum
     def setup(self) -> bool:
@@ -114,12 +146,29 @@ class SixDRepNet360Estimator(BaseEstimator):
         try:
             import onnxruntime as ort
 
+            mode = self._device_mode()
             so = ort.SessionOptions()
             so.intra_op_num_threads = self.cpu_threads
             so.inter_op_num_threads = 1
             so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            self.session = ort.InferenceSession(found, sess_options=so, providers=["CPUExecutionProvider"])
+            if mode == "cpu":
+                providers = ["CPUExecutionProvider"]
+            else:
+                _preload_cuda_dlls()
+                avail = ort.get_available_providers()
+                if mode == "cuda":
+                    providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+                else:
+                    providers = (
+                        ["CUDAExecutionProvider", "CPUExecutionProvider"]
+                        if "CUDAExecutionProvider" in avail
+                        else ["CPUExecutionProvider"]
+                    )
+            self.session = ort.InferenceSession(found, sess_options=so, providers=providers)
+            if mode == "cuda" and "CUDAExecutionProvider" not in self.session.get_providers():
+                self.session = None
+                raise RuntimeError("CUDAExecutionProvider ONNX oturumunda etkinleştirilemedi")
             self.input_name = self.session.get_inputs()[0].name
             self.onnx_path = found
             self.is_ready = True
@@ -141,6 +190,11 @@ class SixDRepNet360Estimator(BaseEstimator):
             import torchvision
             from torchvision import transforms
 
+            mode = self._device_mode()
+            use_cuda = mode in ("cuda", "auto") and torch.cuda.is_available()
+            if mode == "cuda" and not use_cuda:
+                raise RuntimeError("PyTorch CUDA kullanılabilir değil")
+            self.torch_device = "cuda" if use_cuda else "cpu"
             torch.set_num_threads(self.cpu_threads)
 
             source_path = Path(found_source).resolve() / "sixdrepnet360"
@@ -152,10 +206,11 @@ class SixDRepNet360Estimator(BaseEstimator):
 
             self.model = test_mod.SixDRepNet360(
                 torchvision.models.resnet.Bottleneck, [3, 4, 6, 3], 6
-            ).cpu()
+            )
             state = torch.load(found_weights, map_location="cpu", weights_only=True)
             state = state["model_state_dict"] if "model_state_dict" in state else state
             self.model.load_state_dict(state, strict=True)
+            self.model = self.model.to(self.torch_device)
             self.model.eval()
             self.utils = utils_mod
             self.test_module = test_mod
@@ -189,7 +244,7 @@ class SixDRepNet360Estimator(BaseEstimator):
         from PIL import Image
 
         pil_img = Image.fromarray(cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2RGB))
-        tensor = self.normalize(self.crop(self.resize(pil_img))).unsqueeze(0).cpu()
+        tensor = self.normalize(self.crop(self.resize(pil_img))).unsqueeze(0).to(self.torch_device)
         with torch.inference_mode():
             result = self.model(tensor)
         return result[0].cpu().numpy().astype(np.float64)

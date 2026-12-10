@@ -90,8 +90,10 @@ function runtime(env, directory, findSource, { fetchImpl = fetch } = {}) {
           if (require('node:crypto').createHash('sha256').update(bytes).digest('hex') !== referenceImage.hash) throw Error('reference_image_changed');
           image = 'data:' + referenceImage.mimeType + ';base64,' + bytes.toString('base64');
         }
+        // Görsel alan adı modele göre değişir (MiniMax: image_url, HappyWan: start_image_url).
         return { ...m.parameters, [m.durationParameter]: seconds,
-          ...(source ? { [m.sourceParameter]: sourceUrl(source) } : {}), ...(image ? { image_url: image } : {}) };
+          ...(source ? { [m.sourceParameter]: sourceUrl(source) } : {}),
+          ...(image ? { [m.imageParameter || 'image_url']: image } : {}) };
       },
       price: (seconds, params, source) => {
         if (!m.price.bounded) throw Error('reliable_price_required');

@@ -19,7 +19,56 @@ async function prepare({ fetchImpl = fetch, env = process.env } = {}) {
     console.log(version);
   }
   const manifest = {};
-  for (const [type, endpoint, schemaName] of [
+  // VIDEO_MODEL=happywan → Alibaba HappyWan (480p, ses açık, tek çağrıda 2–45 sn). Varsayılan: MiniMax H3 Max.
+  const model = (config.VIDEO_MODEL || 'minimax').trim().toLowerCase();
+  if (!['minimax', 'happywan'].includes(model)) throw Error('unsupported_video_model');
+  if (model === 'happywan') {
+    for (const [type, endpoint, schemaName] of [
+      ['generate', 'alibaba/happy-wan/image-to-video', 'HappyWanImageToVideoInput'],
+      ['extend', 'alibaba/happy-wan/extend-video', 'HappyWanExtendVideoInput'],
+    ]) {
+      const get = async (url, authenticated = false) => {
+        const r = await fetchImpl(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(25000),
+          headers: authenticated ? { Authorization: 'Key ' + config.FAL_KEY } : {} });
+        if (!r.ok) throw Error('read_only_metadata_failed_' + r.status);
+        return r;
+      };
+      const schema = await (await get('https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=' + encodeURIComponent(endpoint))).json();
+      const pricing = await (await get('https://api.fal.ai/v1/models/pricing?endpoint_id=' + encodeURIComponent(endpoint), true)).json();
+      const docs = await (await get('https://fal.ai/models/' + endpoint + '/llms.txt')).text();
+      const price = pricing.prices?.find(p => p.endpoint_id === endpoint);
+      if (!schema.components?.schemas?.[schemaName] || price?.currency !== 'USD') throw Error('unsupported_provider_contract');
+      // 480p birim bedeli belgeyle doğrulanır; indirim (varsa) tahmine yansıtılmaz, üst sınır indirimsiz bedeldir.
+      if (!docs.includes('$0.05') || !docs.toLowerCase().includes('480p')) throw Error('resolution_price_changed');
+      const now = Date.now();
+      manifest[type] = { endpoint, schemaVerifiedAt: now, fallbackVerifiedAt: null,
+        requiresReferenceImage: type === 'generate', imageParameter: type === 'generate' ? 'start_image_url' : undefined,
+        fallbackControl: type === 'generate' ? { mode: 'request-disabled', verification: 'documented-request-headers',
+          empiricalModelVerification: false, source: 'https://fal.ai/docs/api-reference/inference-api/queue/submit' } : undefined,
+        fallbackVerification: 'Header is documented and sent; model-specific behavior has not been confirmed.',
+        minSeconds: 2, maxSeconds: 45,
+        maxInputSeconds: type === 'extend' ? 45 : undefined,
+        maxInputBytes: type === 'extend' ? 50 * 1024 * 1024 : undefined,
+        durationToleranceSeconds: type === 'generate' ? 0.75 : 0.5,
+        // extend yalnız yeni parçayı döndürür → yerelde kaynakla birleştirilir (örtüşme yok).
+        outputMode: type === 'generate' ? 'full' : 'continuation', overlapSeconds: 0,
+        sourceParameter: type === 'extend' ? 'video_url' : undefined,
+        durationParameter: 'duration', resultPath: 'video.url', schema: schema.components.schemas[schemaName],
+        parameters: type === 'generate'
+          ? { resolution: '480p', audio: true, aspect_ratio: 'adaptive', enable_safety_checker: true }
+          : { resolution: '480p', audio: true, enable_safety_checker: true },
+        // extend: yeni parça + kaynak video saniyesi faturalanır (outputSeconds); görsel/ses referansı ücretsiz.
+        price: { bounded: true, currency: 'USD', basis: type === 'generate' ? 'addedSeconds' : 'outputSeconds',
+          ceilingExtraSeconds: type === 'generate' ? 0.75 : 0.5,
+          estimateMinorPerUnit: 5, ceilingMinorPerUnit: 5, pricedAt: now, expiresAt: now + 24 * 3600000,
+          referencePricing: null, baseApiPriceUsd: price.unit_price, baseApiUnit: price.unit,
+          source: 'https://fal.ai/models/' + endpoint + '/llms.txt' } };
+      fs.writeFileSync(path.join(output, 'happywan-' + type + '.openapi.json'), JSON.stringify(schema, null, 2));
+      fs.writeFileSync(path.join(output, 'happywan-' + type + '.pricing.json'), JSON.stringify({ retrievedAt: now, ...pricing }, null, 2));
+      fs.writeFileSync(path.join(output, 'happywan-' + type + '.llms.txt'), docs);
+    }
+  }
+  for (const [type, endpoint, schemaName] of model === 'happywan' ? [] : [
     ['generate', 'minimax/h3-max/image-to-video', 'H3MaxImageToVideoInput'],
     ['extend', 'minimax/h3-max/extend-video', 'H3MaxExtendVideoInput'],
   ]) {
@@ -75,12 +124,13 @@ async function prepare({ fetchImpl = fetch, env = process.env } = {}) {
     VIDEO_ACCESS_TOKENS: JSON.stringify({ local: randomBytes(32).toString('hex') }),
     VIDEO_FFMPEG: tools.ffmpeg.replace(/\\/g, '/'), VIDEO_FFPROBE: tools.ffprobe.replace(/\\/g, '/'), ...existing };
   fs.writeFileSync(localEnv, Object.entries(values).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
-  const report = { generatedAt: Date.now(), provider: 'MiniMax H3 Max', resolution: '768P',
+  const happy = model === 'happywan';
+  const report = { generatedAt: Date.now(), provider: happy ? 'Alibaba HappyWan' : 'MiniMax H3 Max', resolution: happy ? '480p' : '768P',
     defaultSeconds: 8, generateEndpoint: manifest.generate.endpoint, extendEndpoint: manifest.extend.endpoint,
     sourceTransport: 'user image for first video; accepted local video data URI for extend',
-    toolsReady: true, schemasReady: true, outputRateUsdPerSecond: 0.08,
+    toolsReady: true, schemasReady: true, outputRateUsdPerSecond: happy ? 0.05 : 0.08,
     paidCalls: 0, initialImageSource: 'user-upload-required', firstGenerateReadyForApproval: false, readyForPaidSubmission: false,
-    blockers: ['extend_model_fallback_unverified', 'extend_reference_price_unbounded'],
+    blockers: happy ? ['extend_model_fallback_unverified'] : ['extend_model_fallback_unverified', 'extend_reference_price_unbounded'],
     nextStep: 'Upload a user-created initial image before preparing the first video proposal. Image generation is not available; extend remains separately gated.' };
   fs.writeFileSync(path.join(output, 'readiness.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));

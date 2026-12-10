@@ -16,9 +16,12 @@ class ClipPlanGenerationRequest {
           jsonEncode(request.behaviors.map((ref) => ref.toJson()).toList())) {
       throw const FormatException('Graf ile doğrulanmış üretim isteği uyuşmuyor.');
     }
-    if (request.linear && (graph.scenes.length != 26 || graph.scenes.any((scene) =>
+    // linear26: sabit 26 sahne; linear (dinamik tek yol): sahne sayısı serbest, yalnız dallanma yok.
+    if (request.linear && ((request.linear26 && graph.scenes.length != 26) || graph.scenes.any((scene) =>
         graph.transitions.where((edge) => edge.fromSceneId == scene.id).length > 1))) {
-      throw const FormatException('İstekteki 26 sahnelik doğrusal düzen ile graf uyuşmuyor.');
+      throw FormatException(request.linear26
+          ? 'İstekteki 26 sahnelik doğrusal düzen ile graf uyuşmuyor.'
+          : 'İstekteki tek yollu doğrusal düzen ile graf uyuşmuyor.');
     }
   }
   final ScenarioGenerationRequest request;

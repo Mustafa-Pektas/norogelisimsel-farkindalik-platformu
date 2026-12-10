@@ -62,7 +62,9 @@ class OpticalFlowEstimator(BaseEstimator):
         gray = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2GRAY)
         h, w = gray.shape
 
-        if self.prev_gray is None or self.prev_pts is None or len(self.prev_pts) < 8:
+        # Girdi boyutu değiştiyse (değişken kırpma) eski noktalar geçersizdir; LK farklı boyutta çalışmaz (OpenCV -215).
+        if (self.prev_gray is None or self.prev_pts is None or len(self.prev_pts) < 8
+                or self.prev_gray.shape != gray.shape):
             self.prev_gray = gray
             mask = self._create_head_center_mask(h, w)
             self.prev_pts = cv2.goodFeaturesToTrack(

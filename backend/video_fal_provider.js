@@ -34,7 +34,8 @@ class FalVideoProvider {
     const c = this.capabilities[q.type];
     if (!c || c.endpoint !== q.endpoint || !fallbackControlled(c, q.type) || c.version !== q.capabilityVersion) throw Error('unverified_model');
     c.validate(q.parameters);
-    if (q.type === 'generate' && (!q.referenceImageHash || !q.parameters.image_url?.startsWith('data:image/'))) throw Error('reference_image_required');
+    const imageField = c.imageParameter || 'image_url';
+    if (q.type === 'generate' && (!q.referenceImageHash || !q.parameters[imageField]?.startsWith('data:image/'))) throw Error('reference_image_required');
   }
   async submit(q) {
     this.assertQuote(q);

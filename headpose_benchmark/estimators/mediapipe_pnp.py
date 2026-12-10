@@ -122,6 +122,10 @@ class MediaPipePnpEstimator(BaseEstimator):
         """
         if self.prev_gray is None or self.tracked_bbox_roi is None:
             return False
+        # Kırpma boyutu kareden kareye değişebilir (Stride4 hattında yüz kutusundan türetilen kare kırpma);
+        # farklı boyutlu görüntülerde LK çalışmaz (OpenCV -215) ve eski kutu koordinatları anlamsızdır.
+        if self.prev_gray.shape != gray.shape:
+            return False
         x1, y1, x2, y2 = [int(round(v)) for v in self.tracked_bbox_roi]
         x1, y1 = max(0, x1), max(0, y1)
         x2, y2 = min(w, x2), min(h, y2)
