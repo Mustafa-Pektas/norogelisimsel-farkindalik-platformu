@@ -22,7 +22,10 @@ async function prepare({ fetchImpl = fetch, env = process.env } = {}) {
   // VIDEO_MODEL=happywan → Alibaba HappyWan (480p, ses açık, tek çağrıda 2–45 sn). Varsayılan: MiniMax H3 Max.
   const model = (config.VIDEO_MODEL || 'minimax').trim().toLowerCase();
   if (!['minimax', 'happywan'].includes(model)) throw Error('unsupported_video_model');
+  const happyResolution = config.VIDEO_HAPPYWAN_RESOLUTION || '480p';
+  const happyRate = new Map([['480p', 5], ['720p', 10], ['1080p', 20]]).get(happyResolution);
   if (model === 'happywan') {
+    if (!happyRate) throw Error('unsupported_happywan_resolution');
     for (const [type, endpoint, schemaName] of [
       ['generate', 'alibaba/happy-wan/image-to-video', 'HappyWanImageToVideoInput'],
       ['extend', 'alibaba/happy-wan/extend-video', 'HappyWanExtendVideoInput'],
@@ -38,8 +41,14 @@ async function prepare({ fetchImpl = fetch, env = process.env } = {}) {
       const docs = await (await get('https://fal.ai/models/' + endpoint + '/llms.txt')).text();
       const price = pricing.prices?.find(p => p.endpoint_id === endpoint);
       if (!schema.components?.schemas?.[schemaName] || price?.currency !== 'USD') throw Error('unsupported_provider_contract');
-      // 480p birim bedeli belgeyle doğrulanır; indirim (varsa) tahmine yansıtılmaz, üst sınır indirimsiz bedeldir.
-      if (!docs.includes('$0.05') || !docs.toLowerCase().includes('480p')) throw Error('resolution_price_changed');
+      // Match the rate and resolution together in the provider's pricing paragraph.
+      const pricingSection = docs.split('## Pricing')[1]?.split('## ')[0] || '';
+      const rateLabel = '$' + (happyRate / 100).toFixed(2);
+      const documentedTier = pricingSection.replaceAll('**', '').split(',').some(part =>
+        part.includes(rateLabel) && part.includes(happyResolution));
+      if (!documentedTier || !schema.components.schemas[schemaName].properties.resolution?.enum?.includes(happyResolution)) {
+        throw Error('resolution_price_changed');
+      }
       const now = Date.now();
       manifest[type] = { endpoint, schemaVerifiedAt: now, fallbackVerifiedAt: null,
         requiresReferenceImage: type === 'generate', imageParameter: type === 'generate' ? 'start_image_url' : undefined,
@@ -55,12 +64,12 @@ async function prepare({ fetchImpl = fetch, env = process.env } = {}) {
         sourceParameter: type === 'extend' ? 'video_url' : undefined,
         durationParameter: 'duration', resultPath: 'video.url', schema: schema.components.schemas[schemaName],
         parameters: type === 'generate'
-          ? { resolution: '480p', audio: true, aspect_ratio: 'adaptive', enable_safety_checker: true }
-          : { resolution: '480p', audio: true, enable_safety_checker: true },
+          ? { resolution: happyResolution, audio: true, aspect_ratio: 'adaptive', enable_safety_checker: true }
+          : { resolution: happyResolution, audio: true, enable_safety_checker: true },
         // extend: yeni parça + kaynak video saniyesi faturalanır (outputSeconds); görsel/ses referansı ücretsiz.
         price: { bounded: true, currency: 'USD', basis: type === 'generate' ? 'addedSeconds' : 'outputSeconds',
           ceilingExtraSeconds: type === 'generate' ? 0.75 : 0.5,
-          estimateMinorPerUnit: 5, ceilingMinorPerUnit: 5, pricedAt: now, expiresAt: now + 24 * 3600000,
+          estimateMinorPerUnit: happyRate, ceilingMinorPerUnit: happyRate, pricedAt: now, expiresAt: now + 24 * 3600000,
           referencePricing: null, baseApiPriceUsd: price.unit_price, baseApiUnit: price.unit,
           source: 'https://fal.ai/models/' + endpoint + '/llms.txt' } };
       fs.writeFileSync(path.join(output, 'happywan-' + type + '.openapi.json'), JSON.stringify(schema, null, 2));
@@ -125,10 +134,10 @@ async function prepare({ fetchImpl = fetch, env = process.env } = {}) {
     VIDEO_FFMPEG: tools.ffmpeg.replace(/\\/g, '/'), VIDEO_FFPROBE: tools.ffprobe.replace(/\\/g, '/'), ...existing };
   fs.writeFileSync(localEnv, Object.entries(values).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
   const happy = model === 'happywan';
-  const report = { generatedAt: Date.now(), provider: happy ? 'Alibaba HappyWan' : 'MiniMax H3 Max', resolution: happy ? '480p' : '768P',
+  const report = { generatedAt: Date.now(), provider: happy ? 'Alibaba HappyWan' : 'MiniMax H3 Max', resolution: happy ? happyResolution : '768P',
     defaultSeconds: 8, generateEndpoint: manifest.generate.endpoint, extendEndpoint: manifest.extend.endpoint,
     sourceTransport: 'user image for first video; accepted local video data URI for extend',
-    toolsReady: true, schemasReady: true, outputRateUsdPerSecond: happy ? 0.05 : 0.08,
+    toolsReady: true, schemasReady: true, outputRateUsdPerSecond: happy ? happyRate / 100 : 0.08,
     paidCalls: 0, initialImageSource: 'user-upload-required', firstGenerateReadyForApproval: false, readyForPaidSubmission: false,
     blockers: happy ? ['extend_model_fallback_unverified'] : ['extend_model_fallback_unverified', 'extend_reference_price_unbounded'],
     nextStep: 'Upload a user-created initial image before preparing the first video proposal. Image generation is not available; extend remains separately gated.' };

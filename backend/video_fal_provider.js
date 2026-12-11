@@ -33,9 +33,10 @@ function assertTrial(c, type, seconds, sourceHash, parameters, price, sourceSeco
 class FalVideoProvider {
   simulated = false;
   requiresReferenceImage = true;
-  constructor({ enabled = false, key, capabilities = {}, fetchImpl = fetch, ingest }) {
+  constructor({ enabled = false, key, billingKey, capabilities = {}, fetchImpl = fetch, ingest }) {
     if (!enabled || !key || typeof ingest !== 'function') throw Error('fal_network_disabled');
     this.key = key; this.capabilities = capabilities; this.fetch = fetchImpl; this.ingest = ingest;
+    if (billingKey) this.readCharges = (requests, now) => readCharges(fetchImpl, billingKey, requests, now);
   }
   spec(type, seconds, source, prompt, referenceImage) {
     const c = this.capabilities[type];
@@ -85,7 +86,7 @@ class FalVideoProvider {
   async result(ticket, quote) {
     const status = await this.get(ticket.statusUrl);
     if (status.status !== 'COMPLETED') return null;
-    if (status.error) return { technical: { passed: false }, findings: ['Provider generation failed.'] };
+    if (status.error || status.error_type) return { providerFailed: true, technical: { passed: false }, findings: ['Sağlayıcı video üretimini tamamlayamadı.'] };
     const raw = await this.get(ticket.resultUrl);
     // Result interpretation follows the approved output contract even after
     // a manifest refresh; a changed endpoint config cannot reinterpret footage.
@@ -95,6 +96,33 @@ class FalVideoProvider {
       ? quote.resultPath.split('.').reduce((value, field) => value?.[field], raw) : c.mediaUrl(raw);
     return this.ingest(mediaUrl, quote);
   }
+}
+
+async function readCharges(fetchImpl, billingKey, requests, now) {
+  const url = new URL('https://api.fal.ai/v1/models/billing-events');
+  url.searchParams.set('start', new Date(Math.min(...requests.map(request => request.submittedAt)) - 60000).toISOString());
+  url.searchParams.set('end', new Date(now + 60000).toISOString());
+  url.searchParams.set('limit', '500');
+  const endpoints = new Map();
+  for (const { requestId, endpoint } of requests) {
+    endpoints.set(requestId, endpoint);
+    url.searchParams.append('request_id', requestId);
+  }
+  const response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(15000),
+    headers: { Authorization: 'Key ' + billingKey } });
+  if (!response.ok) throw Error('fal_billing_read_failed');
+  const data = await response.json();
+  if (!Array.isArray(data.billing_events) || data.has_more || data.next_cursor) throw Error('fal_billing_incomplete');
+  const charges = new Map();
+  for (const event of data.billing_events) {
+    if (endpoints.get(event.request_id) !== event.endpoint_id || !endpoints.has(event.request_id)) continue;
+    const amount = event.cost_estimate_nano_usd;
+    if (!Number.isSafeInteger(amount) || amount < 0) throw Error('fal_billing_amount_invalid');
+    const total = (charges.get(event.request_id) || 0) + amount;
+    if (!Number.isSafeInteger(total)) throw Error('fal_billing_amount_invalid');
+    charges.set(event.request_id, total);
+  }
+  return charges;
 }
 
 async function downloadMedia(url, directory, operationId, fetchImpl = fetch) {

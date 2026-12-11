@@ -1,7 +1,7 @@
 'use strict';
 // Node 24 SQLite: approval consumption and reservation share one durable transaction.
 const { DatabaseSync } = require('node:sqlite');
-const { randomUUID, createHash, timingSafeEqual } = require('node:crypto');
+const { randomUUID, randomBytes, createHash, createHmac, timingSafeEqual } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { inspectCandidate } = require('./video_inspection');
@@ -23,6 +23,7 @@ class VideoProduction {
       CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, owner TEXT NOT NULL, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, project TEXT NOT NULL, quote TEXT NOT NULL,
         fingerprint TEXT NOT NULL, state TEXT NOT NULL, approval TEXT, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS video_poll_leases (operation TEXT PRIMARY KEY, token TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TRIGGER IF NOT EXISTS immutable_quote BEFORE UPDATE OF quote,fingerprint,project ON operations
         BEGIN SELECT RAISE(ABORT, 'immutable_quote'); END;`);
   }
@@ -54,7 +55,7 @@ class VideoProduction {
     this.db.prepare('UPDATE operations SET state=?,approval=?,data=? WHERE id=?')
       .run(op.state, JSON.stringify(op.approval), JSON.stringify(op.data), op.id);
   }
-  async setReferenceImage(owner, id, bytes, tools) {
+  async setReferenceImage(owner, id, bytes, tools, origin = 'user-upload', generation) {
     this.project(id, owner);
     check(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= 8 * 1024 * 1024, 'reference_image_size_invalid');
     const { imageType, inspectReferenceImage } = require('./video_media');
@@ -68,6 +69,10 @@ class VideoProduction {
     return this.tx(() => {
       const p = this.project(id, owner);
       check(!p.cancelled && !p.accepted, 'reference_image_locked');
+      if (p.context.guided) check(!p.attempts, 'reference_image_locked');
+      const isAiImage = ['gemini-generated', 'openai-generated'].includes(origin);
+      if (isAiImage) check(p.context.guided?.image === 'running' && (generation?.regenerate || !p.referenceImage) &&
+        p.context.guided.stageAttempts?.image?.token === generation?.token, 'reference_image_changed');
       const operations = this.db.prepare('SELECT id FROM operations WHERE project=?').all(id).map(r => this.operation(r.id, owner));
       check(!operations.some(o => ['SUBMITTING', 'SUBMISSION_UNKNOWN', 'RUNNING', 'CHECKING', 'REVIEW_REQUIRED'].includes(o.state)), 'reference_image_locked');
       for (const op of operations) {
@@ -76,7 +81,8 @@ class VideoProduction {
           if (op.approval) op.approval.revokedAt = this.now(); this.update(op);
         }
       }
-      p.referenceImage = { ...type, ...technical, hash, mediaPath, bytes: bytes.length, origin: 'user-upload', uploadedAt: this.now() };
+      p.referenceImage = { ...type, ...technical, hash, mediaPath, bytes: bytes.length, origin, uploadedAt: this.now() };
+      if (isAiImage) Object.assign(p.context.guided, { image: 'ready', imageModel: generation.imageModel, imageProvider: generation.imageProvider });
       p.state = 'DRAFT'; this.save(p); return p;
     });
   }
@@ -96,14 +102,40 @@ class VideoProduction {
       budgetMinor: input.budgetMinor, maxAttempts: input.maxAttempts, reservedMinor: 0,
       estimatedMinor: 0, confirmedMinor: 0, confirmedOperations: 0, attempts: 0,
       targetSeconds, state: 'DRAFT',
-      currency: 'USD', accepted: null, versions: [], cancelled: false, simulated: this.provider.simulated === true };
+      currency: 'USD', accepted: null, versions: [], cancelled: false, simulated: this.provider.simulated === true,
+      accountRef: this.provider.accountRef ?? null };
     this.db.prepare('INSERT INTO projects VALUES (?,?,?)').run(p.id, owner, JSON.stringify(p));
     return p;
   }
-  quote(owner, id, { seconds = 8 } = {}) {
+  budgetStatus() {
+    const totals = this.db.prepare(`SELECT COALESCE(SUM(json_extract(data, '$.reservedMinor')), 0) AS reservedMinor,
+      COALESCE(SUM(json_extract(data, '$.estimatedMinor')), 0) AS estimatedMinor,
+      COALESCE(SUM(json_extract(data, '$.confirmedMinor')), 0) AS confirmedMinor,
+      COALESCE(SUM(json_extract(data, '$.confirmedOperations')), 0) AS confirmedOperations,
+      COALESCE(SUM(json_extract(data, '$.confirmedNanoUsd')), 0) AS confirmedNanoUsd,
+      COALESCE(SUM(json_extract(data, '$.attempts')), 0) AS attempts
+      FROM projects WHERE json_extract(data, '$.simulated') = 0`).get();
+    const limitMinor = this.totalBudgetMinor ?? null;
+    return { ...totals, confirmedMinor: totals.confirmedMinor + totals.confirmedNanoUsd / 10000000,
+      limitMinor, remainingMinor: limitMinor == null ? null : Math.max(0, limitMinor - totals.reservedMinor) };
+  }
+  checkTotalBudget(priceMinor) {
+    if (this.totalBudgetMinor == null || this.provider.simulated) return;
+    check(this.budgetStatus().remainingMinor >= priceMinor, 'video_total_budget_limit');
+  }
+  checkProviderBinding(record) {
+    check(record.simulated === (this.provider.simulated === true) &&
+      (record.accountRef ?? null) === (this.provider.accountRef ?? null), 'video_provider_changed');
+  }
+  quote(owner, id, { seconds = 8, retry = false } = {}) {
     return this.tx(() => {
       const p = this.project(id, owner);
+      this.checkProviderBinding(p);
       check(!p.cancelled && p.state !== 'COMPLETED', 'project_stopped');
+      if (p.context.guided) {
+        check(p.context.guided.planState === 'ready' && p.referenceImage && seconds === p.targetSeconds && !p.accepted, 'guided_quote_not_ready');
+        check(this.provider.simulated || this.guidedLive, 'guided_live_disabled');
+      }
       // Expired, unconsumed offers may be replaced; consumed offers never are.
       for (const row of this.db.prepare('SELECT id FROM operations WHERE project=?').all(id)) {
         const old = this.operation(row.id, owner);
@@ -111,8 +143,12 @@ class VideoProduction {
           old.state = 'FAILED'; old.data.reason = 'quote_expired'; this.update(old);
         }
       }
-      const rows = this.db.prepare('SELECT state FROM operations WHERE project=?').all(id);
+      const rows = this.db.prepare('SELECT state FROM operations WHERE project=? ORDER BY rowid').all(id);
       check(!rows.some(r => active.includes(r.state)), 'pending_operation');
+      if (retry) {
+        check(p.context.guided && p.attempts === 1 && rows.at(-1)?.state === 'FAILED', 'guided_retry_unavailable');
+        p.maxAttempts = Math.max(p.maxAttempts, 2);
+      }
       check(p.attempts < p.maxAttempts, 'attempt_limit');
       const source = p.accepted;
       if (!source && this.provider.requiresReferenceImage) check(p.referenceImage?.hash, 'reference_image_required');
@@ -131,11 +167,13 @@ class VideoProduction {
         ? `${next.productionPrompt}\n\nNext action only: ${next.action}\nObserved state: ${JSON.stringify(source.observed.positions)}\nContinuity: ${p.context.characters}; ${p.context.environment}. No replay of completed events. ${source.observed.continuity}`
         : next.productionPrompt;
       const spec = this.provider.spec(type, seconds, source, prompt, source ? null : p.referenceImage);
+      if (p.context.guided && !this.provider.simulated) check(spec.endpoint === 'alibaba/happy-wan/image-to-video', 'guided_happywan_required');
       const price = spec.price;
       check(price && Number.isSafeInteger(price.estimateMinor) && Number.isSafeInteger(price.ceilingMinor) &&
         price.estimateMinor >= 0 && price.ceilingMinor >= price.estimateMinor && price.currency === p.currency &&
         price.expiresAt > this.now() && price.pricedAt <= this.now(), 'reliable_price_required');
       check(p.reservedMinor + price.ceilingMinor <= p.budgetMinor, 'budget_limit');
+      this.checkTotalBudget(price.ceilingMinor);
       const params = { ...spec.parameters, prompt };
       const q = { id: randomUUID(), version: 1, owner, projectId: id, type, endpoint: spec.endpoint,
         capabilityVersion: spec.capabilityVersion || null,
@@ -149,7 +187,7 @@ class VideoProduction {
         durationToleranceSeconds: spec.durationToleranceSeconds ?? 0.25,
         estimateMinor: price.estimateMinor, ceilingMinor: price.ceilingMinor, currency: price.currency,
         pricedAt: price.pricedAt, expiresAt: Math.min(price.expiresAt, this.now() + 15 * 60 * 1000),
-        context: p.context, simulated: p.simulated };
+        context: p.context, simulated: p.simulated, accountRef: p.accountRef ?? null };
       const fingerprint = digest(q);
       this.db.prepare('INSERT INTO operations VALUES (?,?,?,?,?,?,?)')
         .run(q.id, id, JSON.stringify(q), fingerprint, 'AWAITING_APPROVAL', null, '{}');
@@ -160,6 +198,7 @@ class VideoProduction {
   approve(owner, id, fingerprint) {
     return this.tx(() => {
       const op = this.operation(id, owner); const p = this.project(op.project, owner);
+      this.checkProviderBinding(p); this.checkProviderBinding(op.quote);
       check(!p.cancelled && op.quote.expiresAt > this.now(), 'expired_or_cancelled');
       check(op.fingerprint === fingerprint && digest(op.quote) === fingerprint, 'quote_changed');
       check(op.state === 'AWAITING_APPROVAL', 'approval_not_available');
@@ -170,6 +209,8 @@ class VideoProduction {
   async submit(owner, id) {
     const op = this.tx(() => {
       const o = this.operation(id, owner); const p = this.project(o.project, owner);
+      this.checkProviderBinding(p); this.checkProviderBinding(o.quote);
+      if (p.context.guided) check(this.provider.simulated || this.guidedLive, 'guided_live_disabled');
       check(!p.cancelled && o.quote.expiresAt > this.now(), 'expired_or_cancelled');
       check(o.state === 'APPROVED' && o.approval?.owner === owner && !o.approval.consumed &&
         o.approval.fingerprint === digest(o.quote), 'single_use_approval_required');
@@ -190,7 +231,13 @@ class VideoProduction {
         check(fs.existsSync(p.accepted.mediaPath) && createHash('sha256').update(fs.readFileSync(p.accepted.mediaPath))
           .digest('hex') === o.quote.sourceHash, 'source_content_changed');
       }
+      const contParent = o.quote.context?.guided?.continuationOf;
+      if (contParent?.mediaPath && !p.simulated) {
+        check(fs.existsSync(contParent.mediaPath) && createHash('sha256').update(fs.readFileSync(contParent.mediaPath))
+          .digest('hex') === contParent.hash, 'source_content_changed');
+      }
       check(p.attempts < p.maxAttempts && p.reservedMinor + o.quote.ceilingMinor <= p.budgetMinor, 'limits_exceeded');
+      this.checkTotalBudget(o.quote.ceilingMinor);
       this.provider.assertQuote?.(o.quote);
       // A crash from this point must never cause another POST. No lease/retry.
       o.state = 'SUBMITTING'; o.approval.consumed = true; this.update(o);
@@ -219,17 +266,30 @@ class VideoProduction {
     const op = this.operation(id, owner);
     if (op.state === 'CHECKING') return this.inspect(owner, id);
     if (op.state !== 'RUNNING') return op;
+    this.checkProviderBinding(op.quote);
+    const lease = randomUUID();
+    const acquired = this.db.prepare(`INSERT INTO video_poll_leases VALUES (?,?,?)
+      ON CONFLICT(operation) DO UPDATE SET token=excluded.token, expires=excluded.expires
+      WHERE video_poll_leases.expires <= ?`).run(id, lease, this.now() + 600000, this.now());
+    if (!acquired.changes) return op;
+    try { return await this.collectResult(owner, op); }
+    finally { this.db.prepare('DELETE FROM video_poll_leases WHERE operation=? AND token=?').run(id, lease); }
+  }
+  async collectResult(owner, op) {
+    const id = op.id;
+    if (this.operation(id, owner).state !== 'RUNNING') return this.operation(id, owner);
     const result = await this.provider.result(op.data.ticket, op.quote);
     if (!result) return op;
     this.tx(() => {
       const current = this.operation(id, owner);
       if (current.state !== 'RUNNING') return current;
       const p = this.project(op.project, owner);
-      current.data.result = result; current.state = 'CHECKING';
+      current.data.result = result;
+      current.state = result.providerFailed ? 'FAILED' : 'CHECKING';
       if (Number.isSafeInteger(result.confirmedMinor) && result.confirmedMinor >= 0) {
         p.confirmedMinor += result.confirmedMinor; p.confirmedOperations++;
       }
-      this.update(current); if (!p.cancelled) p.state = 'CHECKING'; this.save(p);
+      this.update(current); if (!p.cancelled) p.state = result.providerFailed ? 'DRAFT' : 'CHECKING'; this.save(p);
     });
     return this.inspect(owner, id);
   }
@@ -245,6 +305,44 @@ class VideoProduction {
       const project = this.project(op.project, owner);
       if (!project.cancelled) project.state = 'REVIEW_REQUIRED';
       this.save(project); return current;
+    });
+  }
+  async reconcileBilling() {
+    if (!this.provider.readCharges) return;
+    const now = this.now();
+    const rows = this.db.prepare(`SELECT o.id, p.owner FROM operations o JOIN projects p ON p.id=o.project
+      WHERE o.state IN ('REVIEW_REQUIRED','ACCEPTED','FAILED')
+        AND json_extract(o.quote, '$.context.guided') IS NOT NULL
+        AND json_extract(o.quote, '$.simulated') = 0
+        AND json_extract(o.quote, '$.accountRef') = ?
+        AND json_extract(o.data, '$.ticket.requestId') IS NOT NULL
+        AND json_extract(o.data, '$.billing') IS NULL
+        AND json_extract(o.data, '$.result.confirmedMinor') IS NULL
+        AND COALESCE(json_extract(o.data, '$.billingCheckedAt'), 0) <= ?
+        AND json_extract(o.approval, '$.at') >= ?
+      ORDER BY COALESCE(json_extract(o.data, '$.billingCheckedAt'), 0), o.rowid LIMIT 50`)
+      .all(this.provider.accountRef ?? '', now - 60000, now - 89 * 86400000);
+    if (!rows.length) return;
+    const requests = this.tx(() => rows.map(row => {
+      const op = this.operation(row.id, row.owner);
+      op.data.billingCheckedAt = now;
+      this.update(op);
+      return { ...row, requestId: op.data.ticket.requestId, endpoint: op.quote.endpoint, submittedAt: op.approval.at };
+    }));
+    const charges = await this.provider.readCharges(requests, now);
+    this.tx(() => {
+      for (const request of requests) {
+        if (!charges.has(request.requestId)) continue;
+        const op = this.operation(request.id, request.owner);
+        if (op.data.billing || Number.isSafeInteger(op.data.result?.confirmedMinor)) continue;
+        const nanoUsd = charges.get(request.requestId);
+        const project = this.project(op.project, request.owner);
+        op.data.billing = { source: 'fal-billing-events', requestId: request.requestId, nanoUsd, checkedAt: now };
+        project.confirmedNanoUsd = (project.confirmedNanoUsd ?? 0) + nanoUsd;
+        project.confirmedOperations++;
+        this.update(op);
+        this.save(project);
+      }
     });
   }
   review(owner, id, evidence) {
@@ -303,13 +401,25 @@ class VideoProduction {
       'human_review_required');
       check(evidence.timestamps.every(x => Number.isFinite(x.start) && Number.isFinite(x.end) &&
         x.start >= 0 && x.end >= x.start && x.end <= t.durationSeconds && x.finding), 'invalid_evidence_times');
+      if (op.quote.context?.guided?.plan?.contractVersion === 2) {
+        const targets = op.quote.context.guided.plan.cues;
+        const findings = Array.isArray(evidence.behaviorFindings) ? evidence.behaviorFindings : [];
+        const ordered = targets.map(target => findings.find(f => f?.behaviorId === target.behaviorId));
+        check(findings.length === targets.length && targets.every((target, i) => {
+          const f = ordered[i];
+          return f?.decision === 'matches' && Number.isFinite(f.start) && Number.isFinite(f.end) &&
+            f.start >= (ordered[i - 1]?.end ?? 0) && f.end > f.start && f.end <= t.durationSeconds &&
+            f.end > target.start && f.start < target.observeUntil &&
+            typeof f.note === 'string' && f.note.trim();
+        }), 'guided_behavior_evidence_required');
+      }
       const completed = evidence.observed.completedEvents;
       const previousEvents = p.accepted?.observed.completedEvents || [];
       check(Array.isArray(completed) && completed.length > 0 &&
         completed.length === previousEvents.length + 1 && completed.at(-1) === op.quote.eventId &&
         completed.every((event, i) => p.events[i]?.id === event) && completed.includes(op.quote.eventId) &&
         (p.accepted?.observed.completedEvents || []).every(event => completed.includes(event)), 'event_order_invalid');
-      const previous = p.accepted?.seconds || 0;
+      const previous = p.accepted?.seconds || op.quote.context?.guided?.continuationOf?.seconds || 0;
       check(completed.every(event => evidence.timestamps.some(x => x.eventId === event)) &&
         evidence.timestamps.some(x => x.eventId === op.quote.eventId && x.end > previous &&
           x.start >= Math.max(0, previous - 0.25)), 'event_evidence_required');
@@ -333,7 +443,9 @@ class VideoProduction {
         clipIds: p.events.filter(e => completed.includes(e.id)).map(e => e.clipId) };
       p.accepted = version; p.versions.push(version); op.state = 'ACCEPTED';
       op.data.inspection = { ...inspection, status: 'ACCEPTED', reviewedBy: owner, reviewedAt: this.now(), acceptance: version.acceptance };
-      p.state = version.seconds >= p.targetSeconds && completed.length === p.events.length ? 'COMPLETED' : 'ACCEPTED';
+      const requiredTotal = (op.quote.context?.guided?.continuationOf?.seconds || 0) + p.targetSeconds;
+      const targetReached = version.seconds >= requiredTotal - (op.quote.context?.guided ? 1 / t.fps : 0);
+      p.state = targetReached && completed.length === p.events.length ? 'COMPLETED' : 'ACCEPTED';
       this.update(op); this.save(p); return p;
     });
   }
@@ -347,10 +459,10 @@ class VideoProduction {
     const operations = this.db.prepare('SELECT id FROM operations WHERE project=? ORDER BY rowid').all(id)
       .map(r => this.operation(r.id, owner));
     // SUBMITTING after restart is unresolved, and is never resubmitted.
-    return { ...p, operations: operations.map(o => ({ ...o,
+    return { ...p, ...(p.context.guided ? { sharedBudget: this.budgetStatus() } : {}), operations: operations.map(o => ({ ...o,
       state: o.state === 'SUBMITTING' ? 'SUBMISSION_UNKNOWN' : o.state })) };
   }
-  close() { this.db.close(); }
+  close() { clearInterval(this.pollTimer); clearInterval(this.billingTimer); this.db.close(); }
 }
 
 class FakeVideoProvider {
@@ -368,15 +480,62 @@ class FakeVideoProvider {
   }
 }
 
-function installVideoProduction(app, env) {
+function installVideoProduction(app, env, { geminiFetch, falFetch } = {}) {
   // Always install authentication, including development; identities are server configured.
   // JSON map: user id -> access token. Values must never be logged or sent to clients.
   const credentials = JSON.parse(env.VIDEO_ACCESS_TOKENS || '{}');
   const directory = env.VIDEO_PRODUCTION_DIR || path.join(__dirname, 'data/video-production');
   const service = new VideoProduction({ directory });
-  const runtime = require('./video_runtime').runtime(env, directory, id => service.findSource(id));
+  if (env.VIDEO_TOTAL_BUDGET_MINOR != null) {
+    check(/^\d+$/.test(env.VIDEO_TOTAL_BUDGET_MINOR) && Number.isSafeInteger(Number(env.VIDEO_TOTAL_BUDGET_MINOR)), 'video_total_budget_invalid');
+    service.totalBudgetMinor = Number(env.VIDEO_TOTAL_BUDGET_MINOR);
+  }
+  service.guidedLive = env.VIDEO_GUIDED_LIVE === 'true' && Boolean(env.VIDEO_FAL_ACCOUNT_ID?.trim()) &&
+    service.totalBudgetMinor > 0 && service.totalBudgetMinor <= 10000;
+  const runtime = require('./video_runtime').runtime(env, directory, id => service.findSource(id), { fetchImpl: falFetch });
   if (runtime.provider) service.provider = runtime.provider;
   app.locals.videoProduction = service;
+  if (env.VIDEO_GUIDED_LIVE === 'true' && !service.provider.simulated) {
+    let polling = false;
+    service.pollTimer = setInterval(async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const rows = service.db.prepare(`SELECT o.id, p.owner FROM operations o JOIN projects p ON p.id=o.project
+          WHERE o.state IN ('RUNNING','CHECKING') AND json_extract(p.data, '$.context.guided') IS NOT NULL
+            AND json_extract(p.data, '$.cancelled') = 0 ORDER BY o.rowid`).all();
+        await Promise.allSettled(rows.map(row => service.poll(row.owner, row.id)));
+      } finally { polling = false; }
+    }, 5000);
+    service.pollTimer.unref();
+  }
+  if (service.provider.readCharges && service.provider.accountRef) {
+    service.billingTimer = setInterval(() => {
+      service.reconcileBilling().catch(() => { /* Delayed or unavailable billing never changes production state. */ });
+    }, 60000);
+    service.billingTimer.unref();
+  }
+  // Browser media elements cannot send the app's authorization header.
+  const playbackKey = randomBytes(32);
+  const playbackLifetime = 15 * 60 * 1000;
+  const playbackSignature = (opId, hash, expires) => createHmac('sha256', playbackKey)
+    .update(`${opId}:${hash}:${expires}`).digest('hex');
+  const availableMedia = op => ['REVIEW_REQUIRED', 'ACCEPTED'].includes(op.state) && op.data.result?.mediaPath && op.data.result?.hash;
+  app.get('/api/video-production/playback/:id', (req, res) => {
+    const { signature } = req.query;
+    const expires = Number(req.query.expires);
+    if (!Number.isSafeInteger(expires) || expires <= Date.now() || expires > Date.now() + playbackLifetime ||
+        typeof signature !== 'string' || !/^[a-f0-9]{64}$/.test(signature)) return res.sendStatus(404);
+    const row = service.db.prepare('SELECT state,data FROM operations WHERE id=?').get(req.params.id);
+    if (!row) return res.sendStatus(404);
+    const op = { state: row.state, data: JSON.parse(row.data) };
+    if (!availableMedia(op)) return res.sendStatus(404);
+    const expected = playbackSignature(req.params.id, op.data.result.hash, expires);
+    if (!timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return res.sendStatus(404);
+    res.set({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' });
+    const file = path.resolve(op.data.result.mediaPath);
+    return req.query.download === '1' ? res.download(file, 'senaryo-video.mp4') : res.sendFile(file);
+  });
   app.get('/api/video-production/source/:id', (req, res) => {
     const expires = Number(req.query.expires);
     const signature = req.query.signature;
@@ -407,6 +566,15 @@ function installVideoProduction(app, env) {
     catch (e) { res.status(409).json({ code: e.code || 'video_operation_failed' }); }
   };
   app.post('/api/video-production/projects', route(r => service.create(r.videoOwner, r.body)));
+  require('./guided_video').installGuidedVideo(app, service, env, route, geminiFetch);
+  app.get('/api/video-production/projects/:id/reference-image', (req, res) => {
+    try {
+      const image = service.project(req.params.id, req.videoOwner).referenceImage;
+      if (!image) return res.sendStatus(404);
+      res.set('Cache-Control', 'private, no-store');
+      res.sendFile(path.resolve(image.mediaPath));
+    } catch (_) { res.sendStatus(404); }
+  });
   const uploadImage = require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } }).single('image');
   app.post('/api/video-production/projects/:id/reference-image', (req, res) => {
     // Check ownership before accepting bytes or running image decoding.
@@ -428,6 +596,13 @@ function installVideoProduction(app, env) {
   app.post('/api/video-production/operations/:id/submit', route(r => service.submit(r.videoOwner, r.params.id)));
   app.post('/api/video-production/operations/:id/poll', route(r => service.poll(r.videoOwner, r.params.id)));
   app.post('/api/video-production/operations/:id/review', route(r => service.review(r.videoOwner, r.params.id, r.body)));
+  app.get('/api/video-production/operations/:id/playback', route(req => {
+    const op = service.operation(req.params.id, req.videoOwner);
+    check(availableMedia(op), 'video_media_not_ready');
+    const expires = Date.now() + playbackLifetime;
+    const signature = playbackSignature(op.id, op.data.result.hash, expires);
+    return { path: `/api/video-production/playback/${op.id}?expires=${expires}&signature=${signature}` };
+  }));
   app.get('/api/video-production/operations/:id/media', (req, res) => {
     try {
       const op = service.operation(req.params.id, req.videoOwner);

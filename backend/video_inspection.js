@@ -20,10 +20,19 @@ function inspectCandidate(project, quote, result, now = Date.now()) {
   add('decode', t.decodable === true, 'Video hatasız çözülebilmeli.');
   add('format', [t.fps, t.width, t.height].every(x => Number.isFinite(x) && x > 0) &&
     Number.isInteger(t.audioChannels) && t.audioChannels >= 0, 'FPS, boyut ve ses bilgileri ölçülmüş olmalı.');
-  const previous = source?.seconds || 0;
+  if (quote.context?.guided?.plan?.cues?.some(c => c.dialogue)) {
+    add('audioTrack', t.audioChannels > 0, 'Planlanan sesli uyaran için videoda ses kanalı bulunmalı.');
+    if (result.audioEvidence?.silent != null) {
+      add('audibleCue', !result.audioEvidence.silent, 'Planlanan sesli uyaran için ses kaydı tamamen sessiz olmamalı.');
+    }
+  }
+  const previous = source?.seconds || quote.context?.guided?.continuationOf?.seconds || 0;
+  const expectedTotal = previous + quote.requestedSeconds;
+  const frameTolerance = t.fps > 0 ? 1 / t.fps : 0;
   add('duration', Number.isFinite(t.durationSeconds) && Number.isFinite(t.uniqueSeconds) &&
     t.durationSeconds >= t.uniqueSeconds && t.uniqueSeconds > previous &&
-    t.uniqueSeconds <= previous + quote.requestedSeconds + (quote.durationToleranceSeconds ?? 0.25),
+    (!quote.context?.guided || t.uniqueSeconds >= expectedTotal - frameTolerance) &&
+    t.uniqueSeconds <= expectedTotal + (quote.durationToleranceSeconds ?? 0.25),
   'Gerçek ek süre pozitif olmalı; geçmiş video ikinci kez sayılmamalı.');
   add('freeze', t.freezeChecked === true && t.freezeDetected !== true,
     'Donmuş kare veya donma kontrolü eksikliği kabul edilmez.');
@@ -45,6 +54,8 @@ function inspectCandidate(project, quote, result, now = Date.now()) {
   ]) checks.push({ id, status: 'REVIEW_REQUIRED', message });
   return { id: randomUUID(), version: 1, operationId: quote.id, outputHash: result.hash || null,
     expectedAction: project.events.find(e => e.id === quote.eventId)?.action,
+    behaviorTargets: quote.context?.guided?.plan?.contractVersion === 2 ? quote.context.guided.plan.cues : [],
+    audioEvidence: result.audioEvidence ?? null,
     observedSourceState: source?.observed || null,
     sourceHash: quote.sourceHash, sourceVersion: quote.sourceVersion, eventId: quote.eventId,
     checkedAt: now, simulated: project.simulated, technicalPassed: !checks.some(c => c.status === 'FAIL'),

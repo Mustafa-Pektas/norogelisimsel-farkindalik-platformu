@@ -13,6 +13,7 @@ import 'package:neuro_awareness_app/models/scenario_input.dart';
 import 'package:neuro_awareness_app/models/scenario_graph.dart';
 import 'package:neuro_awareness_app/models/scenario_workspace_draft.dart';
 import 'package:neuro_awareness_app/screens/synthetic_video_studio_screen.dart';
+import 'package:neuro_awareness_app/screens/guided_video_screen.dart';
 import 'package:neuro_awareness_app/screens/clip_production_plan_screen.dart';
 import 'package:neuro_awareness_app/services/scenario_generation_service.dart';
 import 'package:neuro_awareness_app/services/scenario_graph_converter.dart';
@@ -235,6 +236,16 @@ void main() {
         expect(capacityNote, findsOneWidget);
         expect(capacityNote.hitTestable(), findsOneWidget);
         expect(find.textContaining('En az 27 klip gerekir; klip sayısı sabit değildir'), findsOneWidget);
+      }
+      if (!linear) {
+        await _tap(tester, 'studio-guided-video');
+        final guided = tester.widget<GuidedVideoScreen>(find.byType(GuidedVideoScreen));
+        expect(guided.request['behaviors'].map((ref) => ref['behaviorId']), ['D01', 'D02', 'D03']);
+        expect(guided.request['ageGroup']['id'], '18_24');
+        expect(guided.request['sceneContext'].trim(), 'Evde oyun.');
+        expect(find.text('Video süresi (saniye)'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
       }
       expect(service.requests,isEmpty); await _tap(tester,'studio-generate-scenario');
       expect(service.requests.single.behaviors.map((ref) => ref.behaviorId), ['D01','D02','D03']);

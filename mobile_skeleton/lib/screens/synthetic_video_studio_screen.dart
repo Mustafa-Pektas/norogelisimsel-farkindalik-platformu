@@ -20,6 +20,7 @@ import '../services/clip_plan_generation_service.dart';
 import '../services/scenario_generation_service.dart';
 import 'graph_playback_screen.dart';
 import 'clip_production_plan_screen.dart';
+import 'guided_video_screen.dart';
 import 'staged_scenario_screen.dart';
 import '../models/staged_scenario_workspace.dart';
 import 'scenario_graph_import_screen.dart';
@@ -504,6 +505,15 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
       OutlinedButton(key: const ValueKey('scenario-request-validate'),
         onPressed: _isGenerating ? null : _validatedProductionRequest,
         child: const Text('Üretim isteğini doğrula')),
+      FilledButton(key: const ValueKey('studio-guided-video'), onPressed: _isGenerating ? null : () {
+        final request = _validatedProductionRequest();
+        if (request == null) return;
+        final input = Map<String, dynamic>.from(request.toJson())
+          ..remove('production')
+          ..remove('eventStructureVersion');
+        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GuidedVideoScreen(
+          request: input, accessKey: _teamAccessKeyController.text.trim())));
+      }, child: const Text('Senaryodan video hazırla')),
       if (_productionError != null && _productionAgeError == null && _productionContextError == null)
         Text(_productionError!, key: const ValueKey('scenario-request-error')),
       if (_productionRequest != null && _productionSignature == _currentProductionSignature)

@@ -1,5 +1,25 @@
 # Video API köprüsü — 6 Aralık 2026
 
+## Senaryodan tek istekte HappyWan videosu
+
+Stüdyo'nun sunucu formunda davranışları, yaş grubunu ve senaryoyu girip **Senaryodan video hazırla** seçin. Uygulama seçilen kartlara göre asgari süreyi gösterir. Süreyi bu alt sınır ile 45 saniye arasında belirleyebilir veya modelin önermesi için boş bırakabilirsiniz. D01 + D02 için asgari süre 24 saniyedir. Her seçilen davranışın bir olay kaydı, hedefi, zaman aralığı ve beklenen tepkisi bulunmalıdır. Mevcut klip planlarına ayrı akıştan erişilir.
+
+1. **Gemini ile prompt ve görsel hazırla** seçeneği, Gemini 3.6 Flash ile kartlardan İngilizce planı çıkarır. Sunucu gözlem pencerelerini ve zaman çizelgesini doğruladıktan sonra Gemini 3.1 Flash Image ile geniş ilk kareyi üretir. Galeriden bir görsel yüklemek de mümkündür.
+2. İlk kareyi ve promptu inceleyip video teklifini alın. **Onayla ve üret** seçilen görselle tek HappyWan isteğini başlatır. Sunucu yerelde çalıştığı sürece, uygulama kapansa bile kuyruğu takip eder. FFmpeg dosya bütünlüğünü ve süreyi denetler. Sesli uyaran planlanan videoda sessiz bir ses kanalı kabulü engeller.
+3. Videoyu açıp her davranış için gözlenen zamanı ve bulguyu girin. Belirsiz bulguları incelemede tutabilirsiniz. Kabul edilen çıktı için **İndirme bağlantısını kopyala** seçeneği kullanılabilir. Bağlantı aynı API adresinden 15 dakika erişilebilir.
+
+Plan veya ilk kare hazırlığı hata verirse veya işlem yarım kalırsa aynı projede bir kez yeniden denenebilir. Video isteği kesin olarak başarısız olursa veya çıktı incelemede reddedilirse, bütçe yeterliyse aynı plan ve ilk kareyle bir kez yeni teklif alınabilir. Yeni teklif yeniden onaylanır. Gönderim sonucu belirsizse mevcut kayıt ve rezerv uzlaştırma için saklanır.
+
+Yerel kurulum için sunucudaki `GEMINI_API_KEY` ve `VIDEO_GUIDED_GEMINI_ENABLED=true` ayarları gerekir. Metin ve görsel modelleri `VIDEO_PROMPT_MODEL` ve `VIDEO_IMAGE_MODEL` ile değiştirilebilir. Gemini kullanımı Google hesabına aittir.
+
+Yerel konuşma çözümü için `VIDEO_ASR_PYTHON` mevcut faster-whisper ortamının Python yolunu, `VIDEO_ASR_MODEL` yerel ağırlık klasörünü gösterir. Model çağrı sözcüklerini ve olası ek konuşmayı zaman damgalarıyla raporlar. Çıktıyı dinleyerek doğrulayın.
+
+Yeni Fal hesabının anahtarı sunucu ortamında `FAL_KEY` olarak tutulur. `VIDEO_MODEL=happywan` ile `npm run video:prepare` komutu şema, güncel liste fiyatı ve medya araçlarını hazırlar. `VIDEO_HAPPYWAN_RESOLUTION` verilmezse 480p kullanılır. Örneğin `720p` seçildiğinde süre maliyeti o çözünürlükten hesaplanır. Yeni hesap için farklı `VIDEO_PRODUCTION_DIR` ve `VIDEO_FAL_ACCOUNT_ID` kullanın. Bu hesapla yerel canlı akışta `VIDEO_PROVIDER=fal`, `VIDEO_EXTERNAL_NETWORK=true`, `VIDEO_GUIDED_LIVE=true` ve `VIDEO_TOTAL_BUDGET_MINOR=10000` ayarları kullanılır. İlk pilot için toplam sınır daha düşük ayarlanabilir. Proje ve teklif etkin sağlayıcı hesabına bağlanır. Aynı veritabanındaki canlı proje rezervleri birlikte sayılır. `npm run video:check` modelin kendi giriş alanlarını, araçları ve HappyWan önkoşullarını sağlayıcıya çağrı yapmadan kontrol eder.
+
+Aynı Fal hesabının BILLING anahtarı isteğe bağlı olarak `VIDEO_FAL_BILLING_KEY` alanına konabilir. Sunucu kesinleşen istekleri kimlikleriyle sorgular ve indirim sonrası bedelleri uygulamanın bütçe özetine işler. Bütçe kontrolü onaylanan rezervleri kullanmaya devam eder. [Fal Billing Events](https://fal.ai/docs/platform-apis/v1/models/billing-events)
+
+Bu akışın 32 saniyelik kontrollü HTTP testinde model servislerinin cevapları taklit edildi ve gerçek yerel medya ölçüldü. Yeni hesapla canlı HappyWan üretimi, Türkçe konuşma içeriği ve modelin sahneye uyumu pilot incelemesine bağlıdır.
+
 ## Güncel akış: Codex + yerel RAG, İngilizce, tam 8 sn klipler
 
 7 Aralık kullanıcı tercihi: Gemini bu yeni akışta kullanılmayacak. Codex, mevcut loadCard kaynağından D01 v0.2 + ortak kuralları seçip başlangıç görseli ve bütün video promptlarını İngilizce yazdı. Kaynak hash'i/metni ve authored tasarım tercihlerinin ayrımı d01_codex_rag_en8_source.json içinde saklanır. backend/prepare_codex_rag_video.js bu belirli authored planı yerel olarak yeniden hazırlar; model/embedding API'si çağırmaz. Tarihsel Gemini denemeleri aşağıda yalnız geçmiş olarak korunur.

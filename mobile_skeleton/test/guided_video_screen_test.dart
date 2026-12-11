@@ -1,0 +1,469 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:neuro_awareness_app/screens/guided_video_screen.dart';
+import 'package:neuro_awareness_app/theme/app_theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  testWidgets(
+    'GuidedVideoScreen hides costs, supports image regeneration with note, one-click produce, and last-frame continuation',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'user_gemini_api_key': 'test-local-gemini-key-do-not-leak-1234',
+      });
+      final calls = <String>[];
+      final geminiHeaderPaths = <String>[];
+      Map<String, dynamic>? regenPayload;
+      Map<String, dynamic>? continuePayload;
+      var imageHash = 'hash-1';
+      var projectState = <String, dynamic>{};
+
+      Map<String, dynamic> makeProject({
+        String id = 'proj-1',
+        bool withPlan = false,
+        bool withImage = false,
+        String? opState,
+        bool isContinuation = false,
+      }) => {
+        'id': id,
+        'state': opState == 'ACCEPTED' ? 'COMPLETED' : 'DRAFT',
+        'simulated': false,
+        'attempts': opState == null ? 0 : 1,
+        'referenceImage': withImage
+            ? {'hash': imageHash, 'origin': 'gemini-generated'}
+            : null,
+        'sharedBudget': {
+          'limitMinor': 10000,
+          'reservedMinor': 160,
+          'remainingMinor': 9840,
+          'estimatedMinor': 160,
+          'confirmedMinor': 0,
+          'attempts': opState == null ? 0 : 1,
+        },
+        'context': {
+          'guided': {
+            'request': {
+              'sceneContext':
+                  'Deniz halıda bloklarla oynarken annesi adını söyler.',
+            },
+            'planState': withPlan ? 'ready' : null,
+            'image': withImage ? 'ready' : null,
+            'stageAttempts': withImage
+                ? {
+                    'image': {'count': imageHash == 'hash-1' ? 1 : 2},
+                  }
+                : null,
+            'continuationOf': isContinuation ? {'projectId': 'proj-1'} : null,
+            'plan': withPlan
+                ? {
+                    'duration': 24,
+                    'imagePrompt': 'Wide 16:9 opening photograph.',
+                    'videoPrompt': 'Generate 24 seconds continuous shot.',
+                    'cues': [
+                      {
+                        'behaviorId': 'D01',
+                        'start': 3,
+                        'end': 4,
+                        'observeUntil': 14,
+                        'target': 'mother',
+                      },
+                    ],
+                  }
+                : null,
+          },
+        },
+        'operations': opState == null
+            ? []
+            : [
+                {
+                  'id': 'op-1',
+                  'state': opState,
+                  'quote': {
+                    'eventId': 'ev-1',
+                    'estimateMinor': 160,
+                    'ceilingMinor': 160,
+                  },
+                  'data': {
+                    'inspection': {
+                      'id': 'insp-1',
+                      'technicalPassed': true,
+                      'checks': [],
+                    },
+                  },
+                },
+              ],
+      };
+
+      http.Response jsonOk(Object data) => http.Response.bytes(
+        utf8.encode(jsonEncode(data)),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+
+      final client = MockClient((req) async {
+        calls.add('${req.method} ${req.url.path}');
+        if (req.headers.containsKey('x-gemini-api-key')) {
+          geminiHeaderPaths.add(req.url.path);
+        }
+        final path = req.url.path;
+        if (path.endsWith('/guided/config')) {
+          return jsonOk({
+            'geminiEnabled': true,
+            'aiReady': true,
+            'allowClientGeminiKey': false,
+            'maxImageGenerations': 5,
+          });
+        }
+        if (path.endsWith('/guided/projects') && req.method == 'POST') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          expect(body.containsKey('budgetMinor'), isFalse);
+          projectState = makeProject();
+          return jsonOk(projectState);
+        }
+        if (path.endsWith('/plan')) {
+          projectState = makeProject(withPlan: true);
+          return jsonOk(projectState);
+        }
+        if (path.endsWith('/image')) {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          if (body['regenerate'] == true) {
+            regenPayload = body;
+            imageHash = 'hash-2';
+          }
+          projectState = makeProject(withPlan: true, withImage: true);
+          return jsonOk(projectState);
+        }
+        if (path.endsWith('/produce')) {
+          projectState = makeProject(
+            withPlan: true,
+            withImage: true,
+            opState: 'ACCEPTED',
+          );
+          return jsonOk(projectState);
+        }
+        if (path.endsWith('/continue')) {
+          continuePayload = jsonDecode(req.body) as Map<String, dynamic>;
+          projectState = makeProject(
+            id: 'proj-2',
+            withPlan: true,
+            withImage: true,
+            opState: 'REVIEW_REQUIRED',
+            isContinuation: true,
+          );
+          return jsonOk(projectState);
+        }
+        if (path.contains('/projects/') && req.method == 'GET') {
+          return jsonOk(projectState);
+        }
+        return http.Response(jsonEncode({'code': 'unexpected'}), 404);
+      });
+
+      tester.view.physicalSize = const Size(1000, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: GuidedVideoScreen(
+            request: const {
+              'requestVersion': '3.0',
+              'behaviors': [
+                {'behaviorId': 'D01', 'cardVersion': '0.2'},
+              ],
+              'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+              'sceneContext':
+                  'Deniz halıda bloklarla oynarken annesi adını söyler.',
+            },
+            accessKey: 'test-key',
+            client: client,
+            resolveServerUrl: () async => 'http://127.0.0.1:8000',
+          ),
+        ),
+      );
+
+      // Zero cost/budget/token UI exposed to the user.
+      expect(find.textContaining('USD'), findsNothing);
+      expect(find.textContaining('bütçe'), findsNothing);
+      expect(find.textContaining('rezerv'), findsNothing);
+      expect(find.textContaining('token'), findsNothing);
+
+      final listScroll = find.byType(Scrollable).first;
+
+      // Step 1 -> Prepare plan + opening image
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('guided-prepare-button')),
+        200,
+        scrollable: listScroll,
+      );
+      await tester.tap(find.byKey(const ValueKey('guided-prepare-button')));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('guided-produce-button')),
+        200,
+        scrollable: listScroll,
+      );
+      expect(
+        find.byKey(const ValueKey('guided-produce-button')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('USD'), findsNothing);
+      expect(find.textContaining('rezerv'), findsNothing);
+
+      // Step 2 -> Regenerate image with a revision note
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('guided-image-revision-input')),
+        200,
+        scrollable: listScroll,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('guided-image-revision-input')),
+        'Anne biraz daha geride dursun',
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('guided-regenerate-image')),
+        200,
+        scrollable: listScroll,
+      );
+      await tester.tap(find.byKey(const ValueKey('guided-regenerate-image')));
+      await tester.pumpAndSettle();
+      expect(regenPayload, {
+        'regenerate': true,
+        'revisionNote': 'Anne biraz daha geride dursun',
+      });
+
+      // Step 2 -> One-click produce (no separate quote/approve clicks)
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('guided-produce-button')),
+        200,
+        scrollable: listScroll,
+      );
+      await tester.tap(find.byKey(const ValueKey('guided-produce-button')));
+      await tester.pumpAndSettle();
+      expect(
+        calls,
+        contains('POST /api/video-production/guided/projects/proj-1/produce'),
+      );
+      expect(calls.where((c) => c.contains('/quotes')), isEmpty);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('guided-open-video')),
+        200,
+        scrollable: listScroll,
+      );
+      expect(find.byKey(const ValueKey('guided-open-video')), findsOneWidget);
+
+      // Step 3 -> Expand "Son Kareden Sahneyi Uzat" and continue
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('guided-continue-section')),
+        200,
+        scrollable: listScroll,
+      );
+      await tester.tap(find.byKey(const ValueKey('guided-continue-section')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('guided-continuation-prompt')),
+        200,
+        scrollable: listScroll,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('guided-continuation-prompt')),
+        'Çocuk bloğu bırakır ve oyuna döner.',
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('guided-continue-button')),
+        200,
+        scrollable: listScroll,
+      );
+      await tester.tap(find.byKey(const ValueKey('guided-continue-button')));
+      await tester.pumpAndSettle();
+      expect(continuePayload, {
+        'continuationPrompt': 'Çocuk bloğu bırakır ve oyuna döner.',
+        'seconds': 8,
+        'autoProduce': true,
+      });
+      // When server does not enable client Gemini key forwarding, never leak it on any request.
+      expect(geminiHeaderPaths, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'GuidedVideoScreen forwards client Gemini key only to /plan and /image when explicitly enabled by server',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'user_gemini_api_key': 'test-allowed-gemini-key-fixture-12345',
+      });
+      final geminiHeaderPaths = <String>[];
+      var projectState = <String, dynamic>{
+        'id': 'proj-k',
+        'state': 'DRAFT',
+        'simulated': false,
+        'attempts': 0,
+        'referenceImage': {'hash': 'h1', 'origin': 'gemini-generated'},
+        'context': {
+          'guided': {
+            'request': {'sceneContext': 'Evde oyun.'},
+            'planState': 'ready',
+            'image': 'ready',
+            'plan': {
+              'duration': 15,
+              'imagePrompt': 'Opening',
+              'videoPrompt': 'Video',
+              'cues': [],
+            },
+          },
+        },
+        'operations': [],
+      };
+      http.Response jsonOk(Object data) => http.Response.bytes(
+        utf8.encode(jsonEncode(data)),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+      final client = MockClient((req) async {
+        if (req.headers.containsKey('x-gemini-api-key')) {
+          geminiHeaderPaths.add(req.url.path);
+        }
+        if (req.url.path.endsWith('/guided/config')) {
+          return jsonOk({
+            'geminiEnabled': false,
+            'aiReady': false,
+            'allowClientGeminiKey': true,
+            'maxImageGenerations': 5,
+          });
+        }
+        return jsonOk(projectState);
+      });
+      tester.view.physicalSize = const Size(1000, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: GuidedVideoScreen(
+            request: const {
+              'requestVersion': '3.0',
+              'behaviors': [
+                {'behaviorId': 'D01', 'cardVersion': '0.2'},
+              ],
+              'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+              'sceneContext': 'Evde oyun.',
+            },
+            accessKey: 'test-key',
+            client: client,
+            resolveServerUrl: () async => 'http://127.0.0.1:8000',
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('guided-prepare-button')));
+      await tester.pumpAndSettle();
+      expect(geminiHeaderPaths, [
+        '/api/video-production/guided/projects/proj-k/plan',
+        '/api/video-production/guided/projects/proj-k/image',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'GuidedVideoScreen syncs /guided/config when reopening a saved project so retrying a failed plan forwards the client Gemini key',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'user_gemini_api_key': 'test-reopen-gemini-key-fixture-12345',
+        'guided-video:http://127.0.0.1:8000': 'proj-saved',
+      });
+      final geminiHeaderPaths = <String>[];
+      var planRetried = false;
+      http.Response jsonOk(Object data) => http.Response.bytes(
+        utf8.encode(jsonEncode(data)),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+      final client = MockClient((req) async {
+        if (req.headers.containsKey('x-gemini-api-key')) {
+          geminiHeaderPaths.add(req.url.path);
+        }
+        if (req.url.path.endsWith('/guided/config')) {
+          return jsonOk({
+            'geminiEnabled': false,
+            'aiReady': false,
+            'allowClientGeminiKey': true,
+            'maxImageGenerations': 5,
+          });
+        }
+        if (req.url.path.endsWith('/plan')) {
+          planRetried = true;
+        }
+        return jsonOk({
+          'id': 'proj-saved',
+          'state': 'DRAFT',
+          'simulated': false,
+          'attempts': 0,
+          'referenceImage': planRetried
+              ? {'hash': 'h2', 'origin': 'gemini-generated'}
+              : null,
+          'context': {
+            'guided': {
+              'request': {'sceneContext': 'Evde oyun.'},
+              'planState': planRetried ? 'ready' : 'failed',
+              'image': planRetried ? 'ready' : null,
+              'stageAttempts': {
+                'planState': {'count': planRetried ? 2 : 1},
+              },
+              'plan': planRetried
+                  ? {
+                      'duration': 15,
+                      'imagePrompt': 'Opening',
+                      'videoPrompt': 'Video',
+                      'cues': [],
+                    }
+                  : null,
+            },
+          },
+          'operations': [],
+        });
+      });
+      tester.view.physicalSize = const Size(1000, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: GuidedVideoScreen(
+            request: const {
+              'requestVersion': '3.0',
+              'behaviors': [
+                {'behaviorId': 'D01', 'cardVersion': '0.2'},
+              ],
+              'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+              'sceneContext': 'Evde oyun.',
+            },
+            accessKey: 'test-key',
+            client: client,
+            resolveServerUrl: () async => 'http://127.0.0.1:8000',
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('guided-open-last')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Planı Yeniden Hazırla'));
+      await tester.pumpAndSettle();
+      expect(geminiHeaderPaths, [
+        '/api/video-production/guided/projects/proj-saved/plan',
+        '/api/video-production/guided/projects/proj-saved/image',
+      ]);
+    },
+  );
+}

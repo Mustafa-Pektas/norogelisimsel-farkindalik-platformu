@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHmac } = require('node:crypto');
 const { FalVideoProvider, downloadMedia, fallbackControlled } = require('./video_fal_provider');
-const { inspectMedia, assembleContinuation } = require('./video_media');
+const { inspectMedia, inspectGuidedAudio, assembleContinuation } = require('./video_media');
 
 // Manifest is a server administrator's configuration, never a request body.
 // No real model/schema/price is assumed by the application.
@@ -42,8 +42,9 @@ function readiness(manifest) {
     priceBounded: m.price?.bounded === true && m.price.expiresAt > Date.now(),
     fallbackVerified: Boolean(m.fallbackVerifiedAt),
     fallbackControl: m.fallbackControl || null,
-    blockers: [!fallbackControlled(m, type) && 'model_fallback_unverified',
-      !m.price?.bounded && 'reference_price_unbounded', m.price?.expiresAt <= Date.now() && 'price_expired'].filter(Boolean),
+    blockers: [!m.schemaVerifiedAt && 'schema_unverified', !fallbackControlled(m, type) && 'model_fallback_unverified',
+      !m.price?.bounded && 'reference_price_unbounded',
+      !(m.price?.expiresAt > Date.now()) && 'price_expired'].filter(Boolean),
   }]));
 }
 function runtime(env, directory, findSource, { fetchImpl = fetch } = {}) {
@@ -80,12 +81,13 @@ function runtime(env, directory, findSource, { fetchImpl = fetch } = {}) {
         !m.price || m.price.currency !== 'USD' ||
         !['addedSeconds', 'outputSeconds', 'request'].includes(m.price.basis)) throw Error('unverified_manifest');
     capabilities[type] = { ...m, boundedPrice: m.price.bounded,
-      version: require('node:crypto').createHash('sha256').update(JSON.stringify(m)).digest('hex'),
+      version: require('node:crypto').createHash('sha256').update(JSON.stringify(m))
+        .update(env.VIDEO_FAL_ACCOUNT_ID ? createHmac('sha256', env.FAL_KEY || '').update(env.VIDEO_FAL_ACCOUNT_ID).digest('hex') : '').digest('hex'),
       validate: params => validate(params, m.schema),
       parameters: (seconds, source, referenceImage) => {
         let image;
         if (type === 'generate') {
-          if (!referenceImage?.mediaPath || referenceImage.origin !== 'user-upload') throw Error('reference_image_required');
+          if (!referenceImage?.mediaPath || !['user-upload', 'gemini-generated', 'openai-generated', 'last-frame-extracted'].includes(referenceImage.origin)) throw Error('reference_image_required');
           const bytes = fs.readFileSync(referenceImage.mediaPath);
           if (require('node:crypto').createHash('sha256').update(bytes).digest('hex') !== referenceImage.hash) throw Error('reference_image_changed');
           image = 'data:' + referenceImage.mimeType + ';base64,' + bytes.toString('base64');
@@ -105,7 +107,8 @@ function runtime(env, directory, findSource, { fetchImpl = fetch } = {}) {
       mediaUrl: raw => m.resultPath.split('.').reduce((v, key) => v?.[key], raw),
     };
   }
-  const provider = new FalVideoProvider({ enabled: true, key: env.FAL_KEY, capabilities, fetchImpl,
+  const provider = new FalVideoProvider({ enabled: true, key: env.FAL_KEY,
+    billingKey: env.VIDEO_FAL_BILLING_KEY?.trim(), capabilities, fetchImpl,
     ingest: async (url, q) => {
       const downloaded = await downloadMedia(url, mediaDir, q.id, fetchImpl);
       let mediaPath = downloaded.mediaPath;
@@ -118,18 +121,34 @@ function runtime(env, directory, findSource, { fetchImpl = fetch } = {}) {
           await assembleContinuation(source.mediaPath, downloaded.mediaPath, assembledPath, q.overlapSeconds,
             { ffmpeg: env.VIDEO_FFMPEG, ffprobe: env.VIDEO_FFPROBE });
           mediaPath = assembledPath;
+        } else if (q.type === 'generate' && q.context?.guided?.continuationOf?.mediaPath) {
+          const parent = q.context.guided.continuationOf;
+          if (!fs.existsSync(parent.mediaPath) ||
+              require('node:crypto').createHash('sha256').update(fs.readFileSync(parent.mediaPath)).digest('hex') !== parent.hash) {
+            throw Error('source_changed');
+          }
+          const stitchedPath = path.join(mediaDir, q.id + '-stitched.mp4');
+          await assembleContinuation(parent.mediaPath, downloaded.mediaPath, stitchedPath, 0,
+            { ffmpeg: env.VIDEO_FFMPEG, ffprobe: env.VIDEO_FFPROBE });
+          mediaPath = stitchedPath;
         }
         technical = await inspectMedia(mediaPath, { ffmpeg: env.VIDEO_FFMPEG, ffprobe: env.VIDEO_FFPROBE });
       } catch (_) {
         technical = { passed: false, decodable: false,
           findings: ['Video çözümlenemedi veya devam parçası birleştirilemedi. Son kabul edilmiş video korundu.'] };
       }
+      const audioEvidence = q.context?.guided?.plan && technical.audioChannels > 0
+        ? await inspectGuidedAudio(mediaPath, q.context.guided.plan.cues, { ffmpeg: env.VIDEO_FFMPEG,
+          python: env.VIDEO_ASR_PYTHON, model: env.VIDEO_ASR_MODEL }) : null;
       return { mediaPath, hash: require('node:crypto').createHash('sha256').update(fs.readFileSync(mediaPath)).digest('hex'),
         integrityHash: require('node:crypto').createHash('sha256').update(fs.readFileSync(mediaPath).toString('base64')).digest('hex'),
         technical: { ...technical, uniqueSeconds: technical.durationSeconds },
-        findings: technical.findings, simulated: false };
+        findings: technical.findings, simulated: false, audioEvidence };
     } });
+  if (env.VIDEO_FAL_ACCOUNT_ID) {
+    provider.accountRef = createHmac('sha256', env.FAL_KEY).update('video-account:' + env.VIDEO_FAL_ACCOUNT_ID).digest('hex');
+  }
   return { provider, sourceUrl, sign: inlineSource ? undefined : sign, mediaDir,
     readiness: readiness(manifest) };
 }
-module.exports = { runtime, validate };
+module.exports = { runtime, validate, readiness };

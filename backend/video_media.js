@@ -1,6 +1,8 @@
 'use strict';
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const fs = require('node:fs');
+const path = require('node:path');
 const run = promisify(execFile);
 
 function imageType(bytes) {
@@ -38,6 +40,47 @@ async function inspectMedia(file, { ffmpeg, ffprobe }) {
     findings: ['Nonadjacent repeats, transition and behavior require timestamped review.'] };
 }
 
+async function inspectGuidedAudio(file, cues, tools) {
+  const spoken = cues.filter(c => c.dialogue);
+  let peakDb;
+  try {
+    const { stderr } = await run(tools.ffmpeg, ['-nostdin', '-hide_banner', '-i', file,
+      '-map', '0:a:0', '-af', 'volumedetect', '-vn', '-f', 'null', '-'], { timeout: 25000, windowsHide: true });
+    const match = /max_volume:\s*(-?[\d.]+) dB/.exec(stderr);
+    if (match) peakDb = Number(match[1]);
+  } catch (_) { /* Audio-track and media checks handle missing or invalid tracks. */ }
+  const silent = Number.isFinite(peakDb) ? peakDb <= -55 : null;
+  const summary = { peakDb: peakDb ?? null, silent, status: silent ? 'silent' : 'unavailable' };
+  if (silent || !tools.python || !tools.model || !fs.existsSync(tools.python) ||
+      !fs.existsSync(path.join(tools.model, 'model.bin'))) return summary;
+  try {
+    const { stdout } = await run(tools.python, [path.join(__dirname, 'video_audio_probe.py'), file, tools.model],
+      { timeout: 120000, maxBuffer: 512 * 1024, windowsHide: true });
+    const words = JSON.parse(stdout);
+    if (!Array.isArray(words) || words.length > 1500 || !words.every(w => typeof w.text === 'string' &&
+      Number.isFinite(w.start) && Number.isFinite(w.end) && w.end >= w.start && Number.isFinite(w.confidence))) return summary;
+    const normalize = value => value.toLocaleLowerCase('tr').normalize('NFC').match(/[\p{L}\p{N}]+/gu) || [];
+    const tokens = words.flatMap(w => normalize(w.text).map(token => ({ ...w, token })));
+    const expectedTokens = new Set(spoken.flatMap(c => normalize(c.dialogue)));
+    return { ...summary, status: 'transcribed', transcript: words.map(w => w.text).join(' '),
+      unexpectedWords: words.filter(w => normalize(w.text).some(token => !expectedTokens.has(token))).slice(0, 20),
+      cues: spoken.map(cue => {
+        const phrase = normalize(cue.dialogue);
+        const occurrences = [];
+        for (let i = 0; phrase.length && i <= tokens.length - phrase.length; i++) {
+          const match = tokens.slice(i, i + phrase.length);
+          if (phrase.every((token, j) => token === match[j].token)) {
+            occurrences.push({ start: match[0].start, end: match.at(-1).end,
+              confidence: Math.min(...match.map(w => w.confidence)) });
+          }
+        }
+        return { behaviorId: cue.behaviorId, expected: cue.dialogue, occurrences,
+          inWindow: occurrences.filter(w => w.end >= cue.start - 0.25 && w.start <= cue.end + 0.25).length };
+      }),
+    };
+  } catch (_) { return summary; }
+}
+
 async function assembleContinuation(source, continuation, destination, overlapSeconds, { ffmpeg, ffprobe }) {
   if (!ffmpeg || !Number.isFinite(overlapSeconds) || overlapSeconds < 0) throw Error('invalid_assembly');
   // Re-encode both streams to one consistent timeline; never append a full-video output.
@@ -55,6 +98,30 @@ async function assembleContinuation(source, continuation, destination, overlapSe
     '-c:v', 'libx264', destination], { timeout: 180000 });
   return destination;
 }
+async function extractLastFrame(source, destination, { ffmpeg, ffprobe }) {
+  if (!ffmpeg || !ffprobe) throw Error('ffmpeg_and_ffprobe_required');
+  const { stdout } = await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0',
+    '-show_entries', 'stream=duration', '-of', 'json', source],
+  { timeout: 15000, windowsHide: true });
+  const videoDuration = Number(JSON.parse(stdout)?.streams?.[0]?.duration);
+  const extract = async seekArgs => {
+    try { fs.rmSync(destination, { force: true }); } catch (_) { /* ignore */ }
+    await run(ffmpeg, ['-nostdin', '-v', 'error', '-y', ...seekArgs, '-i', source,
+      '-map', '0:v:0', '-fps_mode', 'passthrough', '-update', '1', destination],
+    { timeout: 30000, windowsHide: true });
+  };
+  // Seek relative to the video stream duration (not container EOF, which may be longer due to audio).
+  const seekArgs = Number.isFinite(videoDuration) && videoDuration > 2
+    ? ['-ss', Math.max(0, videoDuration - 1.5).toFixed(3)] : [];
+  await extract(seekArgs);
+  if (!fs.existsSync(destination) || fs.statSync(destination).size === 0) {
+    // Fallback to full-stream pass if seek overshot due to inaccurate container metadata.
+    await extract([]);
+  }
+  const bytes = fs.readFileSync(destination);
+  imageType(bytes);
+  return bytes;
+}
 function uniqueDuration({ mode, measuredSeconds, previousSeconds = 0, overlapSeconds = 0 }) {
   if (![measuredSeconds, previousSeconds, overlapSeconds].every(Number.isFinite) || measuredSeconds <= 0 ||
       previousSeconds < 0 || overlapSeconds < 0 || (mode === 'continuation' && measuredSeconds <= overlapSeconds)) throw Error('invalid_duration');
@@ -62,4 +129,4 @@ function uniqueDuration({ mode, measuredSeconds, previousSeconds = 0, overlapSec
   if (mode === 'continuation') return previousSeconds + measuredSeconds - overlapSeconds;
   throw Error('unknown_output_mode');
 }
-module.exports = { inspectMedia, assembleContinuation, uniqueDuration, imageType, inspectReferenceImage };
+module.exports = { inspectMedia, inspectGuidedAudio, assembleContinuation, extractLastFrame, uniqueDuration, imageType, inspectReferenceImage };
