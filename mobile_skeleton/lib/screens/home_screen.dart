@@ -7,6 +7,7 @@ import 'ontology_detail_screen.dart';
 import 'video_analysis_screen.dart';
 import 'institutions_screen.dart';
 import 'synthetic_video_studio_screen.dart';
+import 'guided_video_screen.dart';
 import '../widgets/api_key_dialog.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -92,6 +93,27 @@ class _HomeScreenState extends State<HomeScreen> {
                 backgroundColor: AppColors.ink,
                 foregroundColor: Colors.white,
                 actions: [
+                  IconButton(
+                    key: const ValueKey('home-open-video-archive'),
+                    icon: const Icon(Icons.video_library_outlined, size: 20),
+                    tooltip: 'Üretilen Videolarım',
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const GuidedVideoScreen(
+                          request: {
+                            'requestVersion': '3.0',
+                            'behaviors': [
+                              {'behaviorId': 'D01', 'cardVersion': '0.2'},
+                            ],
+                            'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+                            'sceneContext': '',
+                          },
+                          accessKey: '',
+                          openArchiveOnStart: true,
+                        ),
+                      ),
+                    ),
+                  ),
                   IconButton(
                     icon: const Icon(Icons.key_outlined, size: 20),
                     tooltip: 'Gemini API Anahtarı',

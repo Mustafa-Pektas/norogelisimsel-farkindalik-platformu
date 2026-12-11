@@ -5,9 +5,11 @@ const { createHash, randomUUID } = require('node:crypto');
 const { validateRequest, loadCard, requestBehaviors } = require('./scenario_input_generation');
 const { describeAgeGroup } = require('./scenario_age_group');
 const { STAGING_LOCK, CARD_FILMING } = require('./video_staging');
-const { roomMapEn, flowPlanTr } = require('./video_scene_layout');
+const { objectsFor, flowPlanTr } = require('./video_scene_layout');
 const { extractLastFrame } = require('./video_media');
 
+const MAX_SEGMENT_SECONDS = 45;
+const MAX_TOTAL_SECONDS = 180;
 const timedCards = new Set(['D01', 'D02', 'D06', 'D07', 'D08']);
 const string = { type: 'string' };
 const integer = { type: 'integer' };
@@ -62,11 +64,81 @@ const WIDE_OPEN_V_FRAMING = [
   'Keep both faces sharp and evenly lit with full depth of field (no blurred caregiver, no cropped heads, no back-of-head view). Preserve identities, clothing, room, lighting, camera and object positions unless an action moves an object.',
 ].join(' ');
 
+function buildCueLines(cues, offsetS = 0) {
+  return cues.map(c => {
+    const s = c.start - offsetS;
+    const e = c.end - offsetS;
+    const o = c.observeUntil - offsetS;
+    const spoken = c.dialogue
+      ? ` The only dialogue is ${JSON.stringify(c.dialogue)} once in natural Turkish (spoken audio only, never render text or captions on screen).`
+      : '';
+    return `${s}–${e} s: ${c.action}${spoken}\n${e}–${o} s: ${c.response} Target: ${c.target}. Keep the observation uninterrupted.`;
+  });
+}
+
+function buildSegments(totalDuration, cues, setup) {
+  // Exact DP over [0, totalDuration]: every segment in [2, MAX_SEGMENT_SECONDS],
+  // never cuts any cue or observation window, minimizes segment count then sum of squares (most balanced).
+  const validCut = t => !cues.some(c => c.start < t && c.observeUntil > t);
+  const minSegs = new Array(totalDuration + 1).fill(Infinity);
+  const minCost = new Array(totalDuration + 1).fill(Infinity);
+  const prev = new Array(totalDuration + 1).fill(-1);
+  minSegs[0] = 0;
+  minCost[0] = 0;
+  for (let t = 2; t <= totalDuration; t++) {
+    if (!validCut(t)) continue;
+    const minP = Math.max(0, t - MAX_SEGMENT_SECONDS);
+    for (let p = minP; p <= t - 2; p++) {
+      if (minSegs[p] === Infinity) continue;
+      const segLen = t - p;
+      const candSegs = minSegs[p] + 1;
+      const candCost = minCost[p] + segLen * segLen;
+      if (candSegs < minSegs[t] || (candSegs === minSegs[t] && candCost < minCost[t])) {
+        minSegs[t] = candSegs;
+        minCost[t] = candCost;
+        prev[t] = p;
+      }
+    }
+  }
+  requireValue(minSegs[totalDuration] < Infinity, 'guided_timeline_invalid');
+  const ranges = [];
+  for (let cur = totalDuration; cur > 0; cur = prev[cur]) {
+    ranges.push({ startS: prev[cur], endS: cur });
+  }
+  ranges.reverse();
+  for (const cue of cues) {
+    requireValue(ranges.some(r => cue.start >= r.startS && cue.observeUntil <= r.endS), 'guided_timeline_invalid');
+  }
+  requireValue(ranges.every(r => r.endS - r.startS >= 2 && r.endS - r.startS <= MAX_SEGMENT_SECONDS), 'guided_timeline_invalid');
+  return ranges.map((range, index) => {
+    const duration = range.endS - range.startS;
+    const segCues = cues
+      .filter(c => c.start >= range.startS && c.observeUntil <= range.endS)
+      .map(c => ({
+        ...c,
+        start: c.start - range.startS,
+        end: c.end - range.startS,
+        observeUntil: c.observeUntil - range.startS,
+      }));
+    const header = index === 0
+      ? `Generate ${duration} seconds from the supplied opening image as one continuous natural shot.`
+      : `Continue seamlessly for ${duration} seconds from the supplied opening image (the exact final frame of segment ${index} of ${ranges.length}).`;
+    const bodyLines = segCues.length
+      ? ['Each event below occurs once. In gaps, continue quiet play without a new cue.', ...buildCueLines(segCues, 0)]
+      : ['Continue calm, natural play in the same room without introducing any new cue or speech.'];
+    const videoPrompt = [
+      header, setup, ...bodyLines,
+      'Sound: use only the specified dialogue at its designated times. Elsewhere no dialogue, music, narration or filler. No cuts, zoom, subtitles, captions, loop, repeated cue or object teleportation.',
+    ].join('\n');
+    return { index, startS: range.startS, endS: range.endS, duration, cues: segCues, videoPrompt };
+  });
+}
+
 function compilePlan(plan, request, seconds) {
   const selected = requestBehaviors(request);
   const behaviorIds = selected.map(ref => ref.behaviorId);
   const minimum = minimumDuration(request);
-  requireValue(plan && Number.isInteger(plan.duration) && plan.duration >= minimum && plan.duration <= 45 &&
+  requireValue(plan && Number.isInteger(plan.duration) && plan.duration >= minimum && plan.duration <= MAX_TOTAL_SECONDS &&
     (seconds == null || seconds === plan.duration), 'guided_duration_invalid');
   requireValue(['characters', 'environment', 'opening'].every(key => validText(plan[key]) &&
     !/\b(says?|speaks?|calls? out|whispers?|shouts?|dialogue|points? at|waves? at)\b/i.test(plan[key])) &&
@@ -77,7 +149,8 @@ function compilePlan(plan, request, seconds) {
   for (const cue of plan.cues) {
     requireValue(cue && remaining.delete(cue.behaviorId) &&
       [cue.start, cue.end, cue.observeUntil].every(Number.isInteger) && cue.start >= nextCueEarliest &&
-      cue.end > cue.start && cue.observeUntil >= cue.end + (timedCards.has(cue.behaviorId) ? 10 : 1) && cue.observeUntil <= plan.duration &&
+      cue.end > cue.start && cue.observeUntil >= cue.end + (timedCards.has(cue.behaviorId) ? 10 : 1) &&
+      cue.observeUntil <= plan.duration && cue.observeUntil - cue.start <= MAX_SEGMENT_SECONDS &&
       typeof cue.target === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} '-]{0,79}$/u.test(cue.target) &&
       typeof cue.dialogue === 'string' && cue.dialogue.length <= 120, 'guided_cue_invalid');
     const fixed = ['D01', 'D02'].includes(cue.behaviorId);
@@ -91,15 +164,23 @@ function compilePlan(plan, request, seconds) {
       target: cue.target, action, dialogue: cue.dialogue, response: fixed ? responseActions[cue.response] : cue.response });
     nextCueEarliest = cue.observeUntil;
   }
-  const roomMap = roomMapEn(behaviorIds);
+  // Preserve the user's own described primary toy rather than overwriting it with a default boat.
+  const extraProps = objectsFor(behaviorIds);
+  const roomMap = extraProps.length
+    ? `Room layout, unchanged in every frame: the child's primary play toy as described above; ${extraProps.map(o => o.en).join('; ')}.`
+    : 'Room layout, unchanged in every frame: keep only the exact play objects described in Setting and Initial pose.';
   const setup = `Characters: ${plan.characters}\nSetting: ${plan.environment}\nInitial pose and objects: ${plan.opening}\n${WIDE_OPEN_V_FRAMING}\n${roomMap}`;
-  return {
-    contractVersion: 2, duration: plan.duration, characters: plan.characters, environment: plan.environment, cues,
-    imagePrompt: `Create a single photorealistic opening photograph of this fictional scene.\n${setup}\nShow the state at time zero before any later action or cue. No text, watermark, split screen or collage.`,
-    videoPrompt: [`Generate ${plan.duration} seconds from the supplied opening image as one continuous natural shot.`, setup,
+  const segments = buildSegments(plan.duration, cues, setup);
+  const fullVideoPrompt = segments.length === 1
+    ? segments[0].videoPrompt
+    : [`Generate ${plan.duration} seconds across ${segments.length} seamless continuous segments.`, setup,
       'Each event below occurs once. In gaps, continue quiet play without a new cue.',
-      ...cues.map(c => `${c.start}–${c.end} s: ${c.action}${c.dialogue ? ` The only dialogue is ${JSON.stringify(c.dialogue)} once in natural Turkish.` : ''}\n${c.end}–${c.observeUntil} s: ${c.response} Target: ${c.target}. Keep the observation uninterrupted.`),
-      'Sound: use only the specified dialogue at its designated times. Elsewhere no dialogue, music, narration or filler. No cuts, zoom, subtitles, loop, repeated cue or object teleportation.'].join('\n'),
+      ...buildCueLines(cues, 0),
+      'Sound: use only the specified dialogue at its designated times. Elsewhere no dialogue, music, narration or filler. No cuts, zoom, subtitles, captions, loop, repeated cue or object teleportation.'].join('\n');
+  return {
+    contractVersion: 2, duration: plan.duration, characters: plan.characters, environment: plan.environment, cues, segments,
+    imagePrompt: `Create a single photorealistic opening photograph of this fictional scene.\n${setup}\nShow the state at time zero before any later action or cue. No text, watermark, split screen or collage.`,
+    videoPrompt: fullVideoPrompt,
   };
 }
 
@@ -113,15 +194,20 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
   const promptProvider = (env.VIDEO_PROMPT_PROVIDER || 'gemini').trim().toLowerCase();
   const imageProvider = (env.VIDEO_IMAGE_PROVIDER || 'gemini').trim().toLowerCase();
   const promptModel = env.VIDEO_PROMPT_MODEL || (promptProvider === 'openai' ? 'gpt-4.1' : 'gemini-3.6-flash');
-  const imageModel = env.VIDEO_IMAGE_MODEL || (imageProvider === 'openai' ? 'gpt-image-1' : 'gemini-3.1-flash-image');
+  const promptFallbackModels = (env.VIDEO_PROMPT_FALLBACK_MODELS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const imageModel = env.VIDEO_IMAGE_MODEL || (imageProvider === 'openai' ? 'gpt-image-1' : imageProvider === 'fal' ? 'fal-ai/flux-2-pro' : 'gemini-3.1-flash-image');
   const geminiKey = env.GEMINI_API_KEY?.trim();
   const openaiKey = env.OPENAI_API_KEY?.trim();
+  const falKey = env.FAL_KEY?.trim();
   const allowClientGeminiKey = env.VIDEO_GUIDED_ALLOW_CLIENT_GEMINI_KEY === 'true';
   const defaultProjectBudgetMinor = Math.min(10000, Math.max(100, Number(env.VIDEO_GUIDED_PROJECT_BUDGET_MINOR) || 1500));
   const maxImageGenerations = Math.min(8, Math.max(2, Number(env.VIDEO_GUIDED_MAX_IMAGE_ATTEMPTS) || 5));
   const maxContinuations = Math.min(6, Math.max(1, Number(env.VIDEO_GUIDED_MAX_CONTINUATIONS) || 3));
+  // Conservative ceiling for paid fal.ai FLUX.2 Pro 16:9 PNG ($0.03/MP -> <= $0.05 = 5 minor cents).
+  const falImageCostMinor = Math.max(1, Math.min(100, Number(env.VIDEO_IMAGE_COST_MINOR) || 5));
   const providerKeyFor = (provider, req) => {
     if (provider === 'openai') return validKey(openaiKey) ? openaiKey : null;
+    if (provider === 'fal') return validKey(falKey) ? falKey : null;
     if (provider === 'gemini') {
       if (validKey(geminiKey)) return geminiKey;
       const clientKey = allowClientGeminiKey ? req?.headers?.['x-gemini-api-key']?.toString()?.trim() : null;
@@ -130,11 +216,15 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     return null;
   };
   const aiStageEnabled = (provider, req) => {
-    if (provider === 'openai') return env.VIDEO_GUIDED_GEMINI_ENABLED === 'true' && Boolean(providerKeyFor('openai', req));
-    if (provider === 'gemini') return env.VIDEO_GUIDED_GEMINI_ENABLED === 'true' && Boolean(providerKeyFor('gemini', req));
+    if (provider === 'fal') {
+      return env.VIDEO_GUIDED_GEMINI_ENABLED === 'true' && Boolean(providerKeyFor('fal', req)) &&
+        !service.provider.simulated && service.guidedLive === true;
+    }
+    if (['openai', 'gemini'].includes(provider)) {
+      return env.VIDEO_GUIDED_GEMINI_ENABLED === 'true' && Boolean(providerKeyFor(provider, req));
+    }
     return false;
   };
-  const geminiEnabled = aiStageEnabled(promptProvider);
   const ffmpeg = { ffmpeg: env.VIDEO_FFMPEG, ffprobe: env.VIDEO_FFPROBE };
   const project = (req) => {
     const p = service.project(req.params.id, req.videoOwner);
@@ -200,6 +290,37 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     const usage = u ? { promptTokenCount: u.input_tokens ?? null, candidatesTokenCount: u.output_tokens ?? null } : null;
     return { base64: data, usage };
   }
+  async function falImage(model, promptText, req) {
+    const key = providerKeyFor('fal', req);
+    requireValue(env.VIDEO_GUIDED_GEMINI_ENABLED === 'true' && key, 'guided_gemini_disabled');
+    requireValue(!service.provider.simulated && service.guidedLive === true, 'guided_live_disabled');
+    requireValue(/^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+$/.test(model), 'guided_model_invalid');
+    const response = await fetchImpl(`https://fal.run/${model}`, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(85000),
+      headers: { Authorization: `Key ${key}`, 'Content-Type': 'application/json',
+        'X-Fal-No-Retry': '1', 'x-app-fal-disable-fallback': 'true' },
+      body: JSON.stringify({ prompt: promptText, image_size: 'landscape_16_9',
+        output_format: 'png', enable_safety_checker: true, sync_mode: false }),
+    });
+    requireValue(response.ok, `guided_fal_image_http_${response.status}`);
+    const result = await response.json();
+    const imgUrl = result.images?.[0]?.url;
+    requireValue(typeof imgUrl === 'string' && imgUrl.length > 0, 'guided_image_missing');
+    if (imgUrl.startsWith('data:image/')) {
+      const b64 = imgUrl.split(',')[1] || '';
+      requireValue(b64.length > 0 && b64.length <= 12 * 1024 * 1024, 'guided_image_missing');
+      return { bytes: Buffer.from(b64, 'base64'), usage: null };
+    }
+    const parsed = new URL(imgUrl);
+    requireValue(parsed.protocol === 'https:' &&
+      (parsed.hostname === 'fal.media' || parsed.hostname.endsWith('.fal.media') ||
+       parsed.hostname === 'storage.googleapis.com'), 'guided_image_missing');
+    const imgRes = await fetchImpl(parsed.href, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(45000) });
+    requireValue(imgRes.ok, `guided_fal_image_download_${imgRes.status}`);
+    const bytes = Buffer.from(await imgRes.arrayBuffer());
+    requireValue(bytes.length > 0 && bytes.length <= 8 * 1024 * 1024, 'guided_image_missing');
+    return { bytes, usage: null };
+  }
   async function runStage(p, name, { retry = false, regenerate = false, req } = {}, fn) {
     const provider = name === 'image' ? imageProvider : promptProvider;
     requireValue(aiStageEnabled(provider, req), 'guided_gemini_disabled');
@@ -217,6 +338,15 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       requireValue((canStartFresh || canRetry || canRegenerateImage) &&
         (attempt?.count ?? (state ? 1 : 0)) < maxCount && !current.attempts &&
         (name !== 'image' || (guided.planState === 'ready' && (canRegenerateImage || !current.referenceImage))), 'guided_stage_unavailable');
+      if (name === 'image' && provider === 'fal') {
+        service.checkProviderBinding(current);
+        requireValue(!service.provider.simulated && service.guidedLive === true, 'guided_live_disabled');
+        requireValue(current.reservedMinor + falImageCostMinor <= current.budgetMinor, 'budget_limit');
+        service.checkTotalBudget(falImageCostMinor);
+        current.reservedMinor += falImageCostMinor;
+        current.estimatedMinor += falImageCostMinor;
+        guided.falImageReservedMinor = (guided.falImageReservedMinor || 0) + falImageCostMinor;
+      }
       guided.stageAttempts ??= {};
       guided.stageAttempts[name] = { token, startedAt: Date.now(), count: (attempt?.count ?? (state ? 1 : 0)) + 1 };
       guided[name] = 'running';
@@ -236,6 +366,130 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     }
   }
 
+  // Automatic multi-segment orchestrator (for 46–180s videos): chains segments via exact last frame + FFmpeg stitch.
+  const advancingChains = new Set();
+  service.onOperationInspected = async (owner, op) => {
+    const segProject = service.project(op.project, owner);
+    const segChain = segProject.context?.guided?.autoChain;
+    if (!segChain || segChain.status !== 'running') return;
+    const rootId = segChain.rootProjectId || segProject.id;
+    if (advancingChains.has(rootId)) return;
+    advancingChains.add(rootId);
+    let createdChildId = null;
+    const syncChainState = (status, extra = {}) => {
+      service.tx(() => {
+        for (const pid of new Set([rootId, segProject.id, createdChildId].filter(Boolean))) {
+          const target = service.project(pid, owner);
+          if (target.context?.guided?.autoChain) {
+            Object.assign(target.context.guided.autoChain, { status, ...extra });
+            service.save(target);
+          }
+        }
+      });
+    };
+    try {
+      const root = service.project(rootId, owner);
+      const chain = root.context?.guided?.autoChain;
+      if (!chain || chain.status !== 'running' || root.cancelled) return;
+      const nextIndex = segChain.segmentIndex + 1;
+      const segments = root.context.guided.plan?.segments || [];
+      const segElapsed = op.data.elapsedMs || 0;
+      const totalElapsedMs = (chain.totalElapsedMs || 0) + segElapsed;
+      if (op.state === 'FAILED' || op.state === 'SUBMISSION_UNKNOWN') {
+        syncChainState('stopped', {
+          stopReason: op.state === 'SUBMISSION_UNKNOWN' ? 'segment_submission_unknown' : 'segment_provider_failed',
+          totalElapsedMs,
+        });
+        return;
+      }
+      const technicalOk = op.data.inspection?.technicalPassed === true && op.data.result?.mediaPath && op.data.result?.hash;
+      if (!technicalOk) {
+        syncChainState('stopped', { stopReason: 'segment_technical_failed', totalElapsedMs });
+        return;
+      }
+      if (nextIndex >= segments.length) {
+        syncChainState('completed', { latestProjectId: segProject.id, totalElapsedMs });
+        return;
+      }
+      // Guard against duplicate creation for the same nextIndex.
+      if (chain.segmentIds?.[nextIndex]) return;
+      const sourcePath = op.data.result.mediaPath;
+      const sourceHash = op.data.result.hash;
+      requireValue(fs.existsSync(sourcePath) &&
+        createHash('sha256').update(fs.readFileSync(sourcePath)).digest('hex') === sourceHash, 'source_content_changed');
+      const parentSeconds = op.data.result.technical?.durationSeconds || segProject.targetSeconds;
+      const nextSeg = segments[nextIndex];
+      const framePath = path.join(service.directory, 'reference', `chain-${rootId}-${nextIndex}-${randomUUID().slice(0, 8)}.png`);
+      fs.mkdirSync(path.dirname(framePath), { recursive: true });
+      const frameBytes = await extractLastFrame(sourcePath, framePath, ffmpeg);
+      const childId = randomUUID();
+      // Preserve global stitched-video cue timestamps for human/clinical review,
+      // while keeping nextSeg.videoPrompt segment-local for the provider call.
+      const stitchedCues = (root.context.guided.plan?.cues || [])
+        .filter(c => c.observeUntil <= nextSeg.endS);
+      const chainReservedSoFar = (chain.segmentIds || [rootId]).reduce((sum, segId) => {
+        try { return sum + (service.project(segId, owner).reservedMinor || 0); }
+        catch (_) { return sum; }
+      }, 0);
+      const child = service.create(owner, {
+        context: {
+          scenarioId: childId, planId: childId,
+          behaviorId: root.context.behaviorId, cardVersion: root.context.cardVersion, ageGroup: root.context.ageGroup,
+          characters: root.context.characters, environment: root.context.environment,
+          guided: {
+            request: root.context.guided.request, seconds: nextSeg.duration, minimum: 2, cardHash: root.context.guided.cardHash,
+            planState: 'ready', image: 'ready',
+            plan: { contractVersion: 2, duration: nextSeg.endS, segmentDuration: nextSeg.duration,
+              characters: root.context.characters, environment: root.context.environment, cues: stitchedCues,
+              imagePrompt: `Extracted final frame of segment ${nextIndex}.`, videoPrompt: nextSeg.videoPrompt },
+            continuationOf: { projectId: segProject.id, operationId: op.id, mediaPath: sourcePath,
+              hash: sourceHash, seconds: parentSeconds, depth: nextIndex },
+            autoChain: { status: 'running', rootProjectId: rootId, segmentIndex: nextIndex, totalSegments: segments.length, hiddenInArchive: true },
+          },
+        },
+        events: [{ id: childId, sceneId: childId, clipId: childId,
+          action: `Parça ${nextIndex + 1}/${segments.length} (${nextSeg.startS}–${nextSeg.endS} sn)`,
+          productionPrompt: nextSeg.videoPrompt }],
+        targetSeconds: nextSeg.duration, maxAttempts: 1,
+        budgetMinor: Math.max(0, root.budgetMinor - chainReservedSoFar),
+      });
+      createdChildId = child.id;
+      await service.setReferenceImage(owner, child.id, frameBytes, ffmpeg, 'last-frame-extracted');
+      service.tx(() => {
+        const r = service.project(rootId, owner);
+        r.context.guided.autoChain.segmentIds ??= [rootId];
+        r.context.guided.autoChain.segmentIds[nextIndex] = child.id;
+        r.context.guided.autoChain.currentIndex = nextIndex;
+        r.context.guided.autoChain.latestProjectId = child.id;
+        r.context.guided.autoChain.totalElapsedMs = totalElapsedMs;
+        service.save(r);
+        if (segProject.id !== rootId) {
+          const s = service.project(segProject.id, owner);
+          if (s.context?.guided?.autoChain) {
+            s.context.guided.autoChain.status = 'completed';
+            s.context.guided.autoChain.latestProjectId = child.id;
+            service.save(s);
+          }
+        }
+      });
+      const quote = service.quote(owner, child.id, { seconds: nextSeg.duration });
+      service.approve(owner, quote.id, quote.fingerprint);
+      const submittedOp = await service.submit(owner, quote.id);
+      if (submittedOp.state === 'SUBMISSION_UNKNOWN' || submittedOp.state === 'FAILED') {
+        syncChainState('stopped', {
+          stopReason: submittedOp.state === 'SUBMISSION_UNKNOWN' ? 'segment_submission_unknown' : 'segment_provider_failed',
+          totalElapsedMs,
+        });
+      }
+    } catch (error) {
+      try {
+        syncChainState('stopped', { stopReason: error?.code || 'chain_advance_failed' });
+      } catch (_) { /* ignore */ }
+    } finally {
+      advancingChains.delete(rootId);
+    }
+  };
+
   app.get(`${prefix}/guided/config`, route(req => ({
     geminiEnabled: aiStageEnabled(promptProvider, req),
     aiReady: aiStageEnabled(promptProvider, req) && aiStageEnabled(imageProvider, req),
@@ -243,8 +497,49 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       (promptProvider === 'gemini' || imageProvider === 'gemini'),
     promptProvider, imageProvider, promptModel, imageModel,
     liveEnabled: service.guidedLive === true,
-    maxImageGenerations, maxContinuations,
+    maxImageGenerations, maxContinuations, maxTotalSeconds: MAX_TOTAL_SECONDS,
   })));
+
+  // Archive list of all user's guided video projects (newest first), resolving multi-segment chains cleanly.
+  app.get(`${prefix}/guided/projects`, route(req => {
+    const rows = service.db.prepare('SELECT id, data FROM projects WHERE owner=? ORDER BY rowid DESC LIMIT 60').all(req.videoOwner);
+    const items = [];
+    for (const row of rows) {
+      const p = JSON.parse(row.data);
+      const guided = p.context?.guided;
+      if (!guided || p.cancelled || guided.autoChain?.hiddenInArchive) continue;
+      const latestId = guided.autoChain?.latestProjectId || p.id;
+      let latestSnap;
+      try { latestSnap = service.snapshot(req.videoOwner, latestId); }
+      catch (_) { latestSnap = service.snapshot(req.videoOwner, p.id); }
+      const lastOp = latestSnap.operations.at(-1) || null;
+      const startedAt = lastOp?.data?.submittedAt || lastOp?.approval?.at || p.referenceImage?.uploadedAt || null;
+      const completedAt = lastOp?.data?.completedAt || lastOp?.data?.inspection?.checkedAt || null;
+      const opElapsedMs = lastOp?.data?.elapsedMs ?? (startedAt && completedAt ? Math.max(0, completedAt - startedAt) : null);
+      const totalElapsedMs = guided.autoChain?.totalElapsedMs
+        ? guided.autoChain.totalElapsedMs + (guided.autoChain.status === 'running' ? 0 : 0)
+        : opElapsedMs;
+      items.push({
+        id: latestSnap.id,
+        rootProjectId: p.id,
+        state: lastOp?.state || latestSnap.state,
+        behaviors: (guided.request?.behaviors || []).map(b => b.behaviorId),
+        sceneContext: guided.request?.sceneContext || '',
+        plannedDurationS: guided.plan?.duration || p.targetSeconds,
+        actualDurationS: lastOp?.data?.result?.technical?.durationSeconds ?? null,
+        totalSegments: guided.autoChain?.totalSegments || guided.plan?.segments?.length || 1,
+        currentSegment: (guided.autoChain?.currentIndex ?? 0) + 1,
+        chainStatus: guided.autoChain?.status || null,
+        hasImage: Boolean(p.referenceImage),
+        hasVideo: Boolean(lastOp && ['REVIEW_REQUIRED', 'ACCEPTED'].includes(lastOp.state) && !latestSnap.simulated),
+        isContinuation: Boolean(guided.continuationOf),
+        createdAt: startedAt || p.referenceImage?.uploadedAt || null,
+        elapsedMs: totalElapsedMs,
+      });
+    }
+    return { projects: items };
+  }));
+
   app.post(`${prefix}/guided/projects`, route(async req => {
     const request = validateRequest(req.body.request);
     const seconds = req.body.seconds ?? null;
@@ -252,15 +547,15 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     requireValue(request.requestVersion === '3.0' && !request.production && !request.eventStructureVersion &&
       validText(request.sceneContext, 5000) && (request.additionalInstructions == null || request.additionalInstructions.length <= 2000), 'guided_request_invalid');
     const minimum = minimumDuration(request);
-    requireValue(minimum <= 45 && (seconds == null || (Number.isInteger(seconds) && seconds >= minimum && seconds <= 45)), 'guided_duration_invalid');
+    requireValue(minimum <= MAX_TOTAL_SECONDS && (seconds == null || (Number.isInteger(seconds) && seconds >= minimum && seconds <= MAX_TOTAL_SECONDS)), 'guided_duration_invalid');
     requireValue(Number.isSafeInteger(budgetMinor) && budgetMinor >= 0 && budgetMinor <= 10000, 'guided_budget_invalid');
     const card = await loadCard(request);
     const id = randomUUID();
     return service.create(req.videoOwner, { context: {
       scenarioId: id, planId: id, behaviorId: card.behaviorId, cardVersion: card.version, ageGroup: request.ageGroup,
-      characters: 'Pending', environment: 'Pending', guided: { request, seconds, minimum, cardHash: card.sha256 },
+      characters: 'Pending', environment: 'Pending', guided: { request, seconds, minimum, cardHash: card.sha256, createdAt: Date.now() },
     }, events: [{ id, sceneId: id, clipId: id, action: 'Pending', productionPrompt: 'Pending' }],
-    targetSeconds: seconds ?? Math.max(24, minimum), maxAttempts: 1, budgetMinor });
+    targetSeconds: seconds ?? Math.min(MAX_SEGMENT_SECONDS, Math.max(24, minimum)), maxAttempts: 1, budgetMinor });
   }));
   app.post(`${prefix}/guided/projects/:id/plan`, route(async req => {
     const p = project(req);
@@ -270,26 +565,40 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     const behaviorIds = requestBehaviors(request).map(ref => ref.behaviorId);
     const filmingGuidance = behaviorIds.filter(id => CARD_FILMING[id]).map(id => `${id}: ${CARD_FILMING[id]}`);
     const systemText = [
-      'Write a structured production plan for one continuous synthetic developmental-observation video. Use English for visual descriptions and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions.',
-      'Describe only static appearances and pose in characters, environment and opening. Keep identities and objects consistent. Position child and caregiver in an open V toward the camera so both faces stay visible in three-quarter views even when the child turns. The opening shows the scene before any cue. Use exactly one timed event per selected behavior, including spontaneous behaviors. Events and observation windows must be ordered and must not overlap. Use integer seconds, with the first event starting at or after second 2.',
+      'Write a structured production plan for a continuous synthetic developmental-observation video. Use English for visual descriptions and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions.',
+      'Describe only static appearances and pose in characters, environment and opening. Preserve the exact toys and objects requested in the user scenario (never replace requested blocks or cars with an unrequested toy boat). Keep identities and objects consistent. Position child and caregiver in an open V toward the camera so both faces stay visible in three-quarter views even when the child turns. The opening shows the scene before any cue. Use exactly one timed event per selected behavior, including spontaneous behaviors. Events and observation windows must be ordered and must not overlap. Use integer seconds, with the first event starting at or after second 2.',
       'D01, D02, D06, D07 and D08 need at least 10 uninterrupted seconds between end and observeUntil. Other cards need at least 1 second and should follow their stated card timing. For D01 and D02 use action="", response="orient", "remain" or "unclear", matching the scenario. Provide the intended caregiver or stationary object as a short target label. For D01 dialogue is exactly one fictional given name. For D02 it is exactly Bak. For the other cards use action and response for concrete visible motion and use empty dialogue where the card does not prescribe speech.',
     ].join('\n');
     const userText = JSON.stringify({
       scenario: request.sceneContext, additionalInstructions: request.additionalInstructions,
-      ageRange: describeAgeGroup(request.ageGroup), duration: seconds ?? { minimum, maximum: 45, preferred: Math.max(24, minimum) },
-      roomMap: roomMapEn(behaviorIds), flowGuidance: flowPlanTr(behaviorIds).text, filmingRequirements: filmingGuidance,
+      ageRange: describeAgeGroup(request.ageGroup), duration: seconds ?? { minimum, maximum: MAX_SEGMENT_SECONDS, preferred: Math.min(MAX_SEGMENT_SECONDS, Math.max(24, minimum)) },
+      flowGuidance: flowPlanTr(behaviorIds).text, filmingRequirements: filmingGuidance,
       cards: card.selectedCards, commonRules: card.commonRules,
     });
     return runStage(p, 'planState', { retry: req.body.retry === true, req }, async finish => {
-      let text, usage;
+      let text, usage, usedModel = promptModel;
       if (promptProvider === 'openai') {
         ({ text, usage } = await openaiPrompt(promptModel, systemText, userText, req));
       } else {
-        const response = await google(promptModel, {
-          systemInstruction: { parts: [{ text: systemText }] },
-          contents: [{ parts: [{ text: userText }] }],
-          generationConfig: { responseMimeType: 'application/json', responseJsonSchema: geminiSchema, maxOutputTokens: 5500 },
-        }, req);
+        const candidates = [promptModel, ...promptFallbackModels.filter(m => m !== promptModel)];
+        let response, lastError;
+        for (const candidateModel of candidates) {
+          try {
+            response = await google(candidateModel, {
+              systemInstruction: { parts: [{ text: systemText }] },
+              contents: [{ parts: [{ text: userText }] }],
+              generationConfig: { responseMimeType: 'application/json', responseJsonSchema: geminiSchema,
+                maxOutputTokens: 5500, thinkingConfig: { thinkingBudget: 512 } },
+            }, req);
+            usedModel = candidateModel;
+            lastError = null;
+            break;
+          } catch (err) {
+            lastError = err;
+            if (err?.code !== 'guided_gemini_http_503') throw err;
+          }
+        }
+        if (lastError) throw lastError;
         text = response.parts.map(part => part.text ?? '').join('');
         usage = response.usage;
       }
@@ -299,14 +608,15 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       catch (_) { requireValue(false, 'guided_plan_json_invalid'); }
       const plan = compilePlan(raw, request, seconds);
       return finish(current => {
-        current.targetSeconds = plan.duration;
+        const firstSeg = plan.segments[0];
+        current.targetSeconds = firstSeg.duration;
         current.context.characters = plan.characters;
         current.context.environment = plan.environment;
-        Object.assign(current.context.guided, { plan, planState: 'ready', promptProvider, promptModel, promptUsage: usage });
+        Object.assign(current.context.guided, { plan, planState: 'ready', promptProvider, promptModel: usedModel, promptUsage: usage });
         current.events[0].action = [
           ...plan.cues.map(c => `${c.behaviorId} · ${c.start}–${c.end} s: ${c.action} ${c.dialogue} · ${c.response} · Gözlem sonu: ${c.observeUntil} s`),
         ].join('\n');
-        current.events[0].productionPrompt = plan.videoPrompt;
+        current.events[0].productionPrompt = firstSeg.videoPrompt;
       });
     });
   }));
@@ -319,18 +629,24 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       const effectivePrompt = revisionNote
         ? `${basePrompt}\nVisual framing refinement for this opening photograph (keep the same identities, room, and static time-zero state without adding any cue or speech): ${revisionNote}`
         : basePrompt;
-      let base64, usage, origin;
+      let bytes, usage, origin;
       if (imageProvider === 'openai') {
-        ({ base64, usage } = await openaiImage(imageModel, effectivePrompt, req));
+        const res = await openaiImage(imageModel, effectivePrompt, req);
+        bytes = Buffer.from(res.base64, 'base64');
+        usage = res.usage;
         origin = 'openai-generated';
+      } else if (imageProvider === 'fal') {
+        ({ bytes, usage } = await falImage(imageModel, effectivePrompt, req));
+        origin = 'fal-generated';
       } else {
         const response = await google(imageModel, {
           contents: [{ parts: [{ text: effectivePrompt }] }],
           generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '16:9', imageSize: '1K' } },
         }, req);
         usage = response.usage;
-        base64 = response.parts.find(part => /^image\/(jpeg|png|webp)$/.test(part.inlineData?.mimeType ?? ''))?.inlineData?.data;
+        const base64 = response.parts.find(part => /^image\/(jpeg|png|webp)$/.test(part.inlineData?.mimeType ?? ''))?.inlineData?.data;
         requireValue(typeof base64 === 'string' && base64.length <= 12 * 1024 * 1024, 'guided_image_missing');
+        bytes = Buffer.from(base64, 'base64');
         origin = 'gemini-generated';
       }
       finish(current => {
@@ -340,14 +656,33 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
           current.context.guided.imageRevisions.push(revisionNote);
         }
       });
-      return service.setReferenceImage(p.owner, p.id, Buffer.from(base64, 'base64'), ffmpeg, origin,
+      return service.setReferenceImage(p.owner, p.id, bytes, ffmpeg, origin,
         { token, imageModel, imageProvider, regenerate });
     });
   }));
   // One-click production after opening-image approval: runs the exact same atomic quote -> approve -> submit guards.
+  // For multi-segment plans (>45s, up to 180s), initializes autoChain so subsequent segments advance automatically.
   app.post(`${prefix}/guided/projects/:id/produce`, route(async req => {
     const p = project(req);
     requireValue(p.context.guided.planState === 'ready' && p.referenceImage, 'guided_quote_not_ready');
+    const segments = p.context.guided.plan?.segments || [];
+    // Pre-check total ceiling budget across the entire multi-segment chain before starting segment 1.
+    if (segments.length > 1 && !service.provider.simulated) {
+      const chainCeiling = segments.reduce((sum, seg) => {
+        const spec = service.provider.spec('generate', seg.duration, null, seg.videoPrompt, p.referenceImage);
+        return sum + (spec.price?.ceilingMinor || 0);
+      }, 0);
+      requireValue(p.reservedMinor + chainCeiling <= p.budgetMinor, 'budget_limit');
+      service.checkTotalBudget(chainCeiling);
+    }
+    if (segments.length > 1 && !p.context.guided.autoChain) {
+      modify(p, current => {
+        current.context.guided.autoChain = {
+          status: 'running', rootProjectId: current.id, segmentIndex: 0, currentIndex: 0,
+          totalSegments: segments.length, latestProjectId: current.id, segmentIds: [current.id], totalElapsedMs: 0,
+        };
+      });
+    }
     const ops = service.db.prepare('SELECT id, state FROM operations WHERE project=? ORDER BY rowid').all(p.id);
     const last = ops.at(-1);
     if (last && ['SUBMITTING', 'RUNNING', 'CHECKING'].includes(last.state)) {
@@ -372,6 +707,43 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     await service.submit(req.videoOwner, opId);
     return service.snapshot(req.videoOwner, p.id);
   }));
+  // 1-click user acceptance for a technically passing guided video (researcher timestamped review remains available).
+  app.post(`${prefix}/guided/projects/:id/accept`, route(req => {
+    const p = project(req);
+    const note = sanitizeNote(req.body?.note, 400) || 'Kullanıcı tarafından onaylandı.';
+    return service.tx(() => {
+      const current = service.project(p.id, req.videoOwner);
+      requireValue(!current.cancelled, 'project_stopped');
+      const ops = service.db.prepare('SELECT id FROM operations WHERE project=? ORDER BY rowid').all(current.id)
+        .map(r => service.operation(r.id, req.videoOwner));
+      const last = ops.at(-1);
+      requireValue(last, 'guided_accept_not_ready');
+      if (last.state === 'ACCEPTED') return service.snapshot(req.videoOwner, current.id);
+      requireValue(last.state === 'REVIEW_REQUIRED' && last.data.inspection?.technicalPassed === true &&
+        last.data.result?.mediaPath && last.data.result?.hash, 'guided_accept_not_ready');
+      const t = last.data.result.technical;
+      const previous = last.quote.context?.guided?.continuationOf?.seconds || 0;
+      const version = {
+        id: randomUUID(), operationId: last.id, hash: last.data.result.hash, mediaPath: last.data.result.mediaPath,
+        inspectionId: last.data.inspection.id, technical: t, seconds: t.uniqueSeconds,
+        observed: { positions: { description: note }, continuity: note, completedEvents: [last.quote.eventId] },
+        timestamps: [{ eventId: last.quote.eventId, start: previous, end: t.uniqueSeconds, finding: note }],
+        simulated: current.simulated,
+        acceptance: { mode: 'user-quick-accept', clinicalGroundTruth: false, note },
+        addedStartSeconds: previous, eventId: last.quote.eventId,
+        clipIds: current.events.map(e => e.clipId),
+      };
+      current.accepted = version;
+      current.versions.push(version);
+      last.state = 'ACCEPTED';
+      last.data.inspection = { ...last.data.inspection, status: 'ACCEPTED', reviewedBy: req.videoOwner,
+        reviewedAt: service.now(), acceptance: version.acceptance };
+      current.state = 'COMPLETED';
+      service.update(last);
+      service.save(current);
+      return service.snapshot(req.videoOwner, current.id);
+    });
+  }));
   // Last-frame I2V continuation: requires human-accepted source, idempotently reuses existing continuation for duplicate requests,
   // extracts the exact final decodable frame via FFmpeg, runs linear-cost I2V, and auto-stitches via FFmpeg.
   app.post(`${prefix}/guided/projects/:id/continue`, route(async req => {
@@ -379,7 +751,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     const continuationPrompt = sanitizeNote(req.body?.continuationPrompt, 2000);
     const seconds = Number(req.body?.seconds);
     requireValue(continuationPrompt, 'guided_continuation_prompt_required');
-    requireValue(Number.isInteger(seconds) && seconds >= 2 && seconds <= 45, 'guided_duration_invalid');
+    requireValue(Number.isInteger(seconds) && seconds >= 2 && seconds <= MAX_SEGMENT_SECONDS, 'guided_duration_invalid');
     const depth = (parent.context.guided.continuationOf?.depth ?? 0) + 1;
     requireValue(depth <= maxContinuations, 'guided_continuation_limit');
     const claimToken = randomUUID();
@@ -406,7 +778,6 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       }
       requireValue(!(existing?.status === 'creating' && Date.now() - (existing.startedAt || 0) < 60000),
         'guided_continuation_in_progress');
-      // Prevent concurrent duplicate continuations from the same accepted source operation.
       const inFlight = Object.values(current.context.guided.continuations).some(entry =>
         entry.sourceOpId === sourceOp.id && entry.status === 'creating' && Date.now() - (entry.startedAt || 0) < 60000);
       requireValue(!inFlight, 'guided_continuation_in_progress');
@@ -425,8 +796,6 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     });
     if (claimed.existingChildId) {
       const existingChild = service.snapshot(req.videoOwner, claimed.existingChildId);
-      // If an earlier call created the continuation draft before a budget/preflight error (0 attempts, 0 operations),
-      // let a fresh explicit retry resume submission cleanly once budget is available — never duplicating once queued.
       if (req.body?.autoProduce !== false && existingChild.attempts === 0 && existingChild.operations.length === 0 &&
           !existingChild.cancelled) {
         const contParent = existingChild.context?.guided?.continuationOf;
@@ -460,7 +829,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
         `Setting: ${claimed.environment}`,
         WIDE_OPEN_V_FRAMING,
         `Next scene action: ${continuationPrompt}`,
-        'Preserve exact identities, clothing, room layout, camera angle, lighting and voice consistency. No cuts, zoom, subtitles, watermark or object teleportation.',
+        'Preserve exact identities, clothing, room layout, camera angle, lighting and voice consistency. No cuts, zoom, subtitles, captions, watermark or object teleportation.',
       ].join('\n');
       const child = service.create(req.videoOwner, {
         context: {
@@ -515,4 +884,4 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
   }));
 }
 
-module.exports = { installGuidedVideo, compilePlan, WIDE_OPEN_V_FRAMING };
+module.exports = { installGuidedVideo, compilePlan, buildSegments, WIDE_OPEN_V_FRAMING };

@@ -81,15 +81,49 @@ async function inspectGuidedAudio(file, cues, tools) {
   } catch (_) { return summary; }
 }
 
-async function assembleContinuation(source, continuation, destination, overlapSeconds, { ffmpeg, ffprobe }) {
+async function assembleContinuation(source, continuation, destination, overlapSeconds, { ffmpeg, ffprobe, seamlessJoin = false }) {
   if (!ffmpeg || !Number.isFinite(overlapSeconds) || overlapSeconds < 0) throw Error('invalid_assembly');
   // Re-encode both streams to one consistent timeline; never append a full-video output.
-  const tracks = await Promise.all([source, continuation].map(async file => {
-    const { stdout } = await run(ffprobe, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'json', file]);
-    return JSON.parse(stdout).streams.length > 0;
+  const infos = await Promise.all([source, continuation].map(async file => {
+    const { stdout } = await run(ffprobe, [
+      '-v', 'error', '-show_entries', 'stream=codec_type,width,height,r_frame_rate,avg_frame_rate,duration,channels',
+      '-show_entries', 'format=duration', '-of', 'json', file,
+    ]);
+    const parsed = JSON.parse(stdout);
+    const v = (parsed.streams || []).find(s => s.codec_type === 'video') || {};
+    const a = (parsed.streams || []).find(s => s.codec_type === 'audio') || null;
+    const rateStr = (v.avg_frame_rate && v.avg_frame_rate !== '0/0') ? v.avg_frame_rate : (v.r_frame_rate || '24/1');
+    const [num, den = 1] = String(rateStr).split('/').map(Number);
+    const fps = (Number.isFinite(num) && Number.isFinite(den) && den > 0 && num > 0) ? num / den : 24;
+    const duration = Number(v.duration) || Number(parsed.format?.duration) || 0;
+    return { hasAudio: Boolean(a), channels: a?.channels || 0, width: Number(v.width) || 0, height: Number(v.height) || 0, fps, duration };
   }));
-  if (tracks[0] !== tracks[1]) throw Error('audio_track_discontinuity');
-  const audio = tracks[0];
+  if (infos[0].hasAudio !== infos[1].hasAudio) throw Error('audio_track_discontinuity');
+  const audio = infos[0].hasAudio;
+  // For last-frame I2V continuations, drop the duplicate opening frame of the next clip and apply a
+  // subtle 160ms video+audio crossfade to eliminate 1-frame micro-stutter, exposure jump, and audio pop.
+  const fadeSec = 0.16;
+  const canSeamless = seamlessJoin && overlapSeconds === 0 && infos[0].duration >= 1.0 && infos[1].duration >= 1.0 &&
+    infos[0].width > 0 && infos[0].height > 0;
+  if (canSeamless) {
+    const fps = Math.max(12, Math.min(60, Math.round(infos[0].fps || 24)));
+    const frameSec = 1 / fps;
+    const offset = Math.max(0.1, infos[0].duration - fadeSec);
+    const chLayout = infos[0].channels === 1 ? 'mono' : 'stereo';
+    const vPrep0 = `[0:v]fps=${fps},scale=${infos[0].width}:${infos[0].height}:flags=lanczos,setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v0]`;
+    const vPrep1 = `[1:v]fps=${fps},scale=${infos[0].width}:${infos[0].height}:flags=lanczos,setsar=1,format=yuv420p,trim=start_frame=1,settb=AVTB,setpts=PTS-STARTPTS[v1]`;
+    const vBlend = `[v0][v1]xfade=transition=fade:duration=${fadeSec.toFixed(3)}:offset=${offset.toFixed(3)},format=yuv420p[v]`;
+    const filter = audio
+      ? `${vPrep0};${vPrep1};${vBlend};` +
+        `[0:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=${chLayout},asetpts=PTS-STARTPTS[a0];` +
+        `[1:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=${chLayout},atrim=start=${frameSec.toFixed(4)},asetpts=PTS-STARTPTS[a1];` +
+        `[a0][a1]acrossfade=d=${fadeSec.toFixed(3)}:c1=tri:c2=tri[a]`
+      : `${vPrep0};${vPrep1};${vBlend}`;
+    await run(ffmpeg, ['-nostdin', '-y', '-i', source, '-i', continuation,
+      '-filter_complex', filter, '-map', '[v]', ...(audio ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '128k'] : ['-an']),
+      '-c:v', 'libx264', '-crf', '18', '-preset', 'veryfast', destination], { timeout: 180000 });
+    return destination;
+  }
   const filter = `[0:v]setpts=PTS-STARTPTS[v0];[1:v]trim=start=${overlapSeconds},setpts=PTS-STARTPTS[v1];` +
     (audio ? `[0:a]asetpts=PTS-STARTPTS[a0];[1:a]atrim=start=${overlapSeconds},asetpts=PTS-STARTPTS[a1];[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]` :
       '[v0][v1]concat=n=2:v=1:a=0[v]');

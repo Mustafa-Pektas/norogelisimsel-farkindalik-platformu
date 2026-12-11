@@ -20,7 +20,13 @@ function inspectCandidate(project, quote, result, now = Date.now()) {
   add('decode', t.decodable === true, 'Video hatasız çözülebilmeli.');
   add('format', [t.fps, t.width, t.height].every(x => Number.isFinite(x) && x > 0) &&
     Number.isInteger(t.audioChannels) && t.audioChannels >= 0, 'FPS, boyut ve ses bilgileri ölçülmüş olmalı.');
-  if (quote.context?.guided?.plan?.cues?.some(c => c.dialogue)) {
+  const guidedPlan = quote.context?.guided?.plan;
+  const activeCues = !Array.isArray(guidedPlan?.cues) ? [] : (
+    Array.isArray(guidedPlan.segments) && guidedPlan.segments.length > 1 && !quote.context?.guided?.continuationOf
+      ? guidedPlan.cues.filter(c => c.observeUntil <= guidedPlan.segments[0].endS)
+      : guidedPlan.cues
+  );
+  if (activeCues.some(c => c.dialogue)) {
     add('audioTrack', t.audioChannels > 0, 'Planlanan sesli uyaran için videoda ses kanalı bulunmalı.');
     if (result.audioEvidence?.silent != null) {
       add('audibleCue', !result.audioEvidence.silent, 'Planlanan sesli uyaran için ses kaydı tamamen sessiz olmamalı.');
@@ -29,9 +35,10 @@ function inspectCandidate(project, quote, result, now = Date.now()) {
   const previous = source?.seconds || quote.context?.guided?.continuationOf?.seconds || 0;
   const expectedTotal = previous + quote.requestedSeconds;
   const frameTolerance = t.fps > 0 ? 1 / t.fps : 0;
+  const lowerTolerance = quote.context?.guided?.continuationOf ? Math.max(0.35, frameTolerance) : frameTolerance;
   add('duration', Number.isFinite(t.durationSeconds) && Number.isFinite(t.uniqueSeconds) &&
     t.durationSeconds >= t.uniqueSeconds && t.uniqueSeconds > previous &&
-    (!quote.context?.guided || t.uniqueSeconds >= expectedTotal - frameTolerance) &&
+    (!quote.context?.guided || t.uniqueSeconds >= expectedTotal - lowerTolerance) &&
     t.uniqueSeconds <= expectedTotal + (quote.durationToleranceSeconds ?? 0.25),
   'Gerçek ek süre pozitif olmalı; geçmiş video ikinci kez sayılmamalı.');
   add('freeze', t.freezeChecked === true && t.freezeDetected !== true,
@@ -54,7 +61,7 @@ function inspectCandidate(project, quote, result, now = Date.now()) {
   ]) checks.push({ id, status: 'REVIEW_REQUIRED', message });
   return { id: randomUUID(), version: 1, operationId: quote.id, outputHash: result.hash || null,
     expectedAction: project.events.find(e => e.id === quote.eventId)?.action,
-    behaviorTargets: quote.context?.guided?.plan?.contractVersion === 2 ? quote.context.guided.plan.cues : [],
+    behaviorTargets: guidedPlan?.contractVersion === 2 ? activeCues : [],
     audioEvidence: result.audioEvidence ?? null,
     observedSourceState: source?.observed || null,
     sourceHash: quote.sourceHash, sourceVersion: quote.sourceVersion, eventId: quote.eventId,

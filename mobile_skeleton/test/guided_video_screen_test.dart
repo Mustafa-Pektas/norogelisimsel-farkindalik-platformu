@@ -466,4 +466,128 @@ void main() {
       ]);
     },
   );
+
+  testWidgets(
+    'GuidedVideoScreen opens archive list, shows generation elapsed time, and supports 1-click quick accept',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      var accepted = false;
+      http.Response jsonOk(Object data) => http.Response.bytes(
+        utf8.encode(jsonEncode(data)),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+      Map<String, dynamic> projPayload() => {
+        'id': 'proj-arch',
+        'state': accepted ? 'COMPLETED' : 'REVIEW_REQUIRED',
+        'simulated': false,
+        'attempts': 1,
+        'referenceImage': {'hash': 'h-arch', 'origin': 'fal-generated'},
+        'context': {
+          'guided': {
+            'request': {'sceneContext': 'Arşivdeki 15 sn video.'},
+            'planState': 'ready',
+            'image': 'ready',
+            'plan': {
+              'duration': 15,
+              'imagePrompt': 'Opening',
+              'videoPrompt': 'Video',
+              'cues': [],
+            },
+          },
+        },
+        'operations': [
+          {
+            'id': 'op-arch',
+            'state': accepted ? 'ACCEPTED' : 'REVIEW_REQUIRED',
+            'quote': {'eventId': 'ev-1'},
+            'data': {
+              'elapsedMs': 366000,
+              'result': {
+                'technical': {'durationSeconds': 15.0},
+              },
+              'inspection': {
+                'id': 'insp-1',
+                'technicalPassed': true,
+                'checks': [],
+              },
+            },
+          },
+        ],
+      };
+      final client = MockClient((req) async {
+        if (req.url.path.endsWith('/guided/config')) {
+          return jsonOk({'geminiEnabled': true, 'aiReady': true});
+        }
+        if (req.url.path.endsWith('/guided/projects') && req.method == 'GET') {
+          return jsonOk({
+            'projects': [
+              {
+                'id': 'proj-arch',
+                'state': 'REVIEW_REQUIRED',
+                'behaviors': ['D01'],
+                'sceneContext': 'Arşivdeki 15 sn video.',
+                'plannedDurationS': 15,
+                'actualDurationS': 15.0,
+                'hasVideo': true,
+                'elapsedMs': 366000,
+              },
+            ],
+          });
+        }
+        if (req.url.path.endsWith('/reference-image')) {
+          return http.Response.bytes(
+            base64Decode(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=',
+            ),
+            200,
+            headers: {'content-type': 'image/png'},
+          );
+        }
+        if (req.url.path.endsWith('/accept')) {
+          accepted = true;
+          return jsonOk(projPayload());
+        }
+        return jsonOk(projPayload());
+      });
+      tester.view.physicalSize = const Size(1000, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: GuidedVideoScreen(
+            request: const {
+              'requestVersion': '3.0',
+              'behaviors': [
+                {'behaviorId': 'D01', 'cardVersion': '0.2'},
+              ],
+              'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+              'sceneContext': 'Evde oyun.',
+            },
+            accessKey: 'test-key',
+            client: client,
+            resolveServerUrl: () async => 'http://127.0.0.1:8000',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('guided-open-archive')));
+      await tester.pumpAndSettle();
+      expect(find.text('Arşivdeki 15 sn video.'), findsOneWidget);
+      await tester.tap(find.text('Arşivdeki 15 sn video.'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('6 dk 06 sn'), findsOneWidget);
+      expect(find.byKey(const ValueKey('guided-quick-accept')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('guided-quick-accept')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('guided-continue-section')),
+        findsOneWidget,
+      );
+    },
+  );
 }

@@ -87,7 +87,7 @@ function runtime(env, directory, findSource, { fetchImpl = fetch } = {}) {
       parameters: (seconds, source, referenceImage) => {
         let image;
         if (type === 'generate') {
-          if (!referenceImage?.mediaPath || !['user-upload', 'gemini-generated', 'openai-generated', 'last-frame-extracted'].includes(referenceImage.origin)) throw Error('reference_image_required');
+          if (!referenceImage?.mediaPath || !['user-upload', 'gemini-generated', 'openai-generated', 'fal-generated', 'last-frame-extracted'].includes(referenceImage.origin)) throw Error('reference_image_required');
           const bytes = fs.readFileSync(referenceImage.mediaPath);
           if (require('node:crypto').createHash('sha256').update(bytes).digest('hex') !== referenceImage.hash) throw Error('reference_image_changed');
           image = 'data:' + referenceImage.mimeType + ';base64,' + bytes.toString('base64');
@@ -129,7 +129,7 @@ function runtime(env, directory, findSource, { fetchImpl = fetch } = {}) {
           }
           const stitchedPath = path.join(mediaDir, q.id + '-stitched.mp4');
           await assembleContinuation(parent.mediaPath, downloaded.mediaPath, stitchedPath, 0,
-            { ffmpeg: env.VIDEO_FFMPEG, ffprobe: env.VIDEO_FFPROBE });
+            { ffmpeg: env.VIDEO_FFMPEG, ffprobe: env.VIDEO_FFPROBE, seamlessJoin: true });
           mediaPath = stitchedPath;
         }
         technical = await inspectMedia(mediaPath, { ffmpeg: env.VIDEO_FFMPEG, ffprobe: env.VIDEO_FFPROBE });
@@ -137,8 +137,14 @@ function runtime(env, directory, findSource, { fetchImpl = fetch } = {}) {
         technical = { passed: false, decodable: false,
           findings: ['Video çözümlenemedi veya devam parçası birleştirilemedi. Son kabul edilmiş video korundu.'] };
       }
-      const audioEvidence = q.context?.guided?.plan && technical.audioChannels > 0
-        ? await inspectGuidedAudio(mediaPath, q.context.guided.plan.cues, { ffmpeg: env.VIDEO_FFMPEG,
+      const guidedPlan = q.context?.guided?.plan;
+      const activeCues = !Array.isArray(guidedPlan?.cues) ? [] : (
+        Array.isArray(guidedPlan.segments) && guidedPlan.segments.length > 1 && !q.context?.guided?.continuationOf
+          ? guidedPlan.cues.filter(c => c.observeUntil <= guidedPlan.segments[0].endS)
+          : guidedPlan.cues
+      );
+      const audioEvidence = guidedPlan && technical.audioChannels > 0
+        ? await inspectGuidedAudio(mediaPath, activeCues, { ffmpeg: env.VIDEO_FFMPEG,
           python: env.VIDEO_ASR_PYTHON, model: env.VIDEO_ASR_MODEL }) : null;
       return { mediaPath, hash: require('node:crypto').createHash('sha256').update(fs.readFileSync(mediaPath)).digest('hex'),
         integrityHash: require('node:crypto').createHash('sha256').update(fs.readFileSync(mediaPath).toString('base64')).digest('hex'),

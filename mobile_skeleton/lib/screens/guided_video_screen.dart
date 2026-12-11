@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player/video_player.dart';
 
 import '../services/llm_rag_service.dart';
 import '../services/server_api_service.dart';
@@ -18,6 +19,7 @@ class GuidedVideoScreen extends StatefulWidget {
     super.key,
     required this.request,
     required this.accessKey,
+    this.openArchiveOnStart = false,
     this.client,
     this.resolveServerUrl,
     this.pickImage,
@@ -25,6 +27,7 @@ class GuidedVideoScreen extends StatefulWidget {
 
   final Map<String, dynamic> request;
   final String accessKey;
+  final bool openArchiveOnStart;
   final http.Client? client;
   final Future<String> Function()? resolveServerUrl;
   final Future<XFile?> Function()? pickImage;
@@ -34,7 +37,12 @@ class GuidedVideoScreen extends StatefulWidget {
 }
 
 class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
-  late final _key = TextEditingController(text: widget.accessKey);
+  static String _sessionAccessKey = '';
+  late final _key = TextEditingController(
+    text: widget.accessKey.trim().isNotEmpty
+        ? widget.accessKey.trim()
+        : _sessionAccessKey,
+  );
   final _duration = TextEditingController();
   final _revisionNote = TextEditingController();
   final _continuationPrompt = TextEditingController();
@@ -45,13 +53,28 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   String? _error;
   String? _activity;
   Timer? _timer;
+  Timer? _elapsedTicker;
   bool _autoImage = true;
   bool _needsAccessKey = false;
   bool _configLoaded = false;
   bool _serverAllowsClientGeminiKey = false;
+  bool _pollingInFlight = false;
   int _maxImageGenerations = 5;
+  int _maxTotalSeconds = 180;
+  String? _cachedImageKey;
+  Future<Map<String, dynamic>>? _cachedImageFuture;
 
   static const _timedBehaviors = {'D01', 'D02', 'D06', 'D07', 'D08'};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openArchiveOnStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openArchive();
+      });
+    }
+  }
 
   int get _minimumSeconds =>
       (widget.request['behaviors'] as List? ?? []).fold<int>(
@@ -71,6 +94,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
         ? operations!.last as Map<String, dynamic>
         : null;
   }
+
+  Map? get _autoChain => _project?['context']?['guided']?['autoChain'] as Map?;
 
   int get _activeStep {
     final op = _operation;
@@ -93,7 +118,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   }
 
   bool _isSubmitting(Object? state) =>
-      ['SUBMITTING', 'RUNNING', 'CHECKING'].contains(state);
+      ['SUBMITTING', 'RUNNING', 'CHECKING'].contains(state) ||
+      _autoChain?['status'] == 'running';
 
   bool _canRetryStage(Map? guided, String stage) {
     final status = guided?[stage];
@@ -118,6 +144,36 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
         !_isSubmitting(_operation?['state']);
   }
 
+  String _formatElapsed(int totalSeconds) {
+    final safe = totalSeconds < 0 ? 0 : totalSeconds;
+    final mins = safe ~/ 60;
+    final secs = safe % 60;
+    if (mins == 0) return '$secs sn';
+    return '$mins dk ${secs.toString().padLeft(2, '0')} sn';
+  }
+
+  int? _elapsedGenerationSeconds(Map<String, dynamic>? op) {
+    if (op == null) return null;
+    final chain = _autoChain;
+    if (chain != null && chain['status'] != 'running') {
+      final chainTotal = chain['totalElapsedMs'] as num?;
+      if (chainTotal != null && chainTotal > 0) {
+        return (chainTotal / 1000).round();
+      }
+    }
+    final data = op['data'] as Map?;
+    final direct = data?['elapsedMs'] as num?;
+    if (direct != null && direct >= 0) return (direct / 1000).round();
+    final started =
+        (data?['submittedAt'] as num?) ?? (op['approval']?['at'] as num?);
+    if (started == null) return null;
+    final finished =
+        (data?['completedAt'] as num?) ??
+        (data?['inspection']?['checkedAt'] as num?);
+    final endMs = finished ?? DateTime.now().millisecondsSinceEpoch;
+    return ((endMs - started) / 1000).round().clamp(0, 86400);
+  }
+
   Future<Uri> _url(String route) async {
     final base = await (widget.resolveServerUrl ?? ServerApiService.getBaseUrl)();
     final server = Uri.parse(base);
@@ -133,6 +189,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
 
   Future<Map<String, String>> _headers({bool includeGeminiKey = false}) async {
     final key = _key.text.trim();
+    if (key.isNotEmpty) _sessionAccessKey = key;
     String? geminiKey;
     if (includeGeminiKey && _serverAllowsClientGeminiKey) {
       geminiKey = (await LlmRagService.getApiKey())?.trim();
@@ -148,7 +205,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     'video_access_required' =>
       'Sunucu oturum anahtarı gerekiyor. Aşağıdaki bağlantı ayarından anahtarı girip tekrar deneyin.',
     'guided_duration_invalid' =>
-      'Süre 2–45 saniye arasında olmalı ve seçilen davranışların gözlem pencerelerine yetmeli.',
+      'Süre 2–$_maxTotalSeconds saniye arasında olmalı ve seçilen davranışların gözlem pencerelerine yetmeli.',
     'guided_gemini_disabled' =>
       'Sunucuda senaryo ve başlangıç görseli hazırlığı henüz etkin değil.',
     'guided_cue_invalid' ||
@@ -170,6 +227,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       'Bu adım şu anda devam ediyor veya deneme sınırına ulaşıldı.',
     'guided_behavior_evidence_required' =>
       'Her davranışın gözlem zamanını ve bulgusunu girin.',
+    'guided_accept_not_ready' =>
+      'Video teknik denetimden geçmeden onaylanamaz.',
     'guided_retry_unavailable' =>
       'Bu video için tekrar deneme hakkı kullanıldı. Yeni çalışma başlatabilirsiniz.',
     'guided_continuation_prompt_required' =>
@@ -178,7 +237,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       'Bu video için en fazla devam sayısına ulaşıldı.',
     'guided_continuation_source_required' ||
     'guided_continuation_review_required' =>
-      'Devam etmek için önce mevcut videoyu izleyip onaylayın.',
+      'Devam etmek için önce mevcut videoyu onaylayın.',
     'guided_continuation_in_progress' =>
       'Bu video için devam isteği zaten hazırlanıyor. Kısa süre sonra yenileyin.',
     'expired_or_cancelled' => 'Oturum süresi doldu veya çalışma durduruldu.',
@@ -227,9 +286,44 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   Future<void> _readProject() async {
     final id = _id;
     if (id == null) return;
-    final project = await _request('/projects/$id');
+    var project = await _request('/projects/$id');
+    // Follow multi-segment auto-chain transparently to the latest active/stitched segment.
+    final latestId =
+        project['context']?['guided']?['autoChain']?['latestProjectId']
+            as String?;
+    if (latestId != null && latestId != id) {
+      _id = latestId;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(await _storageKey(), latestId);
+      project = await _request('/projects/$latestId');
+    }
     if (!mounted) return;
     setState(() => _project = project);
+    _syncElapsedTicker();
+  }
+
+  void _syncElapsedTicker() {
+    final active = _isSubmitting(_operation?['state']);
+    if (active && _elapsedTicker == null) {
+      _elapsedTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted && _isSubmitting(_operation?['state'])) {
+          setState(() {});
+        } else {
+          _elapsedTicker?.cancel();
+          _elapsedTicker = null;
+        }
+      });
+    } else if (!active && _elapsedTicker != null) {
+      _elapsedTicker?.cancel();
+      _elapsedTicker = null;
+    }
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    _schedulePoll();
+    _syncElapsedTicker();
   }
 
   Future<void> _work(
@@ -266,23 +360,73 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       if (mounted) {
         setState(() => _activity = null);
         if (retryPoll) _schedulePoll();
+        _syncElapsedTicker();
       }
     }
   }
 
   void _schedulePoll() {
     final op = _operation;
-    if (op == null || !['RUNNING', 'CHECKING'].contains(op['state'])) return;
-    _timer = Timer(const Duration(seconds: 4), () {
-      if (mounted) {
-        _work('Video hazırlanıyor…', () async {
-          if (_project?['simulated'] == true) {
-            await _request('/operations/${op['id']}/poll', body: {});
-          }
-          await _readProject();
-        }, polling: true);
+    final chainRunning = _autoChain?['status'] == 'running';
+    if (!chainRunning &&
+        (op == null || !['RUNNING', 'CHECKING'].contains(op['state']))) {
+      return;
+    }
+    _timer?.cancel();
+    _timer = Timer(const Duration(seconds: 4), _pollSilently);
+  }
+
+  Future<void> _pollSilently() async {
+    if (!mounted || _pollingInFlight || _activity != null) {
+      if (mounted) _schedulePoll();
+      return;
+    }
+    final op = _operation;
+    final chainRunning = _autoChain?['status'] == 'running';
+    if (!chainRunning &&
+        (op == null || !['RUNNING', 'CHECKING'].contains(op['state']))) {
+      return;
+    }
+    _pollingInFlight = true;
+    try {
+      if (op != null && _project?['simulated'] == true) {
+        await _request('/operations/${op['id']}/poll', body: {});
       }
-    });
+      final id = _id;
+      if (id != null) {
+        var project = await _request('/projects/$id');
+        final latestId =
+            project['context']?['guided']?['autoChain']?['latestProjectId']
+                as String?;
+        if (latestId != null && latestId != id) {
+          _id = latestId;
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(await _storageKey(), latestId);
+          project = await _request('/projects/$latestId');
+        }
+        if (mounted && jsonEncode(project) != jsonEncode(_project)) {
+          setState(() => _project = project);
+          _syncElapsedTicker();
+        }
+      }
+    } catch (_) {
+      // Keep current screen steady; next poll cycle retries silently.
+    } finally {
+      _pollingInFlight = false;
+      if (mounted) _schedulePoll();
+    }
+  }
+
+  Future<Map<String, dynamic>> _referenceImageData(String hash) {
+    final cacheKey = '$_id:$hash:${_key.text.trim().hashCode}';
+    if (_cachedImageKey != cacheKey || _cachedImageFuture == null) {
+      _cachedImageKey = cacheKey;
+      _cachedImageFuture = Future(() async => {
+        'url': await _url('/projects/$_id/reference-image'),
+        'headers': await _headers(),
+      });
+    }
+    return _cachedImageFuture!;
   }
 
   Future<Map<String, dynamic>> _syncConfig() async {
@@ -292,21 +436,26 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     if (config['maxImageGenerations'] is int) {
       _maxImageGenerations = config['maxImageGenerations'] as int;
     }
+    if (config['maxTotalSeconds'] is int) {
+      _maxTotalSeconds = config['maxTotalSeconds'] as int;
+    }
     return config;
   }
 
   Future<void> _prepare() async {
     final text = _duration.text.trim();
     final seconds = int.tryParse(text);
-    if (_minimumSeconds > 45) {
-      throw const FormatException(
-        'Seçilen davranışların gözlem pencereleri tek 45 saniyelik çekime sığmıyor. İlk çekimde daha az davranış seçip ardından "Son Kareden Devam Et" ile uzatabilirsiniz.',
+    if (_minimumSeconds > _maxTotalSeconds) {
+      throw FormatException(
+        'Seçilen davranışların gözlem pencereleri $_maxTotalSeconds saniyeye sığmıyor.',
       );
     }
     if (text.isNotEmpty &&
-        (seconds == null || seconds < _minimumSeconds || seconds > 45)) {
+        (seconds == null ||
+            seconds < _minimumSeconds ||
+            seconds > _maxTotalSeconds)) {
       throw FormatException(
-        'Süreyi boş bırakın veya $_minimumSeconds–45 arasında tam saniye girin.',
+        'Süreyi boş bırakın veya $_minimumSeconds–$_maxTotalSeconds arasında tam saniye girin.',
       );
     }
     final config = await _syncConfig();
@@ -375,7 +524,27 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       '/guided/projects/$_id/produce',
       body: {if (retry) 'retry': true},
     );
-    if (mounted) setState(() => _project = updated);
+    if (mounted) {
+      setState(() => _project = updated);
+      _syncElapsedTicker();
+    }
+  }
+
+  Future<void> _quickAccept() async {
+    final updated = await _request(
+      '/guided/projects/$_id/accept',
+      body: {'note': 'Kullanıcı videoyu izleyip onayladı.'},
+    );
+    if (mounted) {
+      setState(() => _project = updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Video onaylandı. Artık indirebilir veya son kareden uzatabilirsiniz.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _continueFromLastFrame() async {
@@ -404,7 +573,139 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     await prefs.setString(await _storageKey(), childId);
     _id = childId;
     _continuationPrompt.clear();
-    if (mounted) setState(() => _project = child);
+    if (mounted) {
+      setState(() => _project = child);
+      _syncElapsedTicker();
+    }
+  }
+
+  Future<void> _openArchive() async {
+    List<Map<String, dynamic>>? items;
+    await _work('Video arşivi yükleniyor…', () async {
+      final res = await _request('/guided/projects');
+      items = (res['projects'] as List? ?? []).cast<Map<String, dynamic>>();
+    });
+    if (!mounted || items == null) return;
+    final archiveItems = items!;
+    final selectedId = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const AppSectionHeader(
+                title: 'Üretilen Videolarım',
+                subtitle:
+                    'Sunucuda kayıtlı tüm video çalışmalarınızı buradan tekrar açıp izleyebilirsiniz.',
+              ),
+              if (archiveItems.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Text(
+                    'Henüz kayıtlı bir video çalışması yok.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.inkMuted),
+                  ),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 420),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: archiveItems.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final item = archiveItems[i];
+                      final behaviors = (item['behaviors'] as List? ?? [])
+                          .join(', ');
+                      final dur =
+                          item['actualDurationS'] ?? item['plannedDurationS'];
+                      final durLabel = dur is num
+                          ? '${dur.toStringAsFixed(0)} sn'
+                          : '—';
+                      final elapsedMs = item['elapsedMs'] as num?;
+                      final elapsedLabel = elapsedMs != null
+                          ? ' · ${_formatElapsed((elapsedMs / 1000).round())}'
+                          : '';
+                      final st = item['state'] as String? ?? '';
+                      final statusLabel = switch (st) {
+                        'ACCEPTED' || 'COMPLETED' => 'Onaylandı',
+                        'REVIEW_REQUIRED' => 'Hazır',
+                        'RUNNING' || 'CHECKING' || 'SUBMITTING' => 'Üretiliyor',
+                        'SUBMISSION_UNKNOWN' => 'Gönderim Belirsiz',
+                        'FAILED' => 'Başarısız',
+                        _ => 'Taslak',
+                      };
+                      final statusColor = switch (st) {
+                        'ACCEPTED' || 'COMPLETED' || 'REVIEW_REQUIRED' =>
+                          AppColors.emerald,
+                        'RUNNING' || 'CHECKING' || 'SUBMITTING' =>
+                          AppColors.primary,
+                        'SUBMISSION_UNKNOWN' => AppColors.amber,
+                        'FAILED' => AppColors.rose,
+                        _ => AppColors.inkMuted,
+                      };
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        leading: Icon(
+                          item['hasVideo'] == true
+                              ? Icons.play_circle_fill_rounded
+                              : Icons.movie_outlined,
+                          color: statusColor,
+                          size: 28,
+                        ),
+                        title: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              '$behaviors · $durLabel$elapsedLabel',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            AppStatusBadge(
+                              label: statusLabel,
+                              foreground: statusColor,
+                              background: statusColor.withValues(alpha: 0.12),
+                            ),
+                          ],
+                        ),
+                        subtitle: Text(
+                          item['sceneContext'] as String? ?? '',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onTap: () => Navigator.of(ctx).pop(item['id'] as String),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (selectedId != null && mounted) {
+      await _work('Kayıtlı çalışma açılıyor…', () async {
+        _id = selectedId;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(await _storageKey(), selectedId);
+        await _syncConfig();
+        await _readProject();
+      });
+    }
   }
 
   Future<void> _pickImage() async {
@@ -432,6 +733,27 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       ),
     );
     await _readProject();
+  }
+
+  Future<void> _playVideo(Map<String, dynamic> op) async {
+    final url = await _playbackUrl(op);
+    if (!mounted) return;
+    final canQuickAccept =
+        op['state'] == 'REVIEW_REQUIRED' &&
+        op['data']?['inspection']?['technicalPassed'] == true;
+    final audio = op['data']?['result']?['audioEvidence'] as Map?;
+    final transcript = audio?['transcript'] as String?;
+    final acceptRequested = await showDialog<bool>(
+      context: context,
+      builder: (_) => _SimpleVideoPlayerDialog(
+        url: url,
+        canAccept: canQuickAccept,
+        transcript: transcript,
+      ),
+    );
+    if (acceptRequested == true && mounted) {
+      await _quickAccept();
+    }
   }
 
   Future<void> _review(Map<String, dynamic> op) async {
@@ -487,6 +809,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _elapsedTicker?.cancel();
     if (widget.client == null) _client.close();
     _key.dispose();
     _duration.dispose();
@@ -531,14 +854,28 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     final busy = _activity != null;
     final hasImage = _project?['referenceImage'] != null;
     final isContinuation = guided?['continuationOf'] != null;
+    final chain = _autoChain;
+    final totalSegments =
+        (chain?['totalSegments'] as int?) ??
+        ((plan?['segments'] as List?)?.length ?? 1);
+    final currentSegment = ((chain?['segmentIndex'] as int?) ?? 0) + 1;
     final videoReady =
         (state == 'REVIEW_REQUIRED' || state == 'ACCEPTED') &&
-        _project?['simulated'] != true;
+        _project?['simulated'] != true &&
+        chain?['status'] != 'running';
+    final elapsedSeconds = _elapsedGenerationSeconds(op);
+    final actualDuration = op?['data']?['result']?['technical']?['durationSeconds'] as num?;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Senaryodan Video Üret'),
         actions: [
+          IconButton(
+            key: const ValueKey('guided-archive-button'),
+            tooltip: 'Üretilen Videolarım',
+            onPressed: busy ? null : _openArchive,
+            icon: const Icon(Icons.video_library_outlined),
+          ),
           if (_id != null)
             IconButton(
               tooltip: 'Durumu yenile',
@@ -555,7 +892,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
           AppHeroBanner(
             title: 'Otomatik Video Stüdyosu',
             subtitle:
-                'Önce başlangıç görselini onaylayın; ardından video otomatik olarak hazırlanır.',
+                'Önce başlangıç görselini onaylayın; ardından video (180 sn\'ye kadar) otomatik olarak hazırlanır.',
             chips: [
               for (final id in _behaviorIds)
                 AppHeroChip(icon: Icons.psychology_outlined, label: id),
@@ -564,7 +901,12 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                   label: '${plan['duration']} sn',
                   icon: Icons.timer_outlined,
                 ),
-              if (isContinuation)
+              if (totalSegments > 1)
+                AppHeroChip(
+                  label: '$totalSegments parça otomatik zincir',
+                  icon: Icons.auto_awesome_motion_rounded,
+                ),
+              if (isContinuation && totalSegments <= 1)
                 const AppHeroChip(
                   label: 'Son Kareden Devam',
                   icon: Icons.auto_awesome_motion_rounded,
@@ -650,9 +992,20 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                       controller: _key,
                       obscureText: true,
                       enabled: !busy,
+                      onSubmitted: (_) {
+                        if (!busy && _key.text.trim().isNotEmpty) {
+                          _openArchive();
+                        }
+                      },
                       decoration: const InputDecoration(
                         labelText: 'Erişim anahtarı',
                       ),
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton.icon(
+                      onPressed: busy ? null : _openArchive,
+                      icon: const Icon(Icons.video_library_outlined, size: 18),
+                      label: const Text('Bağlan ve Videolarımı Göster'),
                     ),
                   ],
                 ),
@@ -663,6 +1016,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
 
           // ADIM 1: Sahne özeti ve hazırlık
           Card(
+            key: const ValueKey('guided-step-1-card'),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -691,9 +1045,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                       keyboardType: TextInputType.number,
                       decoration: InputDecoration(
                         labelText: 'Video süresi (saniye)',
-                        helperText: _minimumSeconds > 45
-                            ? 'Seçilen davranışlar 45 saniyeyi aşıyor; ilk çekimde daha az davranış seçin.'
-                            : 'En az $_minimumSeconds sn · boş bırakılırsa sahneye uygun süre otomatik seçilir.',
+                        helperText: _minimumSeconds > _maxTotalSeconds
+                            ? 'Seçilen davranışlar $_maxTotalSeconds saniyeyi aşıyor.'
+                            : 'En az $_minimumSeconds sn · en fazla $_maxTotalSeconds sn (3 dk). 45 sn üzeri otomatik parçalanıp birleştirilir.',
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -722,25 +1076,42 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    TextButton.icon(
-                      key: const ValueKey('guided-open-last'),
-                      onPressed: busy
-                          ? null
-                          : () => _work('Kayıtlı çalışma açılıyor…', () async {
-                              final prefs =
-                                  await SharedPreferences.getInstance();
-                              final id = prefs.getString(await _storageKey());
-                              if (id == null) {
-                                throw const FormatException(
-                                  'Bu sunucuda kayıtlı bir video çalışması bulunamadı.',
-                                );
-                              }
-                              _id = id;
-                              await _syncConfig();
-                              await _readProject();
-                            }),
-                      icon: const Icon(Icons.history_rounded, size: 18),
-                      label: const Text('Son kayıtlı çalışmayı aç'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        TextButton.icon(
+                          key: const ValueKey('guided-open-archive'),
+                          onPressed: busy ? null : _openArchive,
+                          icon: const Icon(
+                            Icons.video_library_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Üretilen Videolarım'),
+                        ),
+                        TextButton.icon(
+                          key: const ValueKey('guided-open-last'),
+                          onPressed: busy
+                              ? null
+                              : () => _work('Kayıtlı çalışma açılıyor…', () async {
+                                  final prefs =
+                                      await SharedPreferences.getInstance();
+                                  final id = prefs.getString(
+                                    await _storageKey(),
+                                  );
+                                  if (id == null) {
+                                    throw const FormatException(
+                                      'Bu sunucuda kayıtlı bir video çalışması bulunamadı.',
+                                    );
+                                  }
+                                  _id = id;
+                                  await _syncConfig();
+                                  await _readProject();
+                                }),
+                          icon: const Icon(Icons.history_rounded, size: 18),
+                          label: const Text('Son kayıtlı çalışmayı aç'),
+                        ),
+                      ],
                     ),
                   ] else ...[
                     const SizedBox(height: 12),
@@ -793,6 +1164,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
           if (plan != null) ...[
             const SizedBox(height: 14),
             Card(
+              key: const ValueKey('guided-step-2-card'),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -822,10 +1194,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           color: AppColors.surfaceSubtle,
                           constraints: const BoxConstraints(maxHeight: 280),
                           child: FutureBuilder<Map<String, dynamic>>(
-                            future: Future(() async => {
-                              'url': await _url('/projects/$_id/reference-image'),
-                              'headers': await _headers(),
-                            }),
+                            future: _referenceImageData(
+                              '${_project?['referenceImage']?['hash'] ?? ''}',
+                            ),
                             builder: (context, snapshot) {
                               final data = snapshot.data;
                               if (data == null) {
@@ -885,7 +1256,11 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                                   _produce,
                                 ),
                           icon: const Icon(Icons.movie_creation_rounded),
-                          label: const Text('Görsel Uygun — Videoyu Üret'),
+                          label: Text(
+                            totalSegments > 1
+                                ? 'Görsel Uygun — ${plan['duration']} sn Videoyu Üret ($totalSegments Parça)'
+                                : 'Görsel Uygun — Videoyu Üret',
+                          ),
                         ),
                       const SizedBox(height: 8),
                       Wrap(
@@ -950,6 +1325,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                     ],
                     const SizedBox(height: 8),
                     ExpansionTile(
+                      key: const PageStorageKey('guided-prompts-tile'),
                       tilePadding: EdgeInsets.zero,
                       title: const Text(
                         'Sahne zamanlaması ve İngilizce promptlar',
@@ -983,9 +1359,11 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        SelectableText(
-                          plan['imagePrompt'] as String,
-                          style: const TextStyle(fontSize: 12),
+                        SelectionArea(
+                          child: Text(
+                            plan['imagePrompt'] as String,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                         const SizedBox(height: 10),
                         const Align(
@@ -999,9 +1377,11 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        SelectableText(
-                          plan['videoPrompt'] as String,
-                          style: const TextStyle(fontSize: 12),
+                        SelectionArea(
+                          child: Text(
+                            plan['videoPrompt'] as String,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                       ],
                     ),
@@ -1011,10 +1391,11 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
             ),
           ],
 
-          // ADIM 3: Video Durumu, Oynatma ve Son Kareden Devam
+          // ADIM 3: Video Durumu, Üretim Süresi, Oynatma ve Son Kareden Devam
           if (op != null && _activeStep == 3) ...[
             const SizedBox(height: 14),
             Card(
+              key: const ValueKey('guided-step-3-card'),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -1023,25 +1404,40 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                     AppSectionHeader(
                       title: '3. Video Üretimi',
                       subtitle: _isSubmitting(state)
-                          ? 'Video hazırlanıyor. Uygulamayı kapatsanız bile sunucu takibe devam eder.'
+                          ? (totalSegments > 1
+                              ? 'Parça $currentSegment / $totalSegments üretiliyor. Uygulamayı kapatsanız bile sunucu zinciri tamamlar.'
+                              : 'Video hazırlanıyor. Uygulamayı kapatsanız bile sunucu takibe devam eder.')
                           : videoReady
-                          ? 'Video hazır; doğrudan izleyebilir, indirebilir veya son kareden devam ettirebilirsiniz.'
+                          ? 'Video hazır; doğrudan izleyebilir, tek tıkla onaylayabilir veya indirebilirsiniz.'
+                          : state == 'SUBMISSION_UNKNOWN'
+                          ? 'Gönderim yanıtı kayboldu; çift ücret riskine karşı otomatik tekrar yapılmaz. Sağlayıcı panelinden durumu kontrol edin.'
                           : state == 'FAILED'
                           ? 'Video üretimi tamamlanamadı.'
                           : 'İşlem kaydı güncel.',
                       badge: videoReady
-                          ? const AppStatusBadge(
-                              label: 'Hazır',
+                          ? AppStatusBadge(
+                              label: state == 'ACCEPTED'
+                                  ? 'Onaylandı'
+                                  : 'Hazır',
                               background: AppColors.emeraldSoft,
                               foreground: AppColors.emerald,
                               icon: Icons.check_circle_rounded,
                             )
                           : _isSubmitting(state)
-                          ? const AppStatusBadge(
-                              label: 'Üretiliyor',
+                          ? AppStatusBadge(
+                              label: totalSegments > 1
+                                  ? 'Parça $currentSegment/$totalSegments'
+                                  : 'Üretiliyor',
                               background: AppColors.primarySoft,
                               foreground: AppColors.primary,
                               icon: Icons.hourglass_top_rounded,
+                            )
+                          : state == 'SUBMISSION_UNKNOWN'
+                          ? const AppStatusBadge(
+                              label: 'Gönderim Belirsiz',
+                              background: AppColors.amberSoft,
+                              foreground: AppColors.amber,
+                              icon: Icons.warning_amber_rounded,
                             )
                           : state == 'FAILED'
                           ? const AppStatusBadge(
@@ -1051,6 +1447,47 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                             )
                           : null,
                     ),
+                    if (elapsedSeconds != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            AppStatusBadge(
+                              key: const ValueKey('guided-elapsed-badge'),
+                              label: _isSubmitting(state)
+                                  ? 'Geçen üretim süresi: ${_formatElapsed(elapsedSeconds)}'
+                                  : 'Üretim süresi: ${_formatElapsed(elapsedSeconds)}',
+                              background: AppColors.surfaceSubtle,
+                              foreground: AppColors.inkSecondary,
+                              icon: Icons.schedule_rounded,
+                            ),
+                            if (actualDuration != null)
+                              AppStatusBadge(
+                                label:
+                                    'Video: ${actualDuration.toStringAsFixed(1)} sn',
+                                background: AppColors.primarySoft,
+                                foreground: AppColors.primary,
+                                icon: Icons.videocam_outlined,
+                              ),
+                          ],
+                        ),
+                      ),
+                    if (chain?['status'] == 'stopped')
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          videoReady
+                              ? 'Otomatik parça zinciri durdu; bu ana kadar birleştirilen bölüm aşağıda hazırdır.'
+                              : 'Otomatik parça zinciri durduruldu; güvenli tarafta kalmak için yeni parça başlatılmadı.',
+                          style: const TextStyle(
+                            color: AppColors.amber,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
                     if (_project?['simulated'] == true)
                       const Padding(
                         padding: EdgeInsets.only(bottom: 10),
@@ -1110,15 +1547,25 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                                 ? null
                                 : () => _work(
                                     'Video açılıyor…',
-                                    () => _review(op),
+                                    () => _playVideo(op),
                                   ),
                             icon: const Icon(Icons.play_circle_outline_rounded),
-                            label: Text(
-                              state == 'ACCEPTED'
-                                  ? 'Videoyu İzle'
-                                  : 'Videoyu İzle ve İncele',
-                            ),
+                            label: const Text('Videoyu İzle'),
                           ),
+                          if (state == 'REVIEW_REQUIRED' &&
+                              op['data']?['inspection']?['technicalPassed'] ==
+                                  true)
+                            FilledButton.tonalIcon(
+                              key: const ValueKey('guided-quick-accept'),
+                              onPressed: busy
+                                  ? null
+                                  : () => _work(
+                                      'Video onaylanıyor…',
+                                      _quickAccept,
+                                    ),
+                              icon: const Icon(Icons.check_rounded, size: 18),
+                              label: const Text('Videoyu Onayla'),
+                            ),
                           OutlinedButton.icon(
                             key: const ValueKey('guided-download-video'),
                             onPressed: busy
@@ -1132,8 +1579,26 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const ValueKey('guided-researcher-review'),
+                          onPressed: busy
+                              ? null
+                              : () => _work(
+                                  'Araştırmacı incelemesi açılıyor…',
+                                  () => _review(op),
+                                ),
+                          icon: const Icon(Icons.fact_check_outlined, size: 16),
+                          label: const Text(
+                            'Detaylı araştırmacı incelemesi (isteğe bağlı)',
+                            style: TextStyle(fontSize: 12.5),
+                          ),
+                        ),
+                      ),
                       if (state == 'ACCEPTED') ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 8),
                         ExpansionTile(
                           key: const ValueKey('guided-continue-section'),
                           tilePadding: EdgeInsets.zero,
@@ -1163,7 +1628,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                             ),
                             const SizedBox(height: 10),
                             TextField(
-                              key: const ValueKey('guided-continuation-seconds'),
+                              key: const ValueKey(
+                                'guided-continuation-seconds',
+                              ),
                               controller: _continuationSeconds,
                               enabled: !busy,
                               keyboardType: TextInputType.number,
@@ -1192,9 +1659,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           ],
                         ),
                       ] else ...[
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 4),
                         const Text(
-                          'Son kareden devam üretmek için önce videoyu izleyip onaylayın.',
+                          'Son kareden devam üretmek için önce "Videoyu Onayla" butonuna basın.',
                           style: TextStyle(
                             fontSize: 12.5,
                             color: AppColors.inkMuted,
@@ -1209,6 +1676,139 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _SimpleVideoPlayerDialog extends StatefulWidget {
+  const _SimpleVideoPlayerDialog({
+    required this.url,
+    required this.canAccept,
+    this.transcript,
+  });
+
+  final Uri url;
+  final bool canAccept;
+  final String? transcript;
+
+  @override
+  State<_SimpleVideoPlayerDialog> createState() =>
+      _SimpleVideoPlayerDialogState();
+}
+
+class _SimpleVideoPlayerDialogState extends State<_SimpleVideoPlayerDialog> {
+  late final VideoPlayerController _controller =
+      VideoPlayerController.networkUrl(widget.url);
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller
+        .initialize()
+        .then((_) {
+          if (mounted) {
+            setState(() {});
+            _controller.play();
+          }
+        })
+        .catchError((_) {
+          if (mounted) setState(() => _error = 'Video oynatılamadı.');
+        });
+    _controller.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final initialized = _controller.value.isInitialized;
+    final playing = _controller.value.isPlaying;
+    return AlertDialog(
+      title: const Text('Üretilen Video'),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_error != null)
+                Text(_error!, style: const TextStyle(color: AppColors.rose))
+              else if (!initialized)
+                const SizedBox(
+                  height: 220,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: AspectRatio(
+                    aspectRatio: _controller.value.aspectRatio > 0
+                        ? _controller.value.aspectRatio
+                        : 16 / 9,
+                    child: VideoPlayer(_controller),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                VideoProgressIndicator(_controller, allowScrubbing: true),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    IconButton(
+                      onPressed: () =>
+                          playing ? _controller.pause() : _controller.play(),
+                      icon: Icon(
+                        playing
+                            ? Icons.pause_circle_filled_rounded
+                            : Icons.play_circle_filled_rounded,
+                        size: 32,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    Text(
+                      '${_controller.value.position.inSeconds} / ${_controller.value.duration.inSeconds} sn',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (widget.transcript != null &&
+                  widget.transcript!.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Algılanan ses: "${widget.transcript}"',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.inkMuted,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Kapat'),
+        ),
+        if (widget.canAccept)
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).pop(true),
+            icon: const Icon(Icons.check_rounded, size: 18),
+            label: const Text('Videoyu Onayla'),
+          ),
+      ],
     );
   }
 }

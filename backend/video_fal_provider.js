@@ -85,6 +85,9 @@ class FalVideoProvider {
   }
   async result(ticket, quote) {
     const status = await this.get(ticket.statusUrl);
+    if (['FAILED', 'ERROR', 'CANCELLED'].includes(status.status)) {
+      return { providerFailed: true, technical: { passed: false }, findings: ['Sağlayıcı video üretimini tamamlayamadı.'] };
+    }
     if (status.status !== 'COMPLETED') return null;
     if (status.error || status.error_type) return { providerFailed: true, technical: { passed: false }, findings: ['Sağlayıcı video üretimini tamamlayamadı.'] };
     const raw = await this.get(ticket.resultUrl);

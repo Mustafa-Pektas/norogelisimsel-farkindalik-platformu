@@ -719,3 +719,29 @@ Salt okuma denetimi tamamlandı; servis/dosya değişikliği yok. Şifre/anahtar
 - Kayıtlı proje yeniden açıldığında uygulama sunucunun ayarını okuyor. Sunucu izin veriyorsa, başarısız plan yeniden hazırlanırken cihazdaki Gemini anahtarı plan ve görsel isteklerine ekleniyor. Flutter testi bu akışı doğruladı.
 - Ortak bütçe engeli sırasında Fal gönderimi yapılmadı. Bütçe geri yüklendikten sonra aynı devam isteği taslağı yeniden kullanıp bir üretim başlattı. Ek yerel testte eşzamanlı iki istek aynı proje kimliğini döndürdü ve tek sahte Fal gönderimi oluştu.
 - Tahmini ücret üretim düğmesinin yanında görünmüyor. Mobil test de ücretin gizli kalmasını bekliyor. 254 backend ve 490 Flutter testi geçti. Flutter analizi temiz. Canlı üretim, harcama veya uygulama kodu değişikliği olmadı.
+
+## Çok parçalı video ve arşiv değişikliklerinin genel incelemesi — 11 Aralık 2026
+
+- Yerel çalışma kopyasında 180 saniyeye kadar otomatik parça zinciri, Fal FLUX.2 Pro başlangıç görseli, arşiv ve hızlı onay incelendi. Yerel hazırlık komutu HappyWan ilk üretimini hazır bildirdi. Komut sağlayıcıya çağrı yapmadı. 257 backend testi geçti. Flutter analizi temiz, 489 Flutter testi geçti ve 320 piksel genişlikte iki büyük yazı testi 21 piksellik yatay taşma nedeniyle başarısız oldu.
+- Kontrollü 50 sn testinde ana zincir tamamlanırken arşivin işaret ettiği son proje `autoChain.status=running` döndürdü. Mobil arayüz bu durumda oynatma, kabul ve indirme eylemlerini gizliyor. Zincirin durumunu tek kaynaktan okumak gerekiyor.
+- Birleşik videonun ikinci parçasındaki 30–35 sn gözlemi sunucuda yerel 5–10 sn olarak durdu ve doğru zaman işaretleriyle ayrıntılı kabul reddedildi. Ayrıca 60 sn'lik örnekte 55. saniyeye dek planlanan gözlem 31. saniyede kesildi. Kesintisiz gözlemi koruyamayan planlar yeniden bölünmeli veya üretimden önce reddedilmeli. Birleşik çıktıdaki ses ve davranış kanıtı, ilk parçadan son parçaya ortak video zaman çizelgesine dayanmalı.
+- Fal görsel yolu sahte video modunda ve sıfır ortak bütçede dahi sahte sağlayıcıya bir ücretli işlem türü olan görsel üretim isteği gönderdi. Rezerv 0 kaldı. Görsel üretim canlı mod ve bütçe denetimine bağlanmalı. İlk üretimden önce bütün zincirin tahmini bedeli gösterilmelidir. Otomatik zincir yalnız teknik geçişle devam ediyor ve hızlı kabul ayrıntılı araştırma kanıtı gerektirmiyor.
+- Uygulama kodu, servis ayarları ve mevcut üretim dosyaları değiştirilmedi. Testlerde sağlayıcı çağrıları taklit edildi ve yeni kredi harcanmadı.
+
+## Çok parçalı akış düzeltmelerinin kontrolü — 11 Aralık 2026
+
+- Başarılı 50 sn zincirde son proje artık tamamlandı durumuna geçiyor. Ayrıntılı inceleme 30–35 sn aralığındaki gözlemi birleşik videonun zamanıyla kabul etti. Normal canlı projede Fal görseli ve yenilemesi önceden rezerve ediliyor. Bütçe bitince yeni görsel çağrısı gönderilmiyor. Zincirin tahmini toplam tavanı başlangıçta kontrol ediliyor. Üretim ekranında tahmini tutar henüz gösterilmiyor.
+- Sahte sağlayıcılı ek testte kayıtlı deneme projesi, etkin sağlayıcı canlıya geçtikten sonra iki Fal görsel isteği gönderebildi. Proje rezervi 10 sent arttı, ortak rezerv değişmedi. Görsel aşamasında da proje/hesap eşleşmesi gerekiyor.
+- İkinci parça sağlayıcıdan kesin hata alınca işlem başarısız olduğu halde hem ana zincir hem etkin parça çalışıyor durumunda kaldı. İlk 25 sn sessiz olacak ve `Deniz` yalnız sonraki parçada duyulacak şekilde hazırlanan planda ilk parça, gerçekleşmesi daha sonra beklenen ses yüzünden reddedildi. Ayrıca 90 sn'lik bir plan, gözlemi kesmemek için 44+45+1 sn'ye bölündü ve son parça sağlayıcının 2 sn alt sınırının altında kaldı.
+- İki dar ekran gerilemesi düzeldi. 257 backend ve 491 Flutter testi geçti. Flutter analizi temiz. İnceleme uygulama kodu ve ayarlarda değişiklik yapmadan sahte sağlayıcılar ve yerel medya ile yürütüldü. Yeni harcama olmadı.
+
+## Görsel hesabı, parça sınırı ve zincir hatası kontrolü — 11 Aralık 2026
+
+- Kayıtlı deneme projesi canlı sağlayıcıya geçirildiğinde Fal görsel isteği sağlayıcıya ulaşmadan reddedildi. Sağlayıcının ikinci parçayı kesin başarısız olarak bildirdiği durumda hem ana hem etkin proje zinciri durdurdu. Yalnız ikinci parçada ses planlanan örnekte ilk sessiz parça teknik kontrolden geçti. Eski 44+45+1 sn örneği plan aşamasında reddedildi. Gözlem penceresi sığan 90 sn örneği 45+45 sn olarak hazırlandı.
+- Ek yerel testte otomatik ikinci parçanın **gönderim yanıtı kaybolduğunda** işlem kaydı `SUBMISSION_UNKNOWN` oldu, ancak ana proje ve ikinci parça zincir durumunu çalışıyor olarak bıraktı. Sonraki klibi başlatan çağrı bu durumu zincire yansıtmalı. Tahmini ücret üretim düğmesinde görünmüyor.
+- 258 backend ve 19 hedefli Flutter testi geçti. Tam Flutter analizi temiz. Yerel `video:check`, HappyWan ilk üretimini yapılandırma düzeyinde hazır bildirdi. Canlı sağlayıcıya üretim isteği gönderilmedi. Uygulama koduna dokunulmadı ve kredi harcanmadı.
+
+## Belirsiz ikinci parça gönderiminin yeniden kontrolü — 11 Aralık 2026
+
+- Otomatik ikinci parça gönderiminde sağlayıcı yanıtı kaybolduğunda işlem `SUBMISSION_UNKNOWN` olarak kalıyor ve hem ana zincir hem etkin parça duruyor. Sahte sağlayıcılı ek denemede durum sorgusu ve açık yeniden deneme istekleri ek gönderim oluşturmadı. Mobil ekranda bu durum “Gönderim Belirsiz” olarak gösteriliyor ve sağlayıcı paneli işaret ediliyor.
+- Bütçe denetimi uygulanıyor. Tahmini ücret üretim düğmesinin yanında gösterilmiyor. 258 backend ve 19 hedefli Flutter testi geçti. Flutter analizi temiz. Yerel HappyWan ilk üretim hazırlığı geçti. Canlı üretim, uygulama kodu değişikliği veya harcama olmadı.

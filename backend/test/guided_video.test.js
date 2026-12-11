@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const express = require('express');
-const { compilePlan } = require('../guided_video');
+const { compilePlan, buildSegments } = require('../guided_video');
 const { FakeVideoProvider, installVideoProduction } = require('../video_production');
 const { inspectGuidedAudio, extractLastFrame } = require('../video_media');
 const { inspectCandidate } = require('../video_inspection');
@@ -495,4 +495,489 @@ test('guided OpenAI provider, image regeneration with note, one-click produce, a
   });
   assert.equal(repeatResumedCont.id, resumedCont.id);
   assert.equal(falPosts, postsBeforeBudgetBlock + 1, 'Subsequent repeat after queuing must remain idempotent');
+});
+
+test('guided fal.ai image provider generates 16:9 opening photograph with strict host check', { skip: !tools }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guided-fal-img-'));
+  const frame = path.join(dir, 'frame.png');
+  execFileSync(tools.ffmpeg, ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24:d=1',
+    '-frames:v', '1', frame], { windowsHide: true });
+  const frameBytes = fs.readFileSync(frame);
+  const app = express(); app.use(express.json());
+  const token = 'fixture-fal-img-token-555';
+  const shortReq = { requestVersion: '3.0', behaviors: [{ behaviorId: 'D03', cardVersion: '0.2' }],
+    ageGroup: { contractVersion: '1.0', id: '24_36' }, sceneContext: 'Child notices a toy in a closed clear box.' };
+  const shortPlan = { duration: 4, characters: 'Child on left, mother on right.', environment: 'Quiet room.',
+    opening: 'Child sits calmly looking down at rug.',
+    cues: [{ behaviorId: 'D03', start: 2, end: 3, observeUntil: 4, target: 'clear box',
+      action: 'Child looks at box.', dialogue: '', response: 'Child glances at mother.' }] };
+  const manifest = path.join(dir, 'manifest.json');
+  const now = Date.now();
+  fs.writeFileSync(manifest, JSON.stringify({ generate: {
+    endpoint: 'alibaba/happy-wan/image-to-video', schemaVerifiedAt: now, fallbackVerifiedAt: now,
+    outputMode: 'full', imageParameter: 'start_image_url', minSeconds: 2, maxSeconds: 45,
+    durationParameter: 'duration', resultPath: 'video.url', parameters: {},
+    schema: { type: 'object', required: ['duration', 'prompt', 'start_image_url'], properties: {
+      duration: { type: 'integer', minimum: 2, maximum: 45 }, prompt: { type: 'string' }, start_image_url: { type: 'string' },
+    } }, price: { bounded: true, currency: 'USD', basis: 'addedSeconds', estimateMinorPerUnit: 5,
+      ceilingMinorPerUnit: 5, pricedAt: now, expiresAt: now + 180000 },
+  } }));
+  // First verify simulated/trial mode NEVER calls paid fal.run image endpoint.
+  const simApp = express(); simApp.use(express.json());
+  let simFalCalls = 0;
+  const simSvc = installVideoProduction(simApp, {
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ fixture: token }), VIDEO_PRODUCTION_DIR: path.join(dir, 'sim'),
+    VIDEO_FFMPEG: tools.ffmpeg, VIDEO_FFPROBE: tools.ffprobe, VIDEO_GUIDED_GEMINI_ENABLED: 'true',
+    VIDEO_PROMPT_PROVIDER: 'gemini', VIDEO_PROMPT_MODEL: 'gemini-3.6-flash',
+    VIDEO_IMAGE_PROVIDER: 'fal', VIDEO_IMAGE_MODEL: 'fal-ai/flux-2-pro',
+    GEMINI_API_KEY: 'gemini-test-fixture-key-123456', FAL_KEY: 'fal-test-fixture-key-123456',
+  }, {
+    geminiFetch: async (url) => {
+      if (new URL(url).host === 'fal.run') { simFalCalls++; throw Error('must_not_call_fal_in_sim'); }
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(shortPlan) }] } }] });
+    },
+  });
+  const simSrv = simApp.listen(0, '127.0.0.1');
+  await new Promise(resolve => simSrv.once('listening', resolve));
+  t.after(() => { simSrv.close(); simSvc.close(); });
+  const simBase = `http://127.0.0.1:${simSrv.address().port}/api/video-production`;
+  const simProj = await (await fetch(simBase + '/guided/projects', { method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ request: shortReq, seconds: 4 }) })).json();
+  await fetch(simBase + `/guided/projects/${simProj.id}/plan`, { method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: '{}' });
+  const simImgRes = await fetch(simBase + `/guided/projects/${simProj.id}/image`, { method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: '{}' });
+  assert.notEqual(simImgRes.status, 200);
+  assert.equal(simFalCalls, 0);
+
+  let falImgPost = 0, falImgGet = 0;
+  const service = installVideoProduction(app, {
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ fixture: token }), VIDEO_PRODUCTION_DIR: dir, VIDEO_FAL_MANIFEST: manifest,
+    VIDEO_FFMPEG: tools.ffmpeg, VIDEO_FFPROBE: tools.ffprobe, VIDEO_GUIDED_GEMINI_ENABLED: 'true',
+    VIDEO_PROVIDER: 'fal', VIDEO_SOURCE_TRANSPORT: 'inline', VIDEO_EXTERNAL_NETWORK: 'true', VIDEO_GUIDED_LIVE: 'true',
+    VIDEO_FAL_ACCOUNT_ID: 'fixture-fal-img', VIDEO_TOTAL_BUDGET_MINOR: '10', VIDEO_IMAGE_COST_MINOR: '5',
+    VIDEO_PROMPT_PROVIDER: 'gemini', VIDEO_PROMPT_MODEL: 'gemini-3.8-flash',
+    VIDEO_PROMPT_FALLBACK_MODELS: 'gemini-3.6-flash',
+    VIDEO_IMAGE_PROVIDER: 'fal', VIDEO_IMAGE_MODEL: 'fal-ai/flux-2-pro',
+    GEMINI_API_KEY: 'gemini-test-fixture-key-123456', FAL_KEY: 'fal-test-fixture-key-123456',
+  }, {
+    falFetch: async () => new Response('{}'),
+    geminiFetch: async (url, options = {}) => {
+      const target = new URL(url);
+      if (target.host === 'generativelanguage.googleapis.com') {
+        if (target.pathname.includes('gemini-3.8-flash')) {
+          return new Response(JSON.stringify({ error: { code: 503 } }), { status: 503 });
+        }
+        assert.ok(target.pathname.includes('gemini-3.6-flash'));
+        return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(shortPlan) }] } }] });
+      }
+      if (target.host === 'fal.run') {
+        falImgPost++;
+        assert.equal(target.pathname, '/fal-ai/flux-2-pro');
+        assert.equal(options.headers.Authorization, 'Key fal-test-fixture-key-123456');
+        const body = JSON.parse(options.body);
+        assert.equal(body.image_size, 'landscape_16_9');
+        assert.equal(body.output_format, 'png');
+        return Response.json({ images: [{ url: 'https://v3.fal.media/files/opening.png' }] });
+      }
+      assert.equal(target.host, 'v3.fal.media');
+      falImgGet++;
+      return new Response(frameBytes, { headers: { 'content-type': 'image/png' } });
+    },
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => { server.close(); service.close(); });
+  const base = `http://127.0.0.1:${server.address().port}/api/video-production`;
+  const call = async (route, body) => {
+    const r = await fetch(base + route, { method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+  const cfg = await call('/guided/config');
+  assert.equal(cfg.imageProvider, 'fal');
+  assert.equal(cfg.imageModel, 'fal-ai/flux-2-pro');
+  assert.equal(cfg.aiReady, true);
+  const proj = await call('/guided/projects', { request: shortReq, seconds: 4 });
+  await call(`/guided/projects/${proj.id}/plan`, {});
+  const withImg = await call(`/guided/projects/${proj.id}/image`, {});
+  assert.equal(withImg.referenceImage.origin, 'fal-generated');
+  assert.equal(withImg.reservedMinor, 5);
+  assert.equal(falImgPost, 1);
+  assert.equal(falImgGet, 1);
+  // 1st regeneration consumes remaining 5 cents (total 10/10); 2nd regeneration must be blocked by budget!
+  const regen = await call(`/guided/projects/${proj.id}/image`, { regenerate: true, revisionNote: 'wider frame' });
+  assert.equal(regen.reservedMinor, 10);
+  assert.equal(falImgPost, 2);
+  const blocked = await fetch(base + `/guided/projects/${proj.id}/image`, { method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ regenerate: true, revisionNote: 'one more' }) });
+  assert.notEqual(blocked.status, 200);
+  assert.equal(falImgPost, 2);
+});
+
+test('180s multi-segment compilePlan splits cleanly without cutting cues and preserves user toy', () => {
+  const longReq = { requestVersion: '3.0', behaviors: ['D01', 'D02'].map(behaviorId => ({ behaviorId, cardVersion: '0.2' })),
+    ageGroup: { contractVersion: '1.0', id: '24_36' }, sceneContext: 'Deniz plays with wooden cube blocks on the rug.' };
+  const longPlan = { duration: 180, characters: 'Deniz on left, mother on right.',
+    environment: 'Bright living room with wooden cube blocks on grey rug.',
+    opening: 'Deniz looks down at wooden cube blocks with hands resting.',
+    cues: [
+      { behaviorId: 'D01', start: 40, end: 41, observeUntil: 52, target: 'mother', action: '', dialogue: 'Deniz', response: 'orient' },
+      { behaviorId: 'D02', start: 95, end: 96, observeUntil: 108, target: 'blue ball', action: '', dialogue: 'Bak', response: 'orient' },
+    ] };
+  const compiled = compilePlan(longPlan, longReq, 180);
+  // 0..40 + 40..75 + 75..110 + 110..145 + 145..180 because D01 (40..52) straddles 45s.
+  assert.equal(compiled.segments.length, 5);
+  assert.equal(compiled.segments.reduce((s, seg) => s + seg.duration, 0), 180);
+  assert.ok(compiled.segments.every(seg => seg.duration >= 2 && seg.duration <= 45));
+  const d01Seg = compiled.segments.find(seg => seg.cues.some(c => c.behaviorId === 'D01'));
+  assert.ok(d01Seg && d01Seg.startS <= 40 && d01Seg.endS >= 52);
+  assert.doesNotMatch(compiled.imagePrompt, /wooden toy boat/i);
+  // Boundary edge case: cue ending at 49 in 50s video must never be sliced by tail-avoidance.
+  const tailSegs = buildSegments(50, [{ behaviorId: 'D03', start: 35, end: 36, observeUntil: 49,
+    target: 'box', action: 'look', dialogue: '', response: 'orient' }], 'Setup');
+  const tailOwner = tailSegs.find(seg => seg.cues.length === 1);
+  assert.ok(tailOwner && tailOwner.startS <= 35 && tailOwner.endS >= 49);
+  assert.equal(buildSegments(180, [], 'Setup').length, 4);
+  assert.equal(buildSegments(90, [], 'Setup').map(s => s.duration).reduce((a, b) => a + b, 0), 90);
+});
+
+test('guided archive listing, 1-click quick accept, elapsed timing, and multi-segment auto-chain', { skip: !tools }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guided-chain-'));
+  const segA = path.join(dir, 'segA.mp4');
+  const segB = path.join(dir, 'segB.mp4');
+  const frame = path.join(dir, 'frame.png');
+  const ff = (...args) => execFileSync(tools.ffmpeg, ['-nostdin', '-v', 'error', '-y', ...args], { windowsHide: true });
+  // 25s + 25s = 50s multi-segment auto-chain (fast ultrafast tiny 160x90 video).
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=12:d=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-t', '25', segA);
+  ff('-f', 'lavfi', '-i', 'testsrc=s=160x90:r=12:d=25', '-f', 'lavfi', '-i', 'sine=frequency=520:sample_rate=48000',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-t', '25', segB);
+  ff('-i', segA, '-frames:v', '1', frame);
+
+  const req50 = { requestVersion: '3.0', behaviors: [{ behaviorId: 'D03', cardVersion: '0.2' }],
+    ageGroup: { contractVersion: '1.0', id: '24_36' }, sceneContext: 'Child plays with wooden cubes and notices clear box.' };
+  const plan50 = { duration: 50, characters: 'Child on left, mother on right.', environment: 'Quiet room with cubes.',
+    opening: 'Child looks down at cubes.',
+    cues: [{ behaviorId: 'D03', start: 30, end: 31, observeUntil: 35, target: 'clear box',
+      action: 'Child reaches toward clear box.', dialogue: '', response: 'Child looks at mother.' }] };
+
+  const app = express(); app.use(express.json());
+  const manifest = path.join(dir, 'manifest.json');
+  const now = Date.now();
+  fs.writeFileSync(manifest, JSON.stringify({ generate: {
+    endpoint: 'alibaba/happy-wan/image-to-video', schemaVerifiedAt: now, fallbackVerifiedAt: now,
+    outputMode: 'full', imageParameter: 'start_image_url', minSeconds: 2, maxSeconds: 45,
+    durationParameter: 'duration', resultPath: 'video.url', parameters: {},
+    schema: { type: 'object', required: ['duration', 'prompt', 'start_image_url'], properties: {
+      duration: { type: 'integer', minimum: 2, maximum: 45 }, prompt: { type: 'string' }, start_image_url: { type: 'string' },
+    } }, price: { bounded: true, currency: 'USD', basis: 'addedSeconds', estimateMinorPerUnit: 5,
+      ceilingMinorPerUnit: 5, pricedAt: now, expiresAt: now + 180000 },
+  } }));
+  const token = 'fixture-chain-token-77777';
+  let falPosts = 0;
+  const service = installVideoProduction(app, {
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ fixture: token }), VIDEO_PRODUCTION_DIR: dir, VIDEO_FAL_MANIFEST: manifest,
+    VIDEO_FFMPEG: tools.ffmpeg, VIDEO_FFPROBE: tools.ffprobe, VIDEO_GUIDED_GEMINI_ENABLED: 'true',
+    VIDEO_GUIDED_LIVE: 'true', VIDEO_TOTAL_BUDGET_MINOR: '1000', VIDEO_FAL_ACCOUNT_ID: 'fixture-chain',
+    VIDEO_PROVIDER: 'fal', VIDEO_SOURCE_TRANSPORT: 'inline', VIDEO_EXTERNAL_NETWORK: 'true',
+    GEMINI_API_KEY: 'gemini-test-fixture-key-123456', FAL_KEY: 'fal-test-fixture-key-123456',
+  }, {
+    geminiFetch: async (url) => {
+      if (url.includes('flash-image:')) {
+        return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [
+          { inlineData: { mimeType: 'image/png', data: fs.readFileSync(frame).toString('base64') } },
+        ] } }] });
+      }
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(plan50) }] } }] });
+    },
+    falFetch: async (url, options = {}) => {
+      const target = new URL(url);
+      if (options.method === 'POST') {
+        falPosts++;
+        return Response.json({ request_id: 'chain-' + falPosts,
+          status_url: `https://queue.fal.run/chain-${falPosts}/status`,
+          response_url: `https://queue.fal.run/chain-${falPosts}/result` });
+      }
+      if (target.pathname.endsWith('/status')) return Response.json({ status: 'COMPLETED' });
+      if (target.pathname.endsWith('/result')) {
+        return Response.json({ video: { url: `https://fixture.fal.media/${target.pathname.includes('chain-1') ? 'segA' : 'segB'}.mp4` } });
+      }
+      return new Response(fs.readFileSync(target.pathname.includes('segA') ? segA : segB));
+    },
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => { server.close(); service.close(); });
+  const base = `http://127.0.0.1:${server.address().port}/api/video-production`;
+  const call = async (route, body) => {
+    const r = await fetch(base + route, { method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+
+  const proj = await call('/guided/projects', { request: req50, seconds: 50 });
+  await call(`/guided/projects/${proj.id}/plan`, {});
+  await call(`/guided/projects/${proj.id}/image`, {});
+  await call(`/guided/projects/${proj.id}/produce`, {});
+
+  // Wait for auto-chain to finish both segments (25s + 25s -> 50s stitched).
+  let rootSnap = await call(`/projects/${proj.id}`);
+  const deadline = Date.now() + 25000;
+  while (rootSnap.context.guided.autoChain.status === 'running' && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 350));
+    rootSnap = await call(`/projects/${proj.id}`);
+  }
+  assert.equal(rootSnap.context.guided.autoChain.status, 'completed');
+  assert.equal(falPosts, 2);
+  const finalId = rootSnap.context.guided.autoChain.latestProjectId;
+  const finalSnap = await call(`/projects/${finalId}`);
+  // Final child project itself must reflect completed chain state so mobile unlocks play/accept/download.
+  assert.equal(finalSnap.context.guided.autoChain.status, 'completed');
+  // Stitched video keeps global cue timestamps (30..35s), NOT segment-local (5..10s).
+  assert.equal(finalSnap.context.guided.plan.cues[0].start, 30);
+  assert.equal(finalSnap.context.guided.plan.cues[0].observeUntil, 35);
+  const finalOp = finalSnap.operations.at(-1);
+  assert.equal(finalOp.state, 'REVIEW_REQUIRED');
+  assert.equal(finalOp.data.inspection.technicalPassed, true);
+  assert.equal(finalOp.data.inspection.behaviorTargets[0].start, 30);
+  assert.equal(finalOp.data.inspection.behaviorTargets[0].observeUntil, 35);
+  assert.ok(finalOp.data.result.technical.durationSeconds >= 49.5);
+  assert.ok(Number.isFinite(finalOp.data.elapsedMs) && finalOp.data.elapsedMs >= 0);
+
+  // Archive returns the single logical entry pointing to the final stitched project.
+  const archive = await call('/guided/projects');
+  assert.equal(archive.projects.length, 1);
+  assert.equal(archive.projects[0].id, finalId);
+  assert.equal(archive.projects[0].totalSegments, 2);
+
+  // 1-click quick accept works cleanly on a reviewed guided segment.
+  const quickAccepted = await call(`/guided/projects/${proj.id}/accept`, {});
+  assert.equal(quickAccepted.operations.at(-1).state, 'ACCEPTED');
+
+  // Detailed clinical review with global timestamps (30..35s) succeeds on the stitched video.
+  const reviewed = await call(`/operations/${finalOp.id}/review`, {
+    accept: true, inspectionId: finalOp.data.inspection.id, note: 'Global stitched timing verified',
+    confidence: 0.9, behaviorMatches: true, orderMatches: true, charactersMatch: true,
+    environmentMatches: true, audioRelationMatches: true,
+    technicalReview: { noRepetition: true, continuousTimeline: true, transitionMatches: true },
+    behaviorFindings: [{ behaviorId: 'D03', decision: 'matches', start: 30, end: 35, note: 'Reached clear box' }],
+    observed: { positions: { description: 'child sits on rug' }, continuity: 'seamless', completedEvents: [finalOp.quote.eventId] },
+    timestamps: [{ eventId: finalOp.quote.eventId, start: 30, end: 35, finding: 'D03 observed in stitched 50s video' }],
+  });
+  assert.equal(reviewed.state, 'COMPLETED');
+  assert.equal(reviewed.accepted.operationId, finalOp.id);
+});
+
+test('simulated project cannot trigger live Fal image, provider failure stops auto-chain, and DP/audio handle 90s and silent first segment', { skip: !tools }, async t => {
+  // 1. DP buildSegments never creates a <2s tail (e.g. 44+45+1 on 90s).
+  const segs90a = buildSegments(90, [
+    { behaviorId: 'D01', start: 44, end: 45, observeUntil: 56, target: 'mother', action: '', dialogue: 'Deniz', response: 'orient' },
+  ], 'Setup');
+  assert.ok(segs90a.every(s => s.duration >= 2 && s.duration <= 45));
+  assert.equal(segs90a.reduce((a, b) => a + b.duration, 0), 90);
+  const segs90b = buildSegments(90, [
+    { behaviorId: 'D03', start: 45, end: 46, observeUntil: 89, target: 'box', action: 'look', dialogue: '', response: 'orient' },
+  ], 'Setup');
+  assert.deepEqual(segs90b.map(s => s.duration), [45, 45]);
+
+  // 2. Silent first segment passes inspection when dialogue is only scheduled in segment 2.
+  const { inspectCandidate } = require('../video_inspection');
+  const d01Req50 = { requestVersion: '3.0', behaviors: [{ behaviorId: 'D01', cardVersion: '0.2' }],
+    ageGroup: { contractVersion: '1.0', id: '24_36' }, sceneContext: 'Deniz plays calmly then hears name in second half.' };
+  const d01Plan50 = compilePlan({
+    duration: 50, characters: 'Deniz on left, mother on right.', environment: 'Quiet room.', opening: 'Deniz looks at blocks.',
+    cues: [{ behaviorId: 'D01', start: 30, end: 31, observeUntil: 42, target: 'mother', action: '', dialogue: 'Deniz', response: 'orient' }],
+  }, d01Req50, 50);
+  const seg1Insp = inspectCandidate(
+    { simulated: true, events: [{ id: 'e1', action: 'seg1' }] },
+    { id: 'q1', type: 'generate', eventId: 'e1', requestedSeconds: d01Plan50.segments[0].duration,
+      context: { guided: { plan: d01Plan50 } } },
+    { mediaPath: 'x.mp4', hash: 'h1', audioEvidence: { silent: true, peakDb: -90 },
+      technical: { decodable: true, durationSeconds: d01Plan50.segments[0].duration,
+        uniqueSeconds: d01Plan50.segments[0].duration, fps: 24, width: 854, height: 480, audioChannels: 2,
+        freezeChecked: true, freezeDetected: false } },
+  );
+  assert.equal(seg1Insp.technicalPassed, true);
+  assert.equal(seg1Insp.behaviorTargets.length, 0);
+
+  // 3. Old simulated project CANNOT call paid Fal FLUX image after server switches to live Fal mode.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guided-audit3-'));
+  const token = 'fixture-audit3-token-99999';
+  const shortReq = { requestVersion: '3.0', behaviors: [{ behaviorId: 'D03', cardVersion: '0.2' }],
+    ageGroup: { contractVersion: '1.0', id: '24_36' }, sceneContext: 'Child plays with wooden cubes.' };
+  const shortPlan = { duration: 4, characters: 'Child on left, mother on right.', environment: 'Quiet room.',
+    opening: 'Child looks down at cubes.',
+    cues: [{ behaviorId: 'D03', start: 2, end: 3, observeUntil: 4, target: 'clear box',
+      action: 'Child looks at box.', dialogue: '', response: 'Child glances at mother.' }] };
+  const simApp = express(); simApp.use(express.json());
+  const simSvc = installVideoProduction(simApp, {
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ fixture: token }), VIDEO_PRODUCTION_DIR: dir,
+    VIDEO_FFMPEG: tools.ffmpeg, VIDEO_FFPROBE: tools.ffprobe, VIDEO_GUIDED_GEMINI_ENABLED: 'true',
+    GEMINI_API_KEY: 'gemini-test-fixture-key-123456',
+  }, {
+    geminiFetch: async () => Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(shortPlan) }] } }] }),
+  });
+  const simSrv = simApp.listen(0, '127.0.0.1');
+  await new Promise(resolve => simSrv.once('listening', resolve));
+  const simBase = `http://127.0.0.1:${simSrv.address().port}/api/video-production`;
+  const simProj = await (await fetch(simBase + '/guided/projects', { method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ request: shortReq, seconds: 4 }) })).json();
+  await fetch(simBase + `/guided/projects/${simProj.id}/plan`, { method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: '{}' });
+  simSrv.close(); simSvc.close();
+
+  // Reopen the SAME storage directory in LIVE Fal mode + run segment-2 provider failure chain test.
+  const segA = path.join(dir, 'segA.mp4');
+  const frame = path.join(dir, 'frame.png');
+  const ff = (...args) => execFileSync(tools.ffmpeg, ['-nostdin', '-v', 'error', '-y', ...args], { windowsHide: true });
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=12:d=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-t', '25', segA);
+  ff('-i', segA, '-frames:v', '1', frame);
+  const manifest = path.join(dir, 'manifest.json');
+  const now = Date.now();
+  fs.writeFileSync(manifest, JSON.stringify({ generate: {
+    endpoint: 'alibaba/happy-wan/image-to-video', schemaVerifiedAt: now, fallbackVerifiedAt: now,
+    outputMode: 'full', imageParameter: 'start_image_url', minSeconds: 2, maxSeconds: 45,
+    durationParameter: 'duration', resultPath: 'video.url', parameters: {},
+    schema: { type: 'object', required: ['duration', 'prompt', 'start_image_url'], properties: {
+      duration: { type: 'integer', minimum: 2, maximum: 45 }, prompt: { type: 'string' }, start_image_url: { type: 'string' },
+    } }, price: { bounded: true, currency: 'USD', basis: 'addedSeconds', estimateMinorPerUnit: 5,
+      ceilingMinorPerUnit: 5, pricedAt: now, expiresAt: now + 180000 },
+  } }));
+  const plan50 = { duration: 50, characters: 'Child on left, mother on right.', environment: 'Quiet room.',
+    opening: 'Child looks at cubes.',
+    cues: [{ behaviorId: 'D03', start: 30, end: 31, observeUntil: 35, target: 'clear box',
+      action: 'Child reaches toward clear box.', dialogue: '', response: 'Child looks at mother.' }] };
+  let falImgCalls = 0, falVideoPosts = 0;
+  const liveApp = express(); liveApp.use(express.json());
+  const liveSvc = installVideoProduction(liveApp, {
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ fixture: token }), VIDEO_PRODUCTION_DIR: dir, VIDEO_FAL_MANIFEST: manifest,
+    VIDEO_FFMPEG: tools.ffmpeg, VIDEO_FFPROBE: tools.ffprobe, VIDEO_GUIDED_GEMINI_ENABLED: 'true',
+    VIDEO_PROVIDER: 'fal', VIDEO_SOURCE_TRANSPORT: 'inline', VIDEO_EXTERNAL_NETWORK: 'true', VIDEO_GUIDED_LIVE: 'true',
+    VIDEO_FAL_ACCOUNT_ID: 'live-audit3', VIDEO_TOTAL_BUDGET_MINOR: '1000', VIDEO_IMAGE_COST_MINOR: '5',
+    VIDEO_IMAGE_PROVIDER: 'fal', VIDEO_IMAGE_MODEL: 'fal-ai/flux-2-pro',
+    GEMINI_API_KEY: 'gemini-test-fixture-key-123456', FAL_KEY: 'fal-test-fixture-key-123456',
+  }, {
+    geminiFetch: async (url) => {
+      const target = new URL(url);
+      if (target.host === 'fal.run') {
+        falImgCalls++;
+        return Response.json({ images: [{ url: 'https://v3.fal.media/files/opening.png' }] });
+      }
+      if (target.host === 'v3.fal.media') return new Response(fs.readFileSync(frame), { headers: { 'content-type': 'image/png' } });
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(plan50) }] } }] });
+    },
+    falFetch: async (url, options = {}) => {
+      const target = new URL(url);
+      if (options.method === 'POST') {
+        falVideoPosts++;
+        return Response.json({ request_id: 'fail2-' + falVideoPosts,
+          status_url: `https://queue.fal.run/fail2-${falVideoPosts}/status`,
+          response_url: `https://queue.fal.run/fail2-${falVideoPosts}/result` });
+      }
+      if (target.pathname.endsWith('/status')) {
+        return Response.json({ status: target.pathname.includes('fail2-2') ? 'FAILED' : 'COMPLETED' });
+      }
+      if (target.pathname.endsWith('/result')) return Response.json({ video: { url: 'https://fixture.fal.media/segA.mp4' } });
+      return new Response(fs.readFileSync(segA));
+    },
+  });
+  const liveSrv = liveApp.listen(0, '127.0.0.1');
+  await new Promise(resolve => liveSrv.once('listening', resolve));
+  t.after(() => { liveSrv.close(); liveSvc.close(); });
+  const liveBase = `http://127.0.0.1:${liveSrv.address().port}/api/video-production`;
+
+  // Old simulated project MUST fail closed with video_provider_changed and 0 Fal image calls.
+  const oldImgRes = await fetch(liveBase + `/guided/projects/${simProj.id}/image`, { method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: '{}' });
+  assert.notEqual(oldImgRes.status, 200);
+  assert.equal((await oldImgRes.json()).code, 'video_provider_changed');
+  assert.equal(falImgCalls, 0);
+
+  // 4. Provider terminal FAILED on segment 2 MUST stop autoChain on BOTH root and segment-2 child project.
+  const call = async (route, body) => {
+    const r = await fetch(liveBase + route, { method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+  const liveProj = await call('/guided/projects', { request: shortReq, seconds: 50 });
+  await call(`/guided/projects/${liveProj.id}/plan`, {});
+  await call(`/guided/projects/${liveProj.id}/image`, {});
+  await call(`/guided/projects/${liveProj.id}/produce`, {});
+  let rootSnap = await call(`/projects/${liveProj.id}`);
+  const deadline = Date.now() + 20000;
+  while (rootSnap.context.guided.autoChain.status === 'running' && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    rootSnap = await call(`/projects/${liveProj.id}`);
+  }
+  assert.equal(rootSnap.context.guided.autoChain.status, 'stopped');
+  assert.equal(rootSnap.context.guided.autoChain.stopReason, 'segment_provider_failed');
+  const childId = rootSnap.context.guided.autoChain.latestProjectId;
+  const childSnap = await call(`/projects/${childId}`);
+  assert.equal(childSnap.context.guided.autoChain.status, 'stopped');
+  assert.equal(childSnap.operations.at(-1).state, 'FAILED');
+
+  // 5. Lost Fal response (SUBMISSION_UNKNOWN) during segment-2 auto-submission MUST ALSO stop autoChain on both root and child.
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'guided-subunk-'));
+  let postCount2 = 0;
+  const unkApp = express(); unkApp.use(express.json());
+  const unkSvc = installVideoProduction(unkApp, {
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ fixture: token }), VIDEO_PRODUCTION_DIR: dir2, VIDEO_FAL_MANIFEST: manifest,
+    VIDEO_FFMPEG: tools.ffmpeg, VIDEO_FFPROBE: tools.ffprobe, VIDEO_GUIDED_GEMINI_ENABLED: 'true',
+    VIDEO_PROVIDER: 'fal', VIDEO_SOURCE_TRANSPORT: 'inline', VIDEO_EXTERNAL_NETWORK: 'true', VIDEO_GUIDED_LIVE: 'true',
+    VIDEO_FAL_ACCOUNT_ID: 'live-subunk', VIDEO_TOTAL_BUDGET_MINOR: '1000', VIDEO_IMAGE_COST_MINOR: '5',
+    VIDEO_IMAGE_PROVIDER: 'fal', VIDEO_IMAGE_MODEL: 'fal-ai/flux-2-pro',
+    GEMINI_API_KEY: 'gemini-test-fixture-key-123456', FAL_KEY: 'fal-test-fixture-key-123456',
+  }, {
+    geminiFetch: async (url) => {
+      const target = new URL(url);
+      if (target.host === 'fal.run') return Response.json({ images: [{ url: 'https://v3.fal.media/files/opening.png' }] });
+      if (target.host === 'v3.fal.media') return new Response(fs.readFileSync(frame), { headers: { 'content-type': 'image/png' } });
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(plan50) }] } }] });
+    },
+    falFetch: async (url, options = {}) => {
+      const target = new URL(url);
+      if (options.method === 'POST') {
+        postCount2++;
+        if (postCount2 === 2) throw new Error('network_response_lost');
+        return Response.json({ request_id: 'unk-1',
+          status_url: 'https://queue.fal.run/unk-1/status',
+          response_url: 'https://queue.fal.run/unk-1/result' });
+      }
+      if (target.pathname.endsWith('/status')) return Response.json({ status: 'COMPLETED' });
+      if (target.pathname.endsWith('/result')) return Response.json({ video: { url: 'https://fixture.fal.media/segA.mp4' } });
+      return new Response(fs.readFileSync(segA));
+    },
+  });
+  const unkSrv = unkApp.listen(0, '127.0.0.1');
+  await new Promise(resolve => unkSrv.once('listening', resolve));
+  t.after(() => { unkSrv.close(); unkSvc.close(); });
+  const unkBase = `http://127.0.0.1:${unkSrv.address().port}/api/video-production`;
+  const callUnk = async (route, body) => {
+    const r = await fetch(unkBase + route, { method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+  const unkProj = await callUnk('/guided/projects', { request: shortReq, seconds: 50 });
+  await callUnk(`/guided/projects/${unkProj.id}/plan`, {});
+  await callUnk(`/guided/projects/${unkProj.id}/image`, {});
+  await callUnk(`/guided/projects/${unkProj.id}/produce`, {});
+  let unkRoot = await callUnk(`/projects/${unkProj.id}`);
+  const deadline2 = Date.now() + 20000;
+  while (unkRoot.context.guided.autoChain.status === 'running' && Date.now() < deadline2) {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    unkRoot = await callUnk(`/projects/${unkProj.id}`);
+  }
+  assert.equal(unkRoot.context.guided.autoChain.status, 'stopped');
+  assert.equal(unkRoot.context.guided.autoChain.stopReason, 'segment_submission_unknown');
+  const unkChild = await callUnk(`/projects/${unkRoot.context.guided.autoChain.latestProjectId}`);
+  assert.equal(unkChild.context.guided.autoChain.status, 'stopped');
+  assert.equal(unkChild.operations.at(-1).state, 'SUBMISSION_UNKNOWN');
 });

@@ -70,7 +70,7 @@ class VideoProduction {
       const p = this.project(id, owner);
       check(!p.cancelled && !p.accepted, 'reference_image_locked');
       if (p.context.guided) check(!p.attempts, 'reference_image_locked');
-      const isAiImage = ['gemini-generated', 'openai-generated'].includes(origin);
+      const isAiImage = ['gemini-generated', 'openai-generated', 'fal-generated'].includes(origin);
       if (isAiImage) check(p.context.guided?.image === 'running' && (generation?.regenerate || !p.referenceImage) &&
         p.context.guided.stageAttempts?.image?.token === generation?.token, 'reference_image_changed');
       const operations = this.db.prepare('SELECT id FROM operations WHERE project=?').all(id).map(r => this.operation(r.id, owner));
@@ -249,16 +249,21 @@ class VideoProduction {
       check(ticket?.requestId, 'missing_request_id');
       return this.tx(() => {
         const current = this.operation(id, owner);
-        current.data.ticket = ticket; current.state = 'RUNNING'; this.update(current);
+        current.data.ticket = ticket; current.data.submittedAt ??= this.now(); current.state = 'RUNNING'; this.update(current);
         const p = this.project(op.project, owner); if (!p.cancelled) p.state = 'RUNNING'; this.save(p);
         return current;
       });
     } catch (_) {
-      this.tx(() => {
+      const unknownOp = this.tx(() => {
         const current = this.operation(id, owner); current.state = 'SUBMISSION_UNKNOWN'; this.update(current);
         const p = this.project(op.project, owner); if (!p.cancelled) p.state = 'SUBMISSION_UNKNOWN'; this.save(p);
+        return current;
       });
-      return this.operation(id, owner);
+      if (this.onOperationInspected) {
+        try { await this.onOperationInspected(owner, unknownOp); }
+        catch (_) { /* Keep SUBMISSION_UNKNOWN recorded. */ }
+      }
+      return unknownOp;
     }
   }
   // Polling is GET-only at the provider. Deliberately no webhook route exposed.
@@ -280,32 +285,55 @@ class VideoProduction {
     if (this.operation(id, owner).state !== 'RUNNING') return this.operation(id, owner);
     const result = await this.provider.result(op.data.ticket, op.quote);
     if (!result) return op;
-    this.tx(() => {
+    const updated = this.tx(() => {
       const current = this.operation(id, owner);
       if (current.state !== 'RUNNING') return current;
       const p = this.project(op.project, owner);
       current.data.result = result;
       current.state = result.providerFailed ? 'FAILED' : 'CHECKING';
+      if (result.providerFailed) {
+        const completedAt = this.now();
+        const startedAt = current.data.submittedAt || current.approval?.at || completedAt;
+        current.data.completedAt = completedAt;
+        current.data.elapsedMs = Math.max(0, completedAt - startedAt);
+      }
       if (Number.isSafeInteger(result.confirmedMinor) && result.confirmedMinor >= 0) {
         p.confirmedMinor += result.confirmedMinor; p.confirmedOperations++;
       }
       this.update(current); if (!p.cancelled) p.state = result.providerFailed ? 'DRAFT' : 'CHECKING'; this.save(p);
+      return current;
     });
-    return this.inspect(owner, id);
+    if (updated.state === 'FAILED') {
+      if (this.onOperationInspected) {
+        try { await this.onOperationInspected(owner, updated); }
+        catch (_) { /* Keep provider failure recorded. */ }
+      }
+      return updated;
+    }
+    return await this.inspect(owner, id);
   }
-  inspect(owner, id) {
+  async inspect(owner, id) {
     const op = this.operation(id, owner);
     if (op.state !== 'CHECKING') return op;
     const p = this.project(op.project, owner);
     const inspection = this.inspector(p, op.quote, op.data.result, this.now());
-    return this.tx(() => {
+    const updatedOp = this.tx(() => {
       const current = this.operation(id, owner);
       if (current.state !== 'CHECKING') return current;
+      const completedAt = this.now();
+      const startedAt = current.data.submittedAt || current.approval?.at || completedAt;
+      current.data.completedAt = completedAt;
+      current.data.elapsedMs = Math.max(0, completedAt - startedAt);
       current.data.inspection = inspection; current.state = 'REVIEW_REQUIRED'; this.update(current);
       const project = this.project(op.project, owner);
       if (!project.cancelled) project.state = 'REVIEW_REQUIRED';
       this.save(project); return current;
     });
+    if (this.onOperationInspected && updatedOp.state === 'REVIEW_REQUIRED') {
+      try { await this.onOperationInspected(owner, updatedOp); }
+      catch (_) { /* Auto-chain errors are recorded on project state without hiding the completed segment. */ }
+    }
+    return updatedOp;
   }
   async reconcileBilling() {
     if (!this.provider.readCharges) return;
@@ -444,7 +472,8 @@ class VideoProduction {
       p.accepted = version; p.versions.push(version); op.state = 'ACCEPTED';
       op.data.inspection = { ...inspection, status: 'ACCEPTED', reviewedBy: owner, reviewedAt: this.now(), acceptance: version.acceptance };
       const requiredTotal = (op.quote.context?.guided?.continuationOf?.seconds || 0) + p.targetSeconds;
-      const targetReached = version.seconds >= requiredTotal - (op.quote.context?.guided ? 1 / t.fps : 0);
+      const seamTolerance = op.quote.context?.guided?.continuationOf ? 0.35 : (op.quote.context?.guided ? 1 / t.fps : 0);
+      const targetReached = version.seconds >= requiredTotal - seamTolerance;
       p.state = targetReached && completed.length === p.events.length ? 'COMPLETED' : 'ACCEPTED';
       this.update(op); this.save(p); return p;
     });

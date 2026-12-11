@@ -477,7 +477,9 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         ),
-      ExpansionTile(title: const Text('Süre ve klip hedefleri'), maintainState: true, children: [
+      ExpansionTile(title: const Text('Süre ve klip hedefleri'),
+        subtitle: const Text('Yalnız metin senaryo grafı için (video ekranı kendi süresini sorar).', style: TextStyle(fontSize: 11.5)),
+        maintainState: true, children: [
         if (!_isLinearStructure) SwitchListTile(key: const ValueKey('scenario-production-goals'),
           title: const Text('Süre hedefi belirt'), value: _productionGoals,
           onChanged: _isGenerating ? null : (value) => setState(() { _productionGoals = value; _productionRequest = null; _productionError = null; })),
@@ -514,6 +516,12 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GuidedVideoScreen(
           request: input, accessKey: _teamAccessKeyController.text.trim())));
       }, child: const Text('Senaryodan video hazırla')),
+      OutlinedButton.icon(
+        key: const ValueKey('studio-open-video-archive'),
+        onPressed: _isGenerating ? null : _openVideoArchive,
+        icon: const Icon(Icons.video_library_outlined, size: 18),
+        label: const Text('Üretilen Videolarım'),
+      ),
       if (_productionError != null && _productionAgeError == null && _productionContextError == null)
         Text(_productionError!, key: const ValueKey('scenario-request-error')),
       if (_productionRequest != null && _productionSignature == _currentProductionSignature)
@@ -522,6 +530,19 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           key: const ValueKey('scenario-request-summary')),
     ],
   );
+
+  void _openVideoArchive() {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GuidedVideoScreen(
+      request: const {
+        'requestVersion': '3.0',
+        'behaviors': [{'behaviorId': 'D01', 'cardVersion': '0.2'}],
+        'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+        'sceneContext': '',
+      },
+      accessKey: _teamAccessKeyController.text.trim(),
+      openArchiveOnStart: true,
+    )));
+  }
 
   Widget _normalResultView() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     TextButton(onPressed:_isGenerating?null:() async {
@@ -963,6 +984,12 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
+          IconButton(
+            key: const ValueKey('studio-appbar-video-archive'),
+            tooltip: 'Üretilen Videolarım',
+            icon: const Icon(Icons.video_library_outlined, size: 20),
+            onPressed: _openVideoArchive,
+          ),
           if (_selectedEngine == 'server')
             IconButton(icon: const Icon(Icons.copy_all_outlined, size: 20), tooltip: 'Sunucu ham cevabını kopyala',
               onPressed: _normalResult == null ? null : () => _copyToClipboard(_normalResult!.rawResponse, 'Tam ham cevap kopyalandı.'))
