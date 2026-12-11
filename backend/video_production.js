@@ -90,10 +90,12 @@ class VideoProduction {
     check(new Set(input.events.map(e => e.id)).size === input.events.length, 'duplicate_events');
     check(Number.isSafeInteger(input.budgetMinor) && input.budgetMinor >= 0 &&
       Number.isSafeInteger(input.maxAttempts) && input.maxAttempts > 0, 'limits_required');
+    const targetSeconds = input.targetSeconds == null ? 60 : Number(input.targetSeconds);
+    check(Number.isFinite(targetSeconds) && targetSeconds > 0, 'target_duration_invalid');
     const p = { id: randomUUID(), owner, context: clone(c), events: clone(input.events),
       budgetMinor: input.budgetMinor, maxAttempts: input.maxAttempts, reservedMinor: 0,
       estimatedMinor: 0, confirmedMinor: 0, confirmedOperations: 0, attempts: 0,
-      targetSeconds: Math.max(60, Number(input.targetSeconds) || 60), state: 'DRAFT',
+      targetSeconds, state: 'DRAFT',
       currency: 'USD', accepted: null, versions: [], cancelled: false, simulated: this.provider.simulated === true };
     this.db.prepare('INSERT INTO projects VALUES (?,?,?)').run(p.id, owner, JSON.stringify(p));
     return p;
@@ -283,9 +285,19 @@ class VideoProduction {
       check(t?.passed && t.decodable && t.uniqueSeconds > 0 && t.durationSeconds >= t.uniqueSeconds &&
         t.fps > 0 && t.width > 0 && t.height > 0 && Number.isInteger(t.audioChannels) &&
         t.freezeChecked && t.repeatChecked && t.transitionChecked, 'technical_review_failed');
+      // A user may continue a technically sound production from its observed
+      // endpoint while keeping the original behavior/order failures recorded.
+      const continuation = evidence.continuationAcceptance;
+      const continuationOnly = continuation?.mode === 'user-approved-observed-state' &&
+        continuation.sourceHash === r.hash && continuation.scope === 'production-only' &&
+        continuation.clinicalGroundTruth === false &&
+        typeof continuation.userInstruction === 'string' && continuation.userInstruction.trim().length > 0 &&
+        Array.isArray(continuation.acceptedDeviations) && continuation.acceptedDeviations.length > 0 &&
+        continuation.acceptedDeviations.every(x => typeof x === 'string' && x.trim().length > 0) &&
+        typeof evidence.behaviorMatches === 'boolean' && typeof evidence.orderMatches === 'boolean';
       check(r.hash && r.mediaPath && Number.isFinite(evidence.confidence) && evidence.confidence >= 0.8 &&
-        evidence.confidence <= 1 && evidence.behaviorMatches === true &&
-        evidence.orderMatches === true && evidence.charactersMatch === true && evidence.environmentMatches === true &&
+        evidence.confidence <= 1 && ((evidence.behaviorMatches === true && evidence.orderMatches === true) || continuationOnly) &&
+        evidence.charactersMatch === true && evidence.environmentMatches === true &&
         evidence.audioRelationMatches === true && evidence.observed?.positions &&
         typeof evidence.observed.continuity === 'string' && Array.isArray(evidence.timestamps) && evidence.timestamps.length,
       'human_review_required');
@@ -314,10 +326,13 @@ class VideoProduction {
       const version = { id: randomUUID(), operationId: id, hash: r.hash, mediaPath: r.mediaPath,
         inspectionId: inspection.id, technical: t,
         seconds: t.uniqueSeconds, observed: clone(evidence.observed), timestamps: clone(evidence.timestamps), simulated: p.simulated,
+        acceptance: { ...(continuationOnly ? clone(continuation) : {}),
+          mode: continuationOnly ? 'user-approved-observed-state' : 'plan-match',
+          behaviorMatches: evidence.behaviorMatches, orderMatches: evidence.orderMatches },
         addedStartSeconds: previous, eventId: op.quote.eventId,
         clipIds: p.events.filter(e => completed.includes(e.id)).map(e => e.clipId) };
       p.accepted = version; p.versions.push(version); op.state = 'ACCEPTED';
-      op.data.inspection = { ...inspection, status: 'ACCEPTED', reviewedBy: owner, reviewedAt: this.now() };
+      op.data.inspection = { ...inspection, status: 'ACCEPTED', reviewedBy: owner, reviewedAt: this.now(), acceptance: version.acceptance };
       p.state = version.seconds >= p.targetSeconds && completed.length === p.events.length ? 'COMPLETED' : 'ACCEPTED';
       this.update(op); this.save(p); return p;
     });

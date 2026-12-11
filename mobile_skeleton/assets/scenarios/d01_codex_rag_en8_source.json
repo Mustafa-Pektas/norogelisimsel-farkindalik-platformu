@@ -33,6 +33,17 @@
       48
     ]
   },
+  "cameraLayout": {
+    "child": "Camera-left diagonal",
+    "mother": "Camera-right diagonal, comparable camera distance; not enlarged in foreground",
+    "minimumTopMarginPercent": 15,
+    "minimumOuterSideMarginPercent": 10,
+    "framingTarget": "Both entire seated bodies and heads, including hair, inside a wide group shot",
+    "bodyArrangement": "Open V toward camera and play mat; beyond arm reach",
+    "faces": "Both in visible three-quarter views, including during the child head turn",
+    "initialGaze": "Child looks down at cubes; neither person looks into the lens",
+    "expressions": "Smiles and eye direction must be readable when present; no forced smile or extra adult cue"
+  },
   "request": {
     "requestVersion": "3.0",
     "behaviors": [
@@ -49,5 +60,5 @@
     "additionalInstructions": null,
     "eventStructureVersion": "1.0"
   },
-  "designChoices": "Character identity, room, three-cube layout and movement choreography are Codex-authored. The retrieved card defines stimulus and observation rules only."
+  "designChoices": "Character identity, room, camera/seat geometry, three-cube layout and movement choreography are Codex-authored. The retrieved card defines stimulus and observation rules only."
 }

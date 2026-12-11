@@ -3,9 +3,30 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 function fallbackControlled(capability, type) {
-  return Boolean(capability?.fallbackVerifiedAt) || (type === 'generate' &&
+  const trial = capability?.fallbackControl?.trial;
+  const scopedExtend = type === 'extend' && Boolean(trial) && trial.endpoint === capability.endpoint &&
+    /^[a-f0-9]{64}$/.test(trial.sourceHash || '') &&
+    Number.isFinite(trial.sourceSeconds) && trial.sourceSeconds > 0 &&
+    Number.isFinite(trial.requestedSeconds) && trial.requestedSeconds > 0 &&
+    typeof trial.resolution === 'string' && trial.resolution.length > 0 &&
+    Number.isSafeInteger(trial.ceilingMinor) && trial.ceilingMinor > 0;
+  return Boolean(capability?.fallbackVerifiedAt) || ((type === 'generate' || scopedExtend) &&
     (capability?.price?.bounded === true || capability?.boundedPrice === true) &&
     capability?.fallbackControl?.mode === 'request-disabled' && capability.fallbackControl.verification === 'documented-request-headers');
+}
+function assertTrial(c, type, seconds, sourceHash, parameters, price, sourceSeconds) {
+  if (type !== 'extend' || c.fallbackVerifiedAt) return;
+  const trial = c.fallbackControl?.trial;
+  if (!trial || trial.sourceHash !== sourceHash || trial.requestedSeconds !== seconds ||
+      trial.resolution !== parameters.resolution || price.ceilingMinor > trial.ceilingMinor ||
+      !Number.isSafeInteger(price.ceilingMinor) || price.ceilingMinor < 0 ||
+      parameters[c.durationParameter || 'duration'] !== seconds ||
+      (sourceSeconds !== undefined && sourceSeconds !== trial.sourceSeconds)) throw Error('extend_trial_scope_changed');
+  // Check the actual bytes as well as the quote's source identifier.
+  if (!parameters.video_url?.startsWith('data:video/mp4;base64,') ||
+      createHash('sha256').update(Buffer.from(parameters.video_url.split(',')[1], 'base64')).digest('hex') !== trial.sourceHash) {
+    throw Error('extend_trial_source_changed');
+  }
 }
 // No model is selected by default. A server-owned capability must supply schema
 // validation, a bounded fresh price and measured-media handling before use.
@@ -24,16 +45,19 @@ class FalVideoProvider {
         (source && source.seconds > c.maxInputSeconds)) throw Error('unverified_model_capability');
     const parameters = { ...c.parameters(seconds, source, referenceImage), prompt };
     c.validate(parameters);
+    const price = c.price(seconds, parameters, source);
+    assertTrial(c, type, seconds, source?.hash, parameters, price, source?.seconds);
     return { endpoint: c.endpoint, parameters, capabilityVersion: c.version, outputMode: c.outputMode,
       resultPath: c.resultPath || 'video.url',
       fallbackControl: c.fallbackControl || null,
       durationToleranceSeconds: c.durationToleranceSeconds,
-      overlapSeconds: c.overlapSeconds || 0, price: c.price(seconds, parameters, source) };
+      overlapSeconds: c.overlapSeconds || 0, price };
   }
   assertQuote(q) {
     const c = this.capabilities[q.type];
     if (!c || c.endpoint !== q.endpoint || !fallbackControlled(c, q.type) || c.version !== q.capabilityVersion) throw Error('unverified_model');
     c.validate(q.parameters);
+    assertTrial(c, q.type, q.requestedSeconds, q.sourceHash, q.parameters, q);
     const imageField = c.imageParameter || 'image_url';
     if (q.type === 'generate' && (!q.referenceImageHash || !q.parameters[imageField]?.startsWith('data:image/'))) throw Error('reference_image_required');
   }

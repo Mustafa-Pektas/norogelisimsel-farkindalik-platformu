@@ -45,6 +45,9 @@ class _VideoProductionPanelState extends State<VideoProductionPanel> {
 
   PlannedClip get _firstClip => widget.plan.clipsForScene(widget.graph.startSceneId).first;
 
+  double get _selectedPathSeconds => _paths.isEmpty ? 0 : _paths[_pathIndex]
+    .expand(widget.plan.clipsForScene).fold<double>(0, (total, clip) => total + clip.targetDurationS);
+
   List<List<String>> get _paths {
     final paths = <List<String>>[];
     void walk(String id, List<String> prefix) {
@@ -139,7 +142,8 @@ class _VideoProductionPanelState extends State<VideoProductionPanel> {
         'targetDurationS': c.targetDurationS,
         'voiceoverInstructions': c.voiceoverInstructions}],
       // Project limits are not reusable spending approval.
-      'budgetMinor': int.tryParse(_budget.text) ?? 0, 'maxAttempts': 12, 'targetSeconds': 60,
+      'budgetMinor': int.tryParse(_budget.text) ?? 0, 'maxAttempts': 12,
+      'targetSeconds': clips.fold<double>(0, (total, clip) => total + clip.targetDurationS),
     });
     await prefs.setString(_storageKey, p['id'] as String);
     if (mounted) setState(() => _project = p);
@@ -214,7 +218,7 @@ class _VideoProductionPanelState extends State<VideoProductionPanel> {
     return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('Kontrollü video üretimi', style: TextStyle(fontWeight: FontWeight.bold)),
-        const Text('Hedef: en az 60 sn kabul edilmiş içerik. Varsayılan sağlayıcı ücretsiz simülasyondur. Her yeni ücretli işlem ayrı teklif ve onay bekler.'),
+        Text('Hedef: ${_selectedPathSeconds.toStringAsFixed(0)} sn planlanan içerik. Varsayılan sağlayıcı ücretsiz simülasyondur. Her yeni ücretli işlem ayrı teklif ve onay bekler.'),
         const Text('İlk video → denetim → inceleme ve kabul → yeni onay → video üzerinden extend → yeniden denetim. Her sonuç incelenmeden devam durur.'),
         const Text('Başlangıç görselini siz üretip yüklersiniz. Fal üzerinden görsel üretimi yapılmaz.'),
         VideoPromptPreparation(plan: widget.plan, clip: _firstClip, english: widget.graph.language == 'en'),

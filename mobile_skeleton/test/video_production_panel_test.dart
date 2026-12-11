@@ -67,6 +67,10 @@ void main() {
     final client = MockClient((request) async {
       calls.add('${request.method} ${request.url.path}');
       expect(request.headers['authorization'], 'Bearer controlled-key');
+      if (request.method == 'POST' && request.url.path.endsWith('/projects')) {
+        expect(jsonDecode(request.body)['targetSeconds'], 24,
+          reason: 'Send the selected path duration rather than forcing 60 seconds.');
+      }
       if (request.url.path.endsWith('/approve')) {
         expect(jsonDecode(request.body), {'fingerprint': 'hash'});
         op['state'] = 'APPROVED';

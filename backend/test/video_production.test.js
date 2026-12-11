@@ -50,6 +50,49 @@ test('planning and approval never submit, even with key configured', async t => 
   service.approve('alice', q.id, q.fingerprint);
   assert.equal(provider.calls, 0);
 });
+
+test('four reviewed eight-second clips complete a 32-second project without a one-minute floor', async t => {
+  const { service } = setup(t, new ControlledProvider());
+  const source = input();
+  const p = service.create('alice', { ...source, events: source.events.slice(0, 4), targetSeconds: 32 });
+  assert.equal(p.targetSeconds, 32);
+  for (let count = 1; count <= 4; count++) {
+    const q = approved(service, p);
+    await service.submit('alice', q.id); await service.poll('alice', q.id);
+    const reviewed = review(service, q.id, evidence(count));
+    assert.equal(reviewed.state, count === 4 ? 'COMPLETED' : 'ACCEPTED');
+  }
+  assert.equal(service.project(p.id, 'alice').accepted.seconds, 32);
+  assert.throws(() => service.quote('alice', p.id), /project_stopped/);
+});
+
+test('explicit observed-state continuation preserves behavior failures and still requires technical and boundary evidence', async t => {
+  const { service } = setup(t, new ControlledProvider());
+  const p = service.create('alice', input());
+  const first = approved(service, p); await service.submit('alice', first.id); await service.poll('alice', first.id);
+  review(service, first.id, evidence(1));
+  const q = approved(service, p); await service.submit('alice', q.id); await service.poll('alice', q.id);
+  const outputHash = service.operation(q.id, 'alice').data.result.hash;
+  const value = { ...evidence(2), behaviorMatches: false, orderMatches: false };
+  assert.throws(() => review(service, q.id, value), /human_review_required/);
+  const approval = { mode: 'user-approved-observed-state', scope: 'production-only', sourceHash: outputHash,
+    clinicalGroundTruth: false, userInstruction: 'Continue from the actual last scene.', acceptedDeviations: ['Pointing ended early.'],
+    behaviorMatches: true, orderMatches: true }; // Extra fields cannot overwrite the actual failed findings.
+  for (const change of [{ userInstruction: '' }, { sourceHash: 'changed' }, { acceptedDeviations: [] }, { clinicalGroundTruth: true }]) {
+    assert.throws(() => review(service, q.id, { ...value, continuationAcceptance: { ...approval, ...change } }), /human_review_required/);
+  }
+  assert.throws(() => review(service, q.id, { ...value, continuationAcceptance: approval, transitionEvidence: undefined }), /transition_evidence_required/);
+  const op = service.operation(q.id, 'alice'); op.data.inspection.technicalPassed = false; service.update(op);
+  assert.throws(() => review(service, q.id, { ...value, continuationAcceptance: approval }), /technical_review_failed/);
+  op.data.inspection.technicalPassed = true; service.update(op);
+  const accepted = review(service, q.id, { ...value, continuationAcceptance: approval });
+  assert.equal(accepted.accepted.acceptance.behaviorMatches, false);
+  assert.equal(accepted.accepted.acceptance.orderMatches, false);
+  assert.equal(accepted.accepted.acceptance.clinicalGroundTruth, false);
+  assert.equal(service.operation(q.id, 'alice').data.review.behaviorMatches, false);
+  const next = service.quote('alice', p.id);
+  assert.equal(next.type, 'extend'); assert.equal(next.sourceHash, outputHash);
+});
 test('foreign, expired and modified quotes cannot consume approval', async t => {
   const { service } = setup(t); const p = service.create('alice', input()); const q = service.quote('alice', p.id);
   assert.throws(() => service.approve('bob', q.id, q.fingerprint), /access_denied/);
@@ -259,7 +302,7 @@ test('fal adapter is closed by default, sends no retries and requests fallback d
     referenceImageHash: 'controlled-hash', parameters: { image_url: 'data:image/png;base64,AA==' } }));
   assert.equal(calls, 1);
 });
-test('documented fallback headers permit only a bounded first-generation trial, never extend or an unbounded price', () => {
+test('documented fallback headers reject unscoped extend and unbounded prices', () => {
   const { fallbackControlled } = require('../video_fal_provider');
   const capability = { fallbackVerifiedAt: null, boundedPrice: true,
     fallbackControl: { mode: 'request-disabled', verification: 'documented-request-headers', empiricalModelVerification: false } };
@@ -268,6 +311,35 @@ test('documented fallback headers permit only a bounded first-generation trial, 
   assert.equal(fallbackControlled({ ...capability, boundedPrice: false }, 'generate'), false);
   assert.equal(fallbackControlled({ ...capability, fallbackControl: null }, 'generate'), false);
   assert.equal(capability.fallbackVerifiedAt, null);
+});
+
+test('bounded extend trial binds actual video bytes, source duration, model, duration, resolution and ceiling before network', async () => {
+  const { createHash } = require('node:crypto');
+  const bytes = Buffer.from('controlled-video-fixture');
+  const sourceHash = createHash('sha256').update(bytes).digest('hex');
+  let calls = 0;
+  const c = { endpoint: 'controlled/extend', version: 'v1', schemaVerifiedAt: 1, boundedPrice: true,
+    outputMode: 'full', minSeconds: 1, maxSeconds: 15, maxInputSeconds: 60,
+    fallbackControl: { mode: 'request-disabled', verification: 'documented-request-headers',
+      empiricalModelVerification: false, trial: { endpoint: 'controlled/extend', sourceHash, sourceSeconds: 8,
+        requestedSeconds: 8, resolution: '768P', ceilingMinor: 210 } },
+    validate() {}, parameters: () => ({ duration: 8, resolution: '768P', video_url: 'data:video/mp4;base64,' + bytes.toString('base64') }),
+    price: () => ({ estimateMinor: 178, ceilingMinor: 210 }) };
+  const provider = new FalVideoProvider({ enabled: true, key: 'unused', capabilities: { extend: c }, ingest() {},
+    fetchImpl: async () => { calls++; throw Error('unexpected_network'); } });
+  const source = { hash: sourceHash, seconds: 8 };
+  const spec = provider.spec('extend', 8, source, 'Continue');
+  const quote = { ...spec, ...spec.price, type: 'extend', sourceHash, requestedSeconds: 8 };
+  provider.assertQuote(quote);
+  assert.throws(() => provider.spec('extend', 8, { ...source, seconds: 16 }, 'Continue'), /scope_changed/);
+  for (const changed of [{ sourceHash: 'a'.repeat(64) }, { requestedSeconds: 9 }, { ceilingMinor: 211 },
+    { endpoint: 'other/model' }, { parameters: { ...spec.parameters, resolution: '1080P' } },
+    { parameters: { ...spec.parameters, duration: 9 } },
+    { parameters: { ...spec.parameters, video_url: 'data:video/mp4;base64,AA==' } }]) {
+    await assert.rejects(provider.submit({ ...quote, ...changed }));
+  }
+  assert.equal(calls, 0);
+  assert.equal(c.fallbackVerifiedAt, undefined);
 });
 test('production API requires server identity even in development and ignores approved=true', async t => {
   const { createApp } = require('../server');
