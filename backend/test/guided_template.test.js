@@ -137,3 +137,45 @@ test('seam cut: long frozen tail trimmed to 2 s, else last still frame, never be
   assert.ok(Math.abs(moving.cutS - 44) < 0.05);
   assert.equal(chooseCut([Infinity, ...Array(10 * fps).fill(3)], 1 / fps, 35, 45, { fps }).reason, 'no_still_frame');
 });
+
+test('seam cut + real FFmpeg trimVideo produces valid shorter clip and preserves audio/video streams', async () => {
+  const { execFileSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { findSeamCut, trimVideo } = require('../video_seam');
+  const { inspectMedia } = require('../video_media');
+  const findExe = name => {
+    for (const candidate of [name, process.env[`VIDEO_${name.toUpperCase()}`]].filter(Boolean)) {
+      try { execFileSync(candidate, ['-version'], { stdio: 'ignore', windowsHide: true }); return candidate; } catch (_) {}
+    }
+    return null;
+  };
+  const ffmpeg = findExe('ffmpeg'), ffprobe = findExe('ffprobe');
+  if (!ffmpeg || !ffprobe) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seam-real-'));
+  try {
+    const moving = path.join(dir, 'moving.mp4');
+    const frozen = path.join(dir, 'frozen.mp4');
+    const combined = path.join(dir, 'combined.mp4');
+    const trimmed = path.join(dir, 'trimmed.mp4');
+    const ff = (...args) => execFileSync(ffmpeg, ['-nostdin', '-v', 'error', '-y', ...args], { windowsHide: true });
+    // 4s moving + 5s frozen tail -> findSeamCut should trim tail down to 2s (cutS ~ 6s).
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=12:d=4', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-t', '4', moving);
+    ff('-f', 'lavfi', '-i', 'color=c=gray:s=160x90:r=12:d=5', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-t', '5', frozen);
+    ff('-i', moving, '-i', frozen, '-filter_complex', '[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]',
+      '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', combined);
+    const seam = await findSeamCut(combined, { ffmpeg, ffprobe }, { minCutS: 0 });
+    assert.equal(seam.reason, 'tail_trim');
+    assert.ok(seam.cutS < seam.durationS - 1.5 && seam.cutS >= 5.5, `unexpected seam cut: ${JSON.stringify(seam)}`);
+    await trimVideo(combined, trimmed, seam.cutS, { ffmpeg });
+    const meta = await inspectMedia(trimmed, { ffmpeg, ffprobe });
+    assert.equal(meta.decodable, true);
+    assert.ok(Math.abs(meta.durationSeconds - seam.cutS) < 0.2);
+    assert.equal(meta.audioChannels, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

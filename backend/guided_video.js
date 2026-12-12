@@ -473,10 +473,24 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       fs.mkdirSync(path.dirname(framePath), { recursive: true });
       const frameBytes = await extractLastFrame(sourcePath, framePath, ffmpeg);
       const childId = randomUUID();
-      // Preserve global stitched-video cue timestamps for human/clinical review,
+      // Preserve exact global stitched-video cue timestamps (accounting for any seam trim on prior segments),
       // while keeping nextSeg.videoPrompt segment-local for the provider call.
-      const stitchedCues = (root.context.guided.plan?.cues || [])
-        .filter(c => c.observeUntil <= nextSeg.endS);
+      const prevStitchedCues = (segChain.segmentIndex === 0
+        ? (segments[0]?.cues || [])
+        : (segProject.context.guided.plan?.cues || []))
+        .map(c => ({
+          ...c,
+          observeUntil: Math.min(c.observeUntil, +parentSeconds.toFixed(2)),
+        }));
+      const segOffsetS = +parentSeconds.toFixed(2);
+      const nextStitchedCues = (nextSeg.cues || []).map(c => ({
+        ...c,
+        start: +(segOffsetS + c.start).toFixed(2),
+        end: +(segOffsetS + c.end).toFixed(2),
+        observeUntil: +(segOffsetS + c.observeUntil).toFixed(2),
+      }));
+      const stitchedCues = [...prevStitchedCues, ...nextStitchedCues];
+      const stitchedDurationS = +(segOffsetS + nextSeg.duration).toFixed(2);
       const chainReservedSoFar = (chain.segmentIds || [rootId]).reduce((sum, segId) => {
         try { return sum + (service.project(segId, owner).reservedMinor || 0); }
         catch (_) { return sum; }
@@ -489,7 +503,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
           guided: {
             request: root.context.guided.request, seconds: nextSeg.duration, minimum: 2, cardHash: root.context.guided.cardHash,
             planState: 'ready', image: 'ready',
-            plan: { contractVersion: 2, duration: nextSeg.endS, segmentDuration: nextSeg.duration,
+            plan: { contractVersion: 2, duration: stitchedDurationS, segmentDuration: nextSeg.duration,
               characters: root.context.characters, environment: root.context.environment, cues: stitchedCues,
               imagePrompt: `Extracted final frame of segment ${nextIndex}.`, videoPrompt: nextSeg.videoPrompt },
             continuationOf: { projectId: segProject.id, operationId: op.id, mediaPath: sourcePath,

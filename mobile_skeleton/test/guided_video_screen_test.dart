@@ -197,14 +197,8 @@ void main() {
 
       final listScroll = find.byType(Scrollable).first;
 
-      // Bu test Gemini planlı akışı sınar: 3 × 45 sn şablon modunu kapat.
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('guided-template-switch')),
-        200,
-        scrollable: listScroll,
-      );
-      await tester.tap(find.byKey(const ValueKey('guided-template-switch')));
-      await tester.pumpAndSettle();
+      // 1 kart seçildiğinde şablon modu otomatik kapalı kalır (9 yuva dolmayacağı için); serbest akış doğrudan hazır.
+      expect(find.byKey(const ValueKey('guided-duration-input')), findsOneWidget);
 
       // Step 1 -> Prepare plan + opening image
       await tester.scrollUntilVisible(
@@ -366,7 +360,13 @@ void main() {
               'requestVersion': '3.0',
               'behaviors': [
                 {'behaviorId': 'D01', 'cardVersion': '0.2'},
+                {'behaviorId': 'D02', 'cardVersion': '0.2'},
+                {'behaviorId': 'D06', 'cardVersion': '0.2'},
+                {'behaviorId': 'D05', 'cardVersion': '0.2'},
+                {'behaviorId': 'D09', 'cardVersion': '0.2'},
                 {'behaviorId': 'D07', 'cardVersion': '0.2'},
+                {'behaviorId': 'D08', 'cardVersion': '0.2'},
+                {'behaviorId': 'D10', 'cardVersion': '0.2'},
               ],
               'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
               'sceneContext': 'Evde oyun.',
@@ -390,13 +390,21 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('guided-prepare-button')));
       await tester.pumpAndSettle();
+      // D10 otomatik olarak D08 öncesine sıralanır.
       expect(createBody?['template'], {
         'childName': 'Deniz',
         'pronoun': 'she',
         'adult': 'father',
+        'target': 'the red ball on the white shelf behind them',
         'cards': [
           ['D01', 'tipik'],
+          ['D02', 'tipik'],
+          ['D06', 'tipik'],
+          ['D05', 'tipik'],
+          ['D09', 'tipik'],
           ['D07', 'atipik'],
+          ['D10', 'tipik'],
+          ['D08', 'tipik'],
         ],
       });
       expect(createBody?.containsKey('seconds'), isFalse);
@@ -479,9 +487,7 @@ void main() {
           ),
         ),
       );
-      // Gemini planlı akış: şablon modunu kapat.
-      await tester.tap(find.byKey(const ValueKey('guided-template-switch')));
-      await tester.pumpAndSettle();
+      // 1 kart seçildiğinde şablon modu otomatik kapalıdır; doğrudan serbest Gemini akışı çalışır.
       await tester.tap(find.byKey(const ValueKey('guided-prepare-button')));
       await tester.pumpAndSettle();
       expect(geminiHeaderPaths, [

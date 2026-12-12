@@ -77,6 +77,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     'D09': 'Kaba yerleştirme',
     'D10': 'Karalama',
   };
+  static const _templateRepeatable = {'D01', 'D07', 'D06'};
   bool _templateMode = true;
   final _childName = TextEditingController(text: 'Deniz');
   final _target = TextEditingController(
@@ -86,22 +87,41 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   String _adult = 'father';
   final Map<String, String> _profiles = {};
 
+  bool get _hasUnsupportedTemplateCard =>
+      _behaviorIds.any((id) => !_templateCardNames.containsKey(id));
+
+  bool get _hasEnoughTemplateCards {
+    final repeatable = _behaviorIds.where(_templateRepeatable.contains).length;
+    return _behaviorIds.length + repeatable >= 9;
+  }
+
   bool get _templateSupported =>
       _behaviorIds.isNotEmpty &&
-      _behaviorIds.every(_templateCardNames.containsKey);
+      !_hasUnsupportedTemplateCard &&
+      _hasEnoughTemplateCards;
 
   bool get _useTemplate => _templateMode && _templateSupported;
 
-  Map<String, dynamic> _templateBody() => {
-    'childName': _childName.text.trim(),
-    'pronoun': _pronoun,
-    'adult': _adult,
-    if (_behaviorIds.contains('D02') && _target.text.trim().isNotEmpty)
-      'target': _target.text.trim(),
-    'cards': [
-      for (final id in _behaviorIds) [id, _profiles[id] ?? 'tipik'],
-    ],
-  };
+  Map<String, dynamic> _templateBody() {
+    // D10 (karalama) her zaman D08 (kalemi ver) öncesinde sıralanmalı.
+    final ordered = List<String>.from(_behaviorIds);
+    final i08 = ordered.indexOf('D08');
+    final i10 = ordered.indexOf('D10');
+    if (i08 >= 0 && i10 > i08) {
+      ordered.removeAt(i10);
+      ordered.insert(i08, 'D10');
+    }
+    return {
+      'childName': _childName.text.trim(),
+      'pronoun': _pronoun,
+      'adult': _adult,
+      if (ordered.contains('D02') && _target.text.trim().isNotEmpty)
+        'target': _target.text.trim(),
+      'cards': [
+        for (final id in ordered) [id, _profiles[id] ?? 'tipik'],
+      ],
+    };
+  }
 
   String _gateReasonText(Object? reasons) {
     final list = (reasons as List? ?? []).map((r) => r.toString()).toList();
@@ -293,6 +313,21 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     'guided_continuation_review_required' =>
       'Devam etmek için önce mevcut videoyu onaylayın.',
     'guided_continuation_in_progress' => 'Bu video için devam isteği zaten hazırlanıyor. Kısa süre sonra yenileyin.',
+    'guided_template_not_enough_cues' =>
+      '3 × 45 sn şablon modu için 9 yuvayı dolduracak kadar davranış (en az 6–7 kart) gerekir. Daha az davranış için şablonu kapatıp serbest modu kullanın.',
+    'guided_template_card_unsupported' =>
+      'Seçilen davranışlardan biri (D03/D04) şablon modunda henüz desteklenmiyor. Serbest modu kullanabilirsiniz.',
+    'guided_template_name_invalid' =>
+      'Çocuğun adı yalnızca harf içermeli (tırnak veya özel karakter olmadan).',
+    'guided_template_d08_before_d10' =>
+      'Şablonda D10 (Karalama), D08 (Kalemi bana ver) öncesinde yer almalıdır.',
+    'guided_template_does_not_fit' || 'guided_template_gap_too_long' =>
+      'Seçilen davranışların süreleri 3 × 45 sn şablon düzenine uymadı.',
+    'guided_template_invalid' ||
+    'guided_template_cards_invalid' ||
+    'guided_template_behaviors_mismatch' ||
+    'guided_template_too_many_cues' =>
+      'Şablon ayarları seçilen davranışlarla uyuşmuyor.',
     'expired_or_cancelled' => 'Oturum süresi doldu veya çalışma durduruldu.',
     _ => 'İşlem tamamlanamadı${code == null ? '.' : ' ($code).'}',
   };
@@ -1133,7 +1168,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                       subtitle: Text(
                         _templateSupported
                             ? 'Denenmiş davranış tarifleri, parça kapısı ve son durgun kareden devam. Toplam 135 sn.'
-                            : 'Seçilen davranışlardan biri (D03/D04) şablonda henüz yok.',
+                            : _hasUnsupportedTemplateCard
+                            ? 'Seçilen davranışlardan biri (D03/D04) şablonda henüz yok; serbest mod kullanılır.'
+                            : '3 × 45 sn şablon için en az 6–7 davranış (9 yuva) gerekir; şu an serbest mod aktif.',
                       ),
                       value: _useTemplate,
                       onChanged: busy || !_templateSupported
