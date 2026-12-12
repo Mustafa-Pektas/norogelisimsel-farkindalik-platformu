@@ -66,6 +66,62 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
 
   static const _timedBehaviors = {'D01', 'D02', 'D06', 'D07', 'D08'};
 
+  // 3 × 45 sn şablon modu (kural tabanlı plan; Gemini planı kullanılmaz).
+  static const _templateCardNames = {
+    'D01': 'İsme tepki',
+    'D02': 'İşarete yönelme',
+    'D05': 'Nesne gösterme',
+    'D06': 'Motor taklit',
+    'D07': 'Gülümsemeye karşılık',
+    'D08': 'Jestsiz sözel yönerge',
+    'D09': 'Kaba yerleştirme',
+    'D10': 'Karalama',
+  };
+  bool _templateMode = true;
+  final _childName = TextEditingController(text: 'Deniz');
+  final _target = TextEditingController(
+    text: 'the red ball on the white shelf behind them',
+  );
+  String _pronoun = 'she';
+  String _adult = 'father';
+  final Map<String, String> _profiles = {};
+
+  bool get _templateSupported =>
+      _behaviorIds.isNotEmpty &&
+      _behaviorIds.every(_templateCardNames.containsKey);
+
+  bool get _useTemplate => _templateMode && _templateSupported;
+
+  Map<String, dynamic> _templateBody() => {
+    'childName': _childName.text.trim(),
+    'pronoun': _pronoun,
+    'adult': _adult,
+    if (_behaviorIds.contains('D02') && _target.text.trim().isNotEmpty)
+      'target': _target.text.trim(),
+    'cards': [
+      for (final id in _behaviorIds) [id, _profiles[id] ?? 'tipik'],
+    ],
+  };
+
+  String _gateReasonText(Object? reasons) {
+    final list = (reasons as List? ?? []).map((r) => r.toString()).toList();
+    if (list.isEmpty) return 'konuşma beklenen gibi değil';
+    return list
+        .map((r) {
+          final parts = r.split(':');
+          return switch (parts.first) {
+            'speech_count' =>
+              '"${parts.length > 1 ? parts[1] : ''}" ${parts.length > 2 ? parts[2].split('/').first : '?'} kez söylendi (beklenen ${parts.length > 2 ? parts[2].split('/').last : '1'})',
+            'speech_shift' =>
+              '"${parts.length > 1 ? parts[1] : ''}" plana göre ${parts.length > 2 ? parts[2] : '?'} sn kaydı',
+            'speech_spacing' => 'iki konuşma birbirine çok yakın',
+            'speech_gate_unavailable' => 'konuşma dökümü alınamadı',
+            _ => r,
+          };
+        })
+        .join('; ');
+  }
+
   @override
   void initState() {
     super.initState();
@@ -175,7 +231,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   }
 
   Future<Uri> _url(String route) async {
-    final base = await (widget.resolveServerUrl ?? ServerApiService.getBaseUrl)();
+    final base =
+        await (widget.resolveServerUrl ?? ServerApiService.getBaseUrl)();
     final server = Uri.parse(base);
     if (server.scheme != 'https' &&
         !(server.scheme == 'http' &&
@@ -202,8 +259,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   }
 
   String _apiError(String? code) => switch (code) {
-    'video_access_required' =>
-      'Sunucu oturum anahtarı gerekiyor. Aşağıdaki bağlantı ayarından anahtarı girip tekrar deneyin.',
+    'video_access_required' => 'Sunucu oturum anahtarı gerekiyor. Aşağıdaki bağlantı ayarından anahtarı girip tekrar deneyin.',
     'guided_duration_invalid' =>
       'Süre 2–$_maxTotalSeconds saniye arasında olmalı ve seçilen davranışların gözlem pencerelerine yetmeli.',
     'guided_gemini_disabled' =>
@@ -213,8 +269,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     'guided_plan_invalid' ||
     'guided_plan_json_invalid' ||
     'guided_name_call_invalid' ||
-    'guided_point_call_invalid' =>
-      'Sahne planı seçilen davranış kurallarını karşılamadı. Yeniden hazırlayabilirsiniz.',
+    'guided_point_call_invalid' => 'Sahne planı seçilen davranış kurallarını karşılamadı. Yeniden hazırlayabilirsiniz.',
     'guided_happywan_required' || 'guided_live_disabled' =>
       'Video motoru sunucuda henüz canlı moda alınmamış.',
     'budget_limit' || 'video_total_budget_limit' =>
@@ -229,8 +284,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       'Her davranışın gözlem zamanını ve bulgusunu girin.',
     'guided_accept_not_ready' =>
       'Video teknik denetimden geçmeden onaylanamaz.',
-    'guided_retry_unavailable' =>
-      'Bu video için tekrar deneme hakkı kullanıldı. Yeni çalışma başlatabilirsiniz.',
+    'guided_retry_unavailable' => 'Bu video için tekrar deneme hakkı kullanıldı. Yeni çalışma başlatabilirsiniz.',
     'guided_continuation_prompt_required' =>
       'Devam sahnesinde ne olacağını kısaca yazın.',
     'guided_continuation_limit' =>
@@ -238,8 +292,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     'guided_continuation_source_required' ||
     'guided_continuation_review_required' =>
       'Devam etmek için önce mevcut videoyu onaylayın.',
-    'guided_continuation_in_progress' =>
-      'Bu video için devam isteği zaten hazırlanıyor. Kısa süre sonra yenileyin.',
+    'guided_continuation_in_progress' => 'Bu video için devam isteği zaten hazırlanıyor. Kısa süre sonra yenileyin.',
     'expired_or_cancelled' => 'Oturum süresi doldu veya çalışma durduruldu.',
     _ => 'İşlem tamamlanamadı${code == null ? '.' : ' ($code).'}',
   };
@@ -344,9 +397,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       retryPoll = polling;
       if (mounted) {
         setState(
-          () => _error = error is FormatException
-              ? error.message
-              : 'Sunucuyla bağlantı kurulamadı. Durumu yenileyip tekrar deneyin.',
+          () => _error = error is FormatException ? error.message : 'Sunucuyla bağlantı kurulamadı. Durumu yenileyip tekrar deneyin.',
         );
       }
       if (!polling && _id != null) {
@@ -421,10 +472,12 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     final cacheKey = '$_id:$hash:${_key.text.trim().hashCode}';
     if (_cachedImageKey != cacheKey || _cachedImageFuture == null) {
       _cachedImageKey = cacheKey;
-      _cachedImageFuture = Future(() async => {
-        'url': await _url('/projects/$_id/reference-image'),
-        'headers': await _headers(),
-      });
+      _cachedImageFuture = Future(
+        () async => {
+          'url': await _url('/projects/$_id/reference-image'),
+          'headers': await _headers(),
+        },
+      );
     }
     return _cachedImageFuture!;
   }
@@ -443,6 +496,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   }
 
   Future<void> _prepare() async {
+    if (_useTemplate) return _prepareTemplate();
     final text = _duration.text.trim();
     final seconds = int.tryParse(text);
     if (_minimumSeconds > _maxTotalSeconds) {
@@ -481,6 +535,37 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     setState(() {
       _project = project;
       _activity = 'Sahne planı ve İngilizce promptlar hazırlanıyor…';
+    });
+    await _preparePlan();
+  }
+
+  Future<void> _prepareTemplate() async {
+    if (!RegExp(
+      r"^[\p{L}]+(?:[-'’][\p{L}]+)*$",
+      unicode: true,
+    ).hasMatch(_childName.text.trim())) {
+      throw const FormatException(
+        'Çocuğun adını tırnaksız, tek kelime olarak yazın (ör. Deniz).',
+      );
+    }
+    final config = await _syncConfig();
+    if (_autoImage && config['imageReady'] != true) {
+      throw const FormatException(
+        'Başlangıç görseli otomatik üretilemiyor. Otomatik üretimi kapatıp kendi görselinizi yükleyin.',
+      );
+    }
+    final project = await _request(
+      '/guided/projects',
+      body: {'request': widget.request, 'template': _templateBody()},
+    );
+    final id = project['id'] as String;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(await _storageKey(), id);
+    _id = id;
+    if (!mounted) return;
+    setState(() {
+      _project = project;
+      _activity = '3 × 45 sn şablon planı hazırlanıyor…';
     });
     await _preparePlan();
   }
@@ -600,8 +685,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
             children: [
               const AppSectionHeader(
                 title: 'Üretilen Videolarım',
-                subtitle:
-                    'Sunucuda kayıtlı tüm video çalışmalarınızı buradan tekrar açıp izleyebilirsiniz.',
+                subtitle: 'Sunucuda kayıtlı tüm video çalışmalarınızı buradan tekrar açıp izleyebilirsiniz.',
               ),
               if (archiveItems.isEmpty)
                 const Padding(
@@ -621,8 +705,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (_, i) {
                       final item = archiveItems[i];
-                      final behaviors = (item['behaviors'] as List? ?? [])
-                          .join(', ');
+                      final behaviors = (item['behaviors'] as List? ?? []).join(
+                        ', ',
+                      );
                       final dur =
                           item['actualDurationS'] ?? item['plannedDurationS'];
                       final durLabel = dur is num
@@ -642,10 +727,12 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                         _ => 'Taslak',
                       };
                       final statusColor = switch (st) {
-                        'ACCEPTED' || 'COMPLETED' || 'REVIEW_REQUIRED' =>
-                          AppColors.emerald,
-                        'RUNNING' || 'CHECKING' || 'SUBMITTING' =>
-                          AppColors.primary,
+                        'ACCEPTED' ||
+                        'COMPLETED' ||
+                        'REVIEW_REQUIRED' => AppColors.emerald,
+                        'RUNNING' ||
+                        'CHECKING' ||
+                        'SUBMITTING' => AppColors.primary,
                         'SUBMISSION_UNKNOWN' => AppColors.amber,
                         'FAILED' => AppColors.rose,
                         _ => AppColors.inkMuted,
@@ -687,7 +774,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12),
                         ),
-                        onTap: () => Navigator.of(ctx).pop(item['id'] as String),
+                        onTap: () =>
+                            Navigator.of(ctx).pop(item['id'] as String),
                       );
                     },
                   ),
@@ -813,6 +901,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     if (widget.client == null) _client.close();
     _key.dispose();
     _duration.dispose();
+    _childName.dispose();
+    _target.dispose();
     _revisionNote.dispose();
     _continuationPrompt.dispose();
     _continuationSeconds.dispose();
@@ -864,7 +954,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
         _project?['simulated'] != true &&
         chain?['status'] != 'running';
     final elapsedSeconds = _elapsedGenerationSeconds(op);
-    final actualDuration = op?['data']?['result']?['technical']?['durationSeconds'] as num?;
+    final actualDuration =
+        op?['data']?['result']?['technical']?['durationSeconds'] as num?;
 
     return Scaffold(
       appBar: AppBar(
@@ -891,8 +982,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
         children: [
           AppHeroBanner(
             title: 'Otomatik Video Stüdyosu',
-            subtitle:
-                'Önce başlangıç görselini onaylayın; ardından video (180 sn\'ye kadar) otomatik olarak hazırlanır.',
+            subtitle: 'Önce başlangıç görselini onaylayın; ardından video (180 sn\'ye kadar) otomatik olarak hazırlanır.',
             chips: [
               for (final id in _behaviorIds)
                 AppHeroChip(icon: Icons.psychology_outlined, label: id),
@@ -984,8 +1074,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                   children: [
                     const AppSectionHeader(
                       title: 'Sunucu Bağlantı Anahtarı',
-                      subtitle:
-                          'Bu sunucuda video üretimi için erişim anahtarı gerekiyor.',
+                      subtitle: 'Bu sunucuda video üretimi için erişim anahtarı gerekiyor.',
                     ),
                     TextField(
                       key: const ValueKey('guided-access-key'),
@@ -1024,8 +1113,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                 children: [
                   const AppSectionHeader(
                     title: '1. Sahne Özeti',
-                    subtitle:
-                        'Seçilen davranışlar ve sahne metni İngilizce prodüksiyon planına dönüştürülür.',
+                    subtitle: 'Seçilen davranışlar ve sahne metni İngilizce prodüksiyon planına dönüştürülür.',
                   ),
                   Text(
                     guided?['request']?['sceneContext'] as String? ??
@@ -1037,19 +1125,129 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                     ),
                   ),
                   if (_id == null) ...[
-                    const SizedBox(height: 16),
-                    TextField(
-                      key: const ValueKey('guided-duration-input'),
-                      controller: _duration,
-                      enabled: !busy,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: 'Video süresi (saniye)',
-                        helperText: _minimumSeconds > _maxTotalSeconds
-                            ? 'Seçilen davranışlar $_maxTotalSeconds saniyeyi aşıyor.'
-                            : 'En az $_minimumSeconds sn · en fazla $_maxTotalSeconds sn (3 dk). 45 sn üzeri otomatik parçalanıp birleştirilir.',
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      key: const ValueKey('guided-template-switch'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('3 × 45 sn şablon (önerilen)'),
+                      subtitle: Text(
+                        _templateSupported
+                            ? 'Denenmiş davranış tarifleri, parça kapısı ve son durgun kareden devam. Toplam 135 sn.'
+                            : 'Seçilen davranışlardan biri (D03/D04) şablonda henüz yok.',
                       ),
+                      value: _useTemplate,
+                      onChanged: busy || !_templateSupported
+                          ? null
+                          : (value) => setState(() => _templateMode = value),
                     ),
+                    if (_useTemplate) ...[
+                      TextField(
+                        key: const ValueKey('guided-template-name'),
+                        controller: _childName,
+                        enabled: !busy,
+                        decoration: const InputDecoration(
+                          labelText: 'Çocuğun adı (seslenmede kullanılır)',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        children: [
+                          SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(value: 'she', label: Text('Kız')),
+                              ButtonSegment(value: 'he', label: Text('Erkek')),
+                            ],
+                            selected: {_pronoun},
+                            onSelectionChanged: busy
+                                ? null
+                                : (v) => setState(() => _pronoun = v.first),
+                          ),
+                          SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(
+                                value: 'father',
+                                label: Text('Baba'),
+                              ),
+                              ButtonSegment(
+                                value: 'mother',
+                                label: Text('Anne'),
+                              ),
+                            ],
+                            selected: {_adult},
+                            onSelectionChanged: busy
+                                ? null
+                                : (v) => setState(() => _adult = v.first),
+                          ),
+                        ],
+                      ),
+                      if (_behaviorIds.contains('D02')) ...[
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _target,
+                          enabled: !busy,
+                          decoration: const InputDecoration(
+                            labelText: 'İşaret edilecek oyuncak (İngilizce, görseldeki gibi)',
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      for (final id in _behaviorIds)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '$id · ${_templateCardNames[id] ?? ''}',
+                                  style: const TextStyle(fontSize: 13.5),
+                                ),
+                              ),
+                              SegmentedButton<String>(
+                                key: ValueKey('guided-template-profile-$id'),
+                                segments: const [
+                                  ButtonSegment(
+                                    value: 'tipik',
+                                    label: Text('Tipik'),
+                                  ),
+                                  ButtonSegment(
+                                    value: 'atipik',
+                                    label: Text('Atipik'),
+                                  ),
+                                ],
+                                selected: {_profiles[id] ?? 'tipik'},
+                                onSelectionChanged: busy
+                                    ? null
+                                    : (v) => setState(
+                                        () => _profiles[id] = v.first,
+                                      ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      const Text(
+                        'Her parçada 3 uyaran olur; boş kalan yerler ikinci seslenme/gülümseme denemesiyle dolar. Etiketler videoda ölçülen zamanlardan çıkarılır.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.inkMuted,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    if (!_useTemplate)
+                      TextField(
+                        key: const ValueKey('guided-duration-input'),
+                        controller: _duration,
+                        enabled: !busy,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: 'Video süresi (saniye)',
+                          helperText: _minimumSeconds > _maxTotalSeconds
+                              ? 'Seçilen davranışlar $_maxTotalSeconds saniyeyi aşıyor.'
+                              : 'En az $_minimumSeconds sn · en fazla $_maxTotalSeconds sn (3 dk). 45 sn üzeri otomatik parçalanıp birleştirilir.',
+                        ),
+                      ),
                     const SizedBox(height: 8),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -1093,21 +1291,24 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           key: const ValueKey('guided-open-last'),
                           onPressed: busy
                               ? null
-                              : () => _work('Kayıtlı çalışma açılıyor…', () async {
-                                  final prefs =
-                                      await SharedPreferences.getInstance();
-                                  final id = prefs.getString(
-                                    await _storageKey(),
-                                  );
-                                  if (id == null) {
-                                    throw const FormatException(
-                                      'Bu sunucuda kayıtlı bir video çalışması bulunamadı.',
+                              : () => _work(
+                                  'Kayıtlı çalışma açılıyor…',
+                                  () async {
+                                    final prefs =
+                                        await SharedPreferences.getInstance();
+                                    final id = prefs.getString(
+                                      await _storageKey(),
                                     );
-                                  }
-                                  _id = id;
-                                  await _syncConfig();
-                                  await _readProject();
-                                }),
+                                    if (id == null) {
+                                      throw const FormatException(
+                                        'Bu sunucuda kayıtlı bir video çalışması bulunamadı.',
+                                      );
+                                    }
+                                    _id = id;
+                                    await _syncConfig();
+                                    await _readProject();
+                                  },
+                                ),
                           icon: const Icon(Icons.history_rounded, size: 18),
                           label: const Text('Son kayıtlı çalışmayı aç'),
                         ),
@@ -1172,8 +1373,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                   children: [
                     AppSectionHeader(
                       title: '2. Başlangıç Görseli Onayı',
-                      subtitle:
-                          'İki yüzün de net göründüğünü, kadrajın açık olduğunu ve çocuğun oyuncağına baktığını kontrol edin.',
+                      subtitle: 'İki yüzün de net göründüğünü, kadrajın açık olduğunu ve çocuğun oyuncağına baktığını kontrol edin.',
                       badge: hasImage
                           ? const AppStatusBadge(
                               label: 'Görsel Hazır',
@@ -1209,8 +1409,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                               }
                               return Image.network(
                                 (data['url'] as Uri).toString(),
-                                headers:
-                                    data['headers'] as Map<String, String>,
+                                headers: data['headers'] as Map<String, String>,
                                 fit: BoxFit.contain,
                                 key: ValueKey(
                                   _project?['referenceImage']?['hash'],
@@ -1238,10 +1437,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           enabled: !busy,
                           maxLines: 2,
                           decoration: const InputDecoration(
-                            labelText:
-                                'Görsel düzeltme notu (isteğe bağlı · yeniden üretmek için)',
-                            hintText:
-                                'Örn: Anne biraz daha geride ve tam yüzü görünür olsun',
+                            labelText: 'Görsel düzeltme notu (isteğe bağlı · yeniden üretmek için)',
+                            hintText: 'Örn: Anne biraz daha geride ve tam yüzü görünür olsun',
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -1310,10 +1507,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                             key: const ValueKey('guided-pick-image'),
                             onPressed: busy
                                 ? null
-                                : () => _work(
-                                    'Görsel yükleniyor…',
-                                    _pickImage,
-                                  ),
+                                : () => _work('Görsel yükleniyor…', _pickImage),
                             icon: const Icon(
                               Icons.photo_library_outlined,
                               size: 18,
@@ -1405,8 +1599,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                       title: '3. Video Üretimi',
                       subtitle: _isSubmitting(state)
                           ? (totalSegments > 1
-                              ? 'Parça $currentSegment / $totalSegments üretiliyor. Uygulamayı kapatsanız bile sunucu zinciri tamamlar.'
-                              : 'Video hazırlanıyor. Uygulamayı kapatsanız bile sunucu takibe devam eder.')
+                                ? 'Parça $currentSegment / $totalSegments üretiliyor. Uygulamayı kapatsanız bile sunucu zinciri tamamlar.'
+                                : 'Video hazırlanıyor. Uygulamayı kapatsanız bile sunucu takibe devam eder.')
                           : videoReady
                           ? 'Video hazır; doğrudan izleyebilir, tek tıkla onaylayabilir veya indirebilirsiniz.'
                           : state == 'SUBMISSION_UNKNOWN'
@@ -1478,7 +1672,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: Text(
-                          videoReady
+                          chain?['stopReason'] == 'speech_gate_failed'
+                              ? 'Parça kapısı zinciri durdurdu: ${_gateReasonText(chain?['gateReasons'])}. Sonraki parça için ücret harcanmadı.'
+                              : videoReady
                               ? 'Otomatik parça zinciri durdu; bu ana kadar birleştirilen bölüm aşağıda hazırdır.'
                               : 'Otomatik parça zinciri durduruldu; güvenli tarafta kalmak için yeni parça başlatılmadı.',
                           style: const TextStyle(
@@ -1622,8 +1818,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                               maxLines: 3,
                               decoration: const InputDecoration(
                                 labelText: 'Devam sahnesinde ne olsun?',
-                                hintText:
-                                    'Örn: Çocuk blokları kutuya bırakır, anne gülümseyerek sessizce izler.',
+                                hintText: 'Örn: Çocuk blokları kutuya bırakır, anne gülümseyerek sessizce izler.',
                               ),
                             ),
                             const SizedBox(height: 10),

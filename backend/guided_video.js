@@ -7,6 +7,9 @@ const { describeAgeGroup } = require('./scenario_age_group');
 const { STAGING_LOCK, CARD_FILMING } = require('./video_staging');
 const { objectsFor, flowPlanTr } = require('./video_scene_layout');
 const { extractLastFrame } = require('./video_media');
+const { compileTemplatePlan, normalizeTemplate, SEGMENT_SECONDS: TEMPLATE_SEGMENT_SECONDS,
+  SEGMENT_COUNT: TEMPLATE_SEGMENT_COUNT } = require('./guided_template');
+const { speechGate, findSeamCut, trimVideo } = require('./video_seam');
 
 const MAX_SEGMENT_SECONDS = 45;
 const MAX_TOTAL_SECONDS = 180;
@@ -321,9 +324,10 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     requireValue(bytes.length > 0 && bytes.length <= 8 * 1024 * 1024, 'guided_image_missing');
     return { bytes, usage: null };
   }
-  async function runStage(p, name, { retry = false, regenerate = false, req } = {}, fn) {
+  async function runStage(p, name, { retry = false, regenerate = false, req, local = false } = {}, fn) {
     const provider = name === 'image' ? imageProvider : promptProvider;
-    requireValue(aiStageEnabled(provider, req), 'guided_gemini_disabled');
+    // Şablon planı yerel ve kural tabanlıdır; yapay zekâ sağlayıcısı gerektirmez.
+    requireValue(local || aiStageEnabled(provider, req), 'guided_gemini_disabled');
     const token = randomUUID();
     const maxCount = name === 'image' ? maxImageGenerations : 2;
     modify(p, current => {
@@ -407,18 +411,64 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
         syncChainState('stopped', { stopReason: 'segment_technical_failed', totalElapsedMs });
         return;
       }
+      const templatePlan = root.context.guided.plan?.source === 'template';
+      if (templatePlan) {
+        // Parça kapısı: konuşma sayısı/kayma/aralık tutmazsa zincir durur; otomatik ücretli tekrar yok.
+        const seg = segments[segChain.segmentIndex];
+        const offsetS = segChain.segmentIndex === 0 ? 0 : (segProject.context.guided.continuationOf?.seconds || 0);
+        const gate = segProject.simulated
+          ? { passed: true, checked: false, reasons: ['simulated'], measured: [] }
+          : speechGate(op.data.inspection?.audioEvidence, seg?.cues || [],
+            { offsetS, endS: op.data.result.technical?.durationSeconds ?? Infinity });
+        service.tx(() => {
+          const r = service.project(rootId, owner);
+          r.context.guided.autoChain.gates ??= [];
+          r.context.guided.autoChain.gates[segChain.segmentIndex] = { ...gate, offsetS, checkedAt: Date.now() };
+          service.save(r);
+        });
+        if (!gate.passed) {
+          syncChainState('stopped', { stopReason: 'speech_gate_failed', gateReasons: gate.reasons, totalElapsedMs });
+          return;
+        }
+      }
       if (nextIndex >= segments.length) {
         syncChainState('completed', { latestProjectId: segProject.id, totalElapsedMs });
         return;
       }
       // Guard against duplicate creation for the same nextIndex.
       if (chain.segmentIds?.[nextIndex]) return;
-      const sourcePath = op.data.result.mediaPath;
-      const sourceHash = op.data.result.hash;
+      let sourcePath = op.data.result.mediaPath;
+      let sourceHash = op.data.result.hash;
       requireValue(fs.existsSync(sourcePath) &&
         createHash('sha256').update(fs.readFileSync(sourcePath)).digest('hex') === sourceHash, 'source_content_changed');
-      const parentSeconds = op.data.result.technical?.durationSeconds || segProject.targetSeconds;
+      let parentSeconds = op.data.result.technical?.durationSeconds || segProject.targetSeconds;
       const nextSeg = segments[nextIndex];
+      if (templatePlan && !segProject.simulated) {
+        // Ek yeri: sondaki ≥3 sn donukluk 2 sn'ye iner; değilse son 5 sn'deki son durgun karede kesilir.
+        let seam;
+        try {
+          // Ölçülen son konuşmanın ortasından kesilmesin.
+          const lastSpeechEnd = Math.max(0, ...(op.data.inspection?.audioEvidence?.cues || [])
+            .flatMap(c => (c.occurrences || []).map(o => o.end)).filter(Number.isFinite));
+          seam = await findSeamCut(sourcePath, ffmpeg, { minCutS: lastSpeechEnd ? lastSpeechEnd + 0.5 : 0 });
+          if (seam.cutS < seam.durationS - 0.05) {
+            const trimmedPath = path.join(service.directory, 'reference', `chain-${rootId}-${nextIndex}-cut-${randomUUID().slice(0, 8)}.mp4`);
+            fs.mkdirSync(path.dirname(trimmedPath), { recursive: true });
+            await trimVideo(sourcePath, trimmedPath, seam.cutS, ffmpeg);
+            sourcePath = trimmedPath;
+            sourceHash = createHash('sha256').update(fs.readFileSync(trimmedPath)).digest('hex');
+            parentSeconds = seam.cutS;
+          }
+        } catch (error) {
+          seam = { reason: 'seam_failed', error: error?.message || String(error) };
+        }
+        service.tx(() => {
+          const r = service.project(rootId, owner);
+          r.context.guided.autoChain.seams ??= [];
+          r.context.guided.autoChain.seams[segChain.segmentIndex] = seam;
+          service.save(r);
+        });
+      }
       const framePath = path.join(service.directory, 'reference', `chain-${rootId}-${nextIndex}-${randomUUID().slice(0, 8)}.png`);
       fs.mkdirSync(path.dirname(framePath), { recursive: true });
       const frameBytes = await extractLastFrame(sourcePath, framePath, ffmpeg);
@@ -493,6 +543,8 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
   app.get(`${prefix}/guided/config`, route(req => ({
     geminiEnabled: aiStageEnabled(promptProvider, req),
     aiReady: aiStageEnabled(promptProvider, req) && aiStageEnabled(imageProvider, req),
+    imageReady: aiStageEnabled(imageProvider, req),
+    templateEnabled: true,
     allowClientGeminiKey: env.VIDEO_GUIDED_GEMINI_ENABLED === 'true' && allowClientGeminiKey &&
       (promptProvider === 'gemini' || imageProvider === 'gemini'),
     promptProvider, imageProvider, promptModel, imageModel,
@@ -546,16 +598,23 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     const budgetMinor = req.body.budgetMinor == null ? defaultProjectBudgetMinor : req.body.budgetMinor;
     requireValue(request.requestVersion === '3.0' && !request.production && !request.eventStructureVersion &&
       validText(request.sceneContext, 5000) && (request.additionalInstructions == null || request.additionalInstructions.length <= 2000), 'guided_request_invalid');
-    const minimum = minimumDuration(request);
-    requireValue(minimum <= MAX_TOTAL_SECONDS && (seconds == null || (Number.isInteger(seconds) && seconds >= minimum && seconds <= MAX_TOTAL_SECONDS)), 'guided_duration_invalid');
+    // Şablon modu: kartlar + tipik/atipik profil + karakterler; yapı sabit 3 × 45 sn (Gemini planı kullanılmaz).
+    const template = req.body.template == null ? null
+      : normalizeTemplate(req.body.template, requestBehaviors(request).map(ref => ref.behaviorId));
+    const templateSeconds = TEMPLATE_SEGMENT_SECONDS * TEMPLATE_SEGMENT_COUNT;
+    const minimum = template ? templateSeconds : minimumDuration(request);
+    requireValue(template ? (seconds == null || seconds === templateSeconds)
+      : minimum <= MAX_TOTAL_SECONDS && (seconds == null || (Number.isInteger(seconds) && seconds >= minimum && seconds <= MAX_TOTAL_SECONDS)), 'guided_duration_invalid');
     requireValue(Number.isSafeInteger(budgetMinor) && budgetMinor >= 0 && budgetMinor <= 10000, 'guided_budget_invalid');
     const card = await loadCard(request);
     const id = randomUUID();
     return service.create(req.videoOwner, { context: {
       scenarioId: id, planId: id, behaviorId: card.behaviorId, cardVersion: card.version, ageGroup: request.ageGroup,
-      characters: 'Pending', environment: 'Pending', guided: { request, seconds, minimum, cardHash: card.sha256, createdAt: Date.now() },
+      characters: 'Pending', environment: 'Pending',
+      guided: { request, seconds: template ? templateSeconds : seconds, minimum, cardHash: card.sha256, createdAt: Date.now(),
+        ...(template ? { template } : {}) },
     }, events: [{ id, sceneId: id, clipId: id, action: 'Pending', productionPrompt: 'Pending' }],
-    targetSeconds: seconds ?? Math.min(MAX_SEGMENT_SECONDS, Math.max(24, minimum)), maxAttempts: 1, budgetMinor });
+    targetSeconds: template ? TEMPLATE_SEGMENT_SECONDS : seconds ?? Math.min(MAX_SEGMENT_SECONDS, Math.max(24, minimum)), maxAttempts: 1, budgetMinor });
   }));
   app.post(`${prefix}/guided/projects/:id/plan`, route(async req => {
     const p = project(req);
@@ -563,6 +622,21 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     const card = await loadCard(request);
     requireValue(card.sha256 === cardHash, 'guided_cards_changed');
     const behaviorIds = requestBehaviors(request).map(ref => ref.behaviorId);
+    const finishPlan = (finish, plan, extra) => finish(current => {
+      const firstSeg = plan.segments[0];
+      current.targetSeconds = firstSeg.duration;
+      current.context.characters = plan.characters;
+      current.context.environment = plan.environment;
+      Object.assign(current.context.guided, { plan, planState: 'ready', ...extra });
+      current.events[0].action = plan.cues.map(c =>
+        `${c.behaviorId}${c.profile ? ` (${c.profile})` : ''} · ${c.start}–${c.end} s: ${c.action} ${c.dialogue} · ${c.response} · Gözlem sonu: ${c.observeUntil} s`).join('\n');
+      current.events[0].productionPrompt = firstSeg.videoPrompt;
+    });
+    if (p.context.guided.template) {
+      return runStage(p, 'planState', { retry: req.body.retry === true, req, local: true }, async finish =>
+        finishPlan(finish, compileTemplatePlan(p.context.guided.template, behaviorIds, p.id),
+          { promptProvider: 'template', promptModel: null, promptUsage: null }));
+    }
     const filmingGuidance = behaviorIds.filter(id => CARD_FILMING[id]).map(id => `${id}: ${CARD_FILMING[id]}`);
     const systemText = [
       'Write a structured production plan for a continuous synthetic developmental-observation video. Use English for visual descriptions and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions.',
@@ -607,17 +681,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       try { raw = JSON.parse(text); }
       catch (_) { requireValue(false, 'guided_plan_json_invalid'); }
       const plan = compilePlan(raw, request, seconds);
-      return finish(current => {
-        const firstSeg = plan.segments[0];
-        current.targetSeconds = firstSeg.duration;
-        current.context.characters = plan.characters;
-        current.context.environment = plan.environment;
-        Object.assign(current.context.guided, { plan, planState: 'ready', promptProvider, promptModel: usedModel, promptUsage: usage });
-        current.events[0].action = [
-          ...plan.cues.map(c => `${c.behaviorId} · ${c.start}–${c.end} s: ${c.action} ${c.dialogue} · ${c.response} · Gözlem sonu: ${c.observeUntil} s`),
-        ].join('\n');
-        current.events[0].productionPrompt = firstSeg.videoPrompt;
-      });
+      return finishPlan(finish, plan, { promptProvider, promptModel: usedModel, promptUsage: usage });
     });
   }));
   app.post(`${prefix}/guided/projects/:id/image`, route(async req => {

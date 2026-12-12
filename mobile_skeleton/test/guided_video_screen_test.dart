@@ -197,6 +197,15 @@ void main() {
 
       final listScroll = find.byType(Scrollable).first;
 
+      // Bu test Gemini planlı akışı sınar: 3 × 45 sn şablon modunu kapat.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('guided-template-switch')),
+        200,
+        scrollable: listScroll,
+      );
+      await tester.tap(find.byKey(const ValueKey('guided-template-switch')));
+      await tester.pumpAndSettle();
+
       // Step 1 -> Prepare plan + opening image
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('guided-prepare-button')),
@@ -295,6 +304,111 @@ void main() {
   );
 
   testWidgets(
+    'GuidedVideoScreen default 3 x 45 s template sends cards with profiles and needs no Gemini plan',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      Map<String, dynamic>? createBody;
+      final paths = <String>[];
+      http.Response jsonOk(Object data) => http.Response.bytes(
+        utf8.encode(jsonEncode(data)),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+      final project = <String, dynamic>{
+        'id': 'proj-t',
+        'state': 'DRAFT',
+        'simulated': true,
+        'attempts': 0,
+        'context': {
+          'guided': {
+            'request': {'sceneContext': 'Evde oyun.'},
+            'planState': 'ready',
+            'plan': {
+              'duration': 135,
+              'source': 'template',
+              'imagePrompt': 'Opening',
+              'videoPrompt': 'Video',
+              'cues': [],
+              'segments': [{}, {}, {}],
+            },
+          },
+        },
+        'operations': [],
+      };
+      final client = MockClient((req) async {
+        paths.add(req.url.path);
+        expect(req.headers.containsKey('x-gemini-api-key'), isFalse);
+        if (req.url.path.endsWith('/guided/config')) {
+          return jsonOk({
+            'geminiEnabled': false,
+            'aiReady': false,
+            'imageReady': false,
+            'allowClientGeminiKey': false,
+            'maxImageGenerations': 5,
+          });
+        }
+        if (req.method == 'POST' && req.url.path.endsWith('/guided/projects')) {
+          createBody = jsonDecode(req.body) as Map<String, dynamic>;
+        }
+        return jsonOk(project);
+      });
+      tester.view.physicalSize = const Size(1000, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: GuidedVideoScreen(
+            request: const {
+              'requestVersion': '3.0',
+              'behaviors': [
+                {'behaviorId': 'D01', 'cardVersion': '0.2'},
+                {'behaviorId': 'D07', 'cardVersion': '0.2'},
+              ],
+              'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+              'sceneContext': 'Evde oyun.',
+            },
+            accessKey: 'test-key',
+            client: client,
+            resolveServerUrl: () async => 'http://127.0.0.1:8000',
+          ),
+        ),
+      );
+      expect(find.byKey(const ValueKey('guided-duration-input')), findsNothing);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('guided-template-profile-D07')),
+          matching: find.text('Atipik'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Görsel otomatik üretilemiyor → kendi görselini yükleme yolu.
+      await tester.tap(find.text('Başlangıç görselini otomatik üret'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('guided-prepare-button')));
+      await tester.pumpAndSettle();
+      expect(createBody?['template'], {
+        'childName': 'Deniz',
+        'pronoun': 'she',
+        'adult': 'father',
+        'cards': [
+          ['D01', 'tipik'],
+          ['D07', 'atipik'],
+        ],
+      });
+      expect(createBody?.containsKey('seconds'), isFalse);
+      expect(
+        paths,
+        contains('/api/video-production/guided/projects/proj-t/plan'),
+      );
+      expect(paths.where((p) => p.endsWith('/image')), isEmpty);
+    },
+  );
+
+  testWidgets(
     'GuidedVideoScreen forwards client Gemini key only to /plan and /image when explicitly enabled by server',
     (tester) async {
       SharedPreferences.setMockInitialValues({
@@ -365,6 +479,9 @@ void main() {
           ),
         ),
       );
+      // Gemini planlı akış: şablon modunu kapat.
+      await tester.tap(find.byKey(const ValueKey('guided-template-switch')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('guided-prepare-button')));
       await tester.pumpAndSettle();
       expect(geminiHeaderPaths, [
