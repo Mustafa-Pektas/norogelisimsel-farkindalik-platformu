@@ -106,7 +106,14 @@ test('compilePlan separates roomBackground in continuations, rejects frozen pose
   // Segment 1 & opening still include initial prop placements + unobstructed reachability + matte non-backlit framing.
   assert.match(compiled.imagePrompt, /closed clear box on the low shelf/);
   assert.match(compiled.imagePrompt, /unobstructed foreground right in front of the child/);
+  assert.match(compiled.imagePrompt, /palm-sized \(5–6 cm\)/);
   assert.match(compiled.imagePrompt, /never place a bright window/);
+  assert.match(compiled.segments[0].videoPrompt, /never freezing hands motionless on knees/i);
+  assert.match(compiled.segments[0].videoPrompt, /never picking up a different cue's untouched prop ahead of schedule/i);
+  assert.match(compiled.segments[0].videoPrompt, /Never clone, duplicate, split, merge, warp, or erase any prop/i);
+  assert.match(compiled.segments[0].videoPrompt, /strictly no background music, no intro chords/i);
+  assert.doesNotMatch(compiled.segments[0].videoPrompt, /\bbreathing\b/i);
+  assert.doesNotMatch(compiled.imagePrompt, /\bbreathing\b/i);
   assert.match(compiled.segments[0].videoPrompt, /closed clear box on the low shelf/);
   // Segment 2 uses immutable roomBackground only, preventing moved props from resetting/teleporting back to shelf.
   assert.match(compiled.segments[1].videoPrompt, /Bright matte neutral living room wall/);
