@@ -357,6 +357,7 @@ test('compilePlan includes open-V staging lock and room object map without leaki
   const compiled = compilePlan(plan, request, 32);
   assert.match(compiled.imagePrompt, /three-quarter view/i);
   assert.match(compiled.imagePrompt, /12–15 percent clear space/i);
+  assert.match(compiled.imagePrompt, /8–10 percent clear margin on left and right/i);
   assert.match(compiled.imagePrompt, /deep-focus 35mm/i);
   assert.match(compiled.imagePrompt, /Room layout, unchanged in every frame/i);
   assert.match(compiled.videoPrompt, /Room layout, unchanged in every frame/i);
