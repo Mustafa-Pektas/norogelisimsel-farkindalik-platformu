@@ -118,11 +118,15 @@ test('compilePlan separates roomBackground in continuations, rejects frozen pose
   // Segment 2 uses immutable roomBackground only, preventing moved props from resetting/teleporting back to shelf.
   assert.match(compiled.segments[1].videoPrompt, /Bright matte neutral living room wall/);
   assert.doesNotMatch(compiled.segments[1].videoPrompt, /closed clear box on the low shelf/);
-  // Brisk real-time pacing prevents slow-motion stretching without hard-coding onset latency or object eye contact.
+  // Brisk real-time pacing prevents slow-motion stretching without hard-coding onset latency or object eye contact,
+  // and keeps per-segment video prompts lean (~<=580 words) so HappyWan & FLUX stay sharp without prompt saturation.
   assert.match(compiled.segments[0].videoPrompt, /never slow motion/i);
-  assert.match(compiled.segments[0].videoPrompt, /Execute the movement itself crisply in 1–2 seconds/);
+  assert.match(compiled.segments[0].videoPrompt, /finishes crisply in 1–2 seconds/);
   assert.match(compiled.segments[0].videoPrompt, /holds brief visual focus/);
   assert.doesNotMatch(compiled.segments[0].videoPrompt, /eye contact/i);
+  assert.ok(compiled.imagePrompt.split(/\s+/).length <= 240, `imagePrompt too long: ${compiled.imagePrompt.split(/\s+/).length} words`);
+  assert.ok(compiled.segments[0].videoPrompt.split(/\s+/).length <= 580, `seg0 too long: ${compiled.segments[0].videoPrompt.split(/\s+/).length} words`);
+  assert.ok(compiled.segments[1].videoPrompt.split(/\s+/).length <= 580, `seg1 too long: ${compiled.segments[1].videoPrompt.split(/\s+/).length} words`);
   assert.match(compiled.segments[0].videoPrompt, /Quiet play at 22–25 s: Father turns one page/);
   assert.match(compiled.segments[1].videoPrompt, /Quiet play at 23–26 s: Father closes the book/);
   // Frozen/robotic pose wording is rejected at plan compile time.

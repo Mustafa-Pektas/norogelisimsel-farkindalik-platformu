@@ -38,7 +38,7 @@ function requireValue(value, code) {
   if (!value) throw Object.assign(new Error(code), { code });
 }
 
-function validText(value, max = 900) {
+function validText(value, max = 1500) {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 }
 
@@ -64,20 +64,16 @@ const responseActions = {
 };
 
 const WIDE_FRAMING = [
-  'Fixed medium-wide 16:9 documentary shot at seated child eye level, framed so the child sits prominently in the center-front with a large, crisp face while leaving enough upper room (about 12–15 percent clear space above the highest head) so any wall shelf and every object on it stay completely inside the frame with zero top or side cropping.',
-  'Seat each participant as described in the scene in a shallow open V on nearly the same depth plane, angled diagonally toward the camera so the child is never pushed far into the background behind another person\'s legs. Keep every face and pair of hands fully visible and separate in the frame. The child stays in a clear three-quarter view (both eyes and mouth visible) when turning toward any scene target.',
-  'Keep interactive floor toys close to the child or on a low play tray so the child stays upright with only a slight downward glance (never burying face downward toward the carpet). Keep all toy proportions strictly realistic and toddler-scaled (palm-sized 5–6 cm cubes, compact low 15–18 cm container, small 6 cm cup, upright doll) with natural physical hand grasping so objects never float, duplicate, or warp.',
-  'Use soft, even frontal natural daylight from in front or beside the camera against a plain matte neutral wall with a single tidy low shelf mounted at shoulder-to-head height well inside the upper third of the frame — never place a bright window, strong backlight, or cluttered chairs directly behind the participants.',
-  'Shot on a deep-focus 35mm documentary lens (f/8) so every face, every pair of hands, and every shelf object remain equally tack-sharp with full depth of field and zero portrait bokeh or background blur. Preserve identities, clothing, room, lighting, camera and object positions unless an action moves an object.',
+  'Fixed medium-wide 16:9 shot at seated child eye level, deep-focus 35mm lens (f/8), leaving 12–15 percent clear space above the highest head so any wall shelf stays uncropped.',
+  'Natural asymmetric open-V seating on nearly the same depth plane: child upright center-front in clear three-quarter view; every face and pair of hands fully visible and separate and tack-sharp.',
+  'Keep floor toys close and toddler-scaled (palm-sized 5–6 cm cubes, compact 16 cm container, 6 cm cup) with soft frontal daylight against a plain warm matte wall — never place a bright window or cluttered chairs behind participants.',
 ].join(' ');
 
 const STILL_FRAMING = [
-  'Wide-medium 16:9 candid home documentary photograph at seated child eye level, deep-focus 35mm lens (f/8) with every face and pair of hands fully visible and separate and tack-sharp (zero background blur).',
-  'Leave generous headroom (12–15 percent clear space above the highest head) so any back-wall shelf and every object on it sit completely inside the frame.',
-  'Natural asymmetric open-V home seating on nearly the same depth plane (never stiff symmetrical mirrored poses): child upright in center-front three-quarter view with clear eyes and mouth; interactive floor toys placed in unobstructed foreground right in front of the child.',
-  'Strict realistic toddler-toy physical scale and exact counts: wooden cubes are small palm-sized (5–6 cm) fitting cleanly in one toddler hand (never oversized head-sized blocks), open boxes are compact low containers (15–18 cm wide), cups are small (6 cm), and any doll sits upright with visible face — render strictly ONE instance of each named prop with zero duplicates.',
-  'Soft frontal natural daylight against a plain warm matte neutral wall — never place a bright window, backlight, or cluttered chairs behind the participants.',
-  'Room layout, unchanged in every frame: render every named person and prop exactly once, at time zero before any cue. No text, watermark, split screen or collage.',
+  'Wide-medium 16:9 candid home photo at child eye level, deep-focus 35mm lens (f/8), every face and pair of hands fully visible and separate and tack-sharp.',
+  'Leave 12–15 percent clear space above the highest head so the wall shelf and toys stay uncropped.',
+  'Child upright center-front in three-quarter view; floor toys in unobstructed foreground right in front of the child at toddler scale (palm-sized (5–6 cm) cube, small 16 cm tray, strictly one each, zero duplicates).',
+  'Soft frontal daylight, plain warm matte wall — never place a bright window behind participants. Room layout, unchanged in every frame: time zero, no text or watermark.',
 ].join(' ');
 
 function buildImagePrompt(plan) {
@@ -91,20 +87,19 @@ function buildImagePrompt(plan) {
   ].join('\n');
 }
 
-const NATURAL_TRANSITIONS = 'Real-time 24fps documentary motion at brisk, ordinary everyday human speed — never slow motion, never stretched gestures, never frozen lingering poses. Perform each event once, in the listed order and at the stated time. The observation windows are time available to see a response. Each response happens at ordinary speed and ends as soon as the movement is complete, even if time remains in the window. Then resume natural play with the toy already in use. Every visible person has a purpose in the scene and stays visually alive with ordinary blinking, gentle posture shifts, subtle facial expressions, following the ongoing play with their eyes, acknowledging a completed action with a small natural nod or smile, or doing a concrete quiet activity such as turning a page. A still-hands instruction applies only to the brief seconds of the cue that calls for it.';
+const NATURAL_TRANSITIONS = 'Real-time 24fps motion at brisk everyday speed — never slow motion or held poses. Perform each event once at its stated time. Each response finishes crisply in 1–2 seconds and ends as soon as the movement is complete; then the child calmly continues only with the current toy (never picking up a different cue\'s untouched prop ahead of schedule), while every visible person stays visually alive with blinking, relaxed posture shifts, or small nods — never freezing hands motionless on knees for many seconds.';
 
-const SOUND_RULE = 'Sound: soft quiet room tone only — strictly no background music, no intro chords, no audible sighing, sniffing or heavy mic noises, no loud plastic rattling or exaggerated Foley sound effects. Use only the specified Turkish dialogue spoken once softly at its designated times; elsewhere no dialogue, narration or filler. No cuts, zoom, subtitles, captions, loop, repeated cue or object teleportation.';
+const SOUND_RULE = 'Sound: soft quiet room tone only — strictly no background music, no intro chords, no audible sighing, sniffing or loud plastic rattling. Speak only the scripted Turkish dialogue once softly at its stated time. No cuts, zoom, subtitles, captions or object teleportation.';
 
 function buildCueLines(cues, ambientBeats = []) {
   const lines = cues.map(c => {
     const spoken = c.dialogue
-      ? ` The only dialogue is ${JSON.stringify(c.dialogue)} once in natural Turkish (spoken audio only, never render text or captions on screen).`
+      ? ` Dialogue: ${JSON.stringify(c.dialogue)} once in soft natural Turkish (audio only, no text).`
       : '';
-    const windowSpan = c.observeUntil - c.end;
-    const obsLine = windowSpan >= 4
-      ? `Observation window ${c.end}–${c.observeUntil} s: ${c.response} Target: ${c.target}. Execute the movement itself crisply in 1–2 seconds at brisk everyday speed (never slow motion or stretched across the whole window), then spend the remaining seconds calmly: the child continues gentle play only with the toy already in use (never picking up a different cue's untouched prop ahead of schedule), while every visible person stays visually alive with subtle blinking, relaxed posture shifts, gentle glances, or their quiet activity — never freezing hands motionless on knees for multiple seconds.`
-      : `Observation window ${c.end}–${c.observeUntil} s: ${c.response} Target: ${c.target}. Complete the movement crisply at brisk everyday speed and calmly resume play with the current toy.`;
-    return { start: c.start, line: `${c.start}–${c.end} s: ${c.action}${spoken}\n${obsLine}` };
+    return {
+      start: c.start,
+      line: `${c.start}–${c.end} s: ${c.action}${spoken}\nObservation window ${c.end}–${c.observeUntil} s: ${c.response} Target: ${c.target}.`,
+    };
   });
   for (const beat of ambientBeats) {
     lines.push({ start: beat.start, line: `Quiet play at ${beat.start}–${beat.end} s: ${beat.action}` });
@@ -192,7 +187,7 @@ function compilePlan(plan, request, seconds) {
       [cue.start, cue.end, cue.observeUntil].every(Number.isInteger) && cue.start >= nextCueEarliest &&
       cue.end > cue.start && cue.observeUntil >= cue.end + (timedCards.has(cue.behaviorId) ? 10 : 1) &&
       cue.observeUntil <= plan.duration && cue.observeUntil - cue.start <= MAX_SEGMENT_SECONDS &&
-      typeof cue.target === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} '-]{0,79}$/u.test(cue.target) &&
+      typeof cue.target === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} '(),.-]{0,119}$/u.test(cue.target) &&
       typeof cue.dialogue === 'string' && cue.dialogue.length <= 120, 'guided_cue_invalid');
     const fixed = ['D01', 'D02'].includes(cue.behaviorId);
     if (fixed) requireValue(cue.action === '' && Object.hasOwn(responseActions, cue.response), 'guided_cue_invalid');
@@ -217,9 +212,9 @@ function compilePlan(plan, request, seconds) {
   const roomBg = plan.roomBackground?.trim() || null;
   const scene = `Characters: ${plan.characters}\nSetting: ${plan.environment}`;
   const continuationScene = `Characters: ${plan.characters}\nRoom background: ${roomBg || plan.environment}`;
-  const continuity = `${WIDE_FRAMING}\nRoom layout, unchanged in every frame: each named prop is a solid rigid physical object with one fixed count and consistent upright orientation at its position in the supplied frame. When a person lifts or moves a prop, show a visible hand reach it, grasp it, carry it along a continuous path right-side up (never abruptly flipping it upside down or morphing it), set it down and release it. Never clone, duplicate, split, merge, warp, or erase any prop — including any object placed beside a participant or handed over earlier. In all other moments every prop stays in place, including during occlusion. Keep the same uninterrupted camera view and physical room.`;
+  const continuity = `${WIDE_FRAMING}\nRoom layout, unchanged in every frame: each prop is a rigid physical object with exact count and upright orientation. When moved, a visible hand must reach it, grasp it, carry it along a continuous path right-side up (never flipping or morphing), and set it down. Never clone, duplicate, split, merge, warp, or erase any prop, including toys resting beside a participant. Preserve identities, clothing, lighting and camera.`;
   const setup = `${scene}\nInitial pose and objects: ${plan.opening}\n${continuity}`;
-  const continuationSetup = `${continuationScene}\n${continuity}\nStart with the exact poses, gaze directions, and current object positions, counts, and open/closed states shown in the supplied final frame (keep every prop visible in that frame — including any toy resting beside a participant — continuously present without erasing, duplicating, or resetting moved props back to earlier locations).`;
+  const continuationSetup = `${continuationScene}\n${continuity}\nStart from the exact poses, gaze directions, and current object positions and counts in the supplied final frame (never erase, duplicate, or reset moved props).`;
   const segments = buildSegments(plan.duration, cues, setup, continuationSetup, ambientBeats);
   const fullVideoPrompt = segments.length === 1
     ? segments[0].videoPrompt
@@ -412,6 +407,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       try {
         finish(current => {
           current.context.guided[name] = current.referenceImage && name === 'image' ? 'ready' : 'failed';
+          current.context.guided.lastErrorCode = error?.code || error?.name || 'unknown';
         });
       } catch (_) { /* A cancellation or newer attempt owns this project. */ }
       throw error;
@@ -712,10 +708,11 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     }
     const filmingGuidance = behaviorIds.filter(id => CARD_FILMING[id]).map(id => `${id}: ${CARD_FILMING[id]}`);
     const systemText = [
-      'Write a structured production plan for a continuous synthetic developmental-observation video. Use English for visual descriptions and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions.',
+      'Write a structured production plan for a continuous synthetic developmental-observation video. Use CONCISE English for visual descriptions (keep characters, roomBackground, environment, and opening to 1–2 short concrete sentences each so prompts stay lean and clear) and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions.',
+      'AUTO-COMPLETION FOR SHORT/CASUAL USER INPUTS: If the user writes only a brief casual scenario (for example "mother and father at home with a red car"), preserve every detail the user mentioned and automatically invent concrete, non-conflicting toddler-scaled defaults for every missing element required by the selected cards: pick a natural Turkish child name if D01 is selected, place two distinct stationary shelf targets (with explicit left/right side) if D02 is selected, add a sealed clear box with toy on the shelf if D03 is selected, add an upright cloth doll + single 6 cm cup if D04 is selected, add a single 5 cm cube + compact 16 cm open tray if D09 is selected, add blank white A5 paper + single chunky crayon if D10 is selected, and give any second/quiet adult a natural quiet activity (such as an open picture book) with 2 spaced ambientBeats per 45 s segment.',
       'Describe static identities and clothing in characters; put ONLY immutable room architecture, plain warm matte wall, soft frontal daylight, rug, and tidy low shelf in roomBackground (ZERO movable toys, NO bright window or dining chairs behind the child); describe opening toy placements with explicit realistic toddler-hand physical sizes in environment (for example palm-sized 5–6 cm wooden cubes, compact 16 cm low open box, single small 6 cm cup, upright 22 cm cloth doll — NEVER oversized head-sized blocks or duplicate cups); and starting poses in opening (using natural asymmetric home seating, never mirrored stiff studio poses). Never use words like motionless, frozen, statue, unmoving, gradually, or slowly.',
       'Follow the specified number of participants, roles, and toys. Seat the child upright in the prominent center-front plane (never recessed far behind adults) with interactive toys directly in unobstructed foreground reach (never behind adult legs) or on a low play tray so the child face stays large, bright, upright and in three-quarter view with both eyes and mouth clearly visible. Place any low wall shelf and distant look/point targets at shoulder-to-head height well inside the upper third of the frame so nothing is cropped off the top edge. Leave every face and hand visible. The opening is before any cue. Use exactly one timed event per selected behavior, including spontaneous behaviors. Events and observation windows must be ordered and must not overlap. Use integer seconds, with the first event starting at or after second 2. Aim for at most 3 behaviors per 45-second segment whenever total duration permits. For multi-segment videos over 45 seconds, keep every cue and its full observation window strictly inside one 45-second block (0–45 s, 45–90 s, 90–135 s, 135–180 s) without crossing 45/90/135 s so the timeline divides cleanly into the fewest 45-second segments (for example exactly 3×45 s for 135 s).',
-      'Use brisk, realistic everyday motion durations: 1–2 seconds for name call, pointing, clapping, smiling, or looking; 2–3 seconds for showing a toy, handing an object right-side up smoothly, pretend feeding, or dropping a block; 3–4 seconds for scribbling. Observation windows are available time for a one-time response, never slow-motion stretching or held poses. Describe how each movement finishes crisply and play resumes calmly with the current toy without touching untouched props reserved for later segments. For every prop moved, describe its starting position, who reaches and carries it right-side up, and where it stays resting afterward. When D08 (handing an object to an adult) is included in a multi-segment plan, prefer placing D08 in the final segment (or near the end of its segment) so the handed toy does not vanish across a later segment boundary.',
+      'Use brisk, realistic everyday motion durations: 1–2 seconds for name call, pointing, clapping, smiling, or looking; 2–3 seconds for showing a toy, handing an object right-side up smoothly, pretend feeding, or dropping a block; 3–4 seconds for scribbling. Observation windows are available time for a one-time response, never slow-motion stretching or held poses. Describe how each movement finishes crisply and play resumes calmly with the current toy without touching untouched props reserved for later segments. For every prop moved, describe its starting position, who reaches and carries it right-side up, and where it stays resting afterward. Never pack three long-window behaviors (such as D09 + D10 + D08) into the same 45-second block if their windows would exceed 45 seconds; distribute them cleanly across the 45-second blocks (for example D05 + D09 in segment 2 and D07 + D10 + D08 with concise 12–14 s windows in segment 3) so every cue fits strictly inside its block and total duration.',
       'Give every visible adult a concrete role in the shared activity throughout every 45-second segment so no adult ever sits frozen like a mannequin for 20–40 seconds. Whenever there is a second or quiet adult, include at least 2 well-spaced concrete, zero-cue ambientBeats per 45-second segment in the safe gaps outside observation windows (one in the first half and one in the second half of the segment, for example turning one page of a book, gently shifting seated posture, resting the book beside the cushion, then later leaning slightly or giving a brief calm nod while watching the child’s next activity). Name the actor by role. These beats have no speech, pointing, clapping or bid for attention and must never overlap an event or its observation window. If no safe gap exists in a short clip, return an empty list.',
       'D01, D02, D06, D07 and D08 need at least 10 uninterrupted seconds between end and observeUntil. Other cards need at least 1 second and should follow their stated card timing. For D01 and D02 ONLY, use action="", response="orient", "remain" or "unclear", matching the scenario. For D01 use the adult who calls the child as the target, identified by a short unambiguous role label such as mother. Other adults can continue quiet, natural activity without cueing the child. For D02 name the stationary object INCLUDING its exact side on the shelf (for example "red toy car on the left side of the shelf") as the target so the child turns unambiguously toward that side rather than toward the speaker. For D01 dialogue is exactly one fictional given name. For D02 it is exactly Bak. For ALL OTHER cards (D03, D04, D05, D06, D07, D08, D09, D10), NEVER write "orient", "remain", or "unclear" in response — put only the trigger or initial setup in action, write a full concrete English sentence in response describing the child’s visible completion and immediate return to handling a foreground toy, and use empty dialogue where the card does not prescribe speech.',
     ].join('\n');
