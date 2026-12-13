@@ -69,20 +69,25 @@ const WIDE_FRAMING = [
   'Interactive toys directly in front of the child at realistic toddler scale (palm-sized (5–6 cm) pieces, compact containers, 6 cm cups) in soft frontal daylight — never place a bright window behind participants.',
 ].join(' ');
 
-const STILL_FRAMING = [
-  'Wide 16:9 candid photo stepped well back at child eye level, deep-focus 35mm lens (f/8), every face and pair of hands fully visible and separate and tack-sharp.',
-  'Leave 12–15 percent clear space above the highest head and at least 8–10 percent clear margin on left and right so no head, shoulder, elbow, or background target is cropped.',
-  'Child upright center-front in three-quarter view; interactive toys in unobstructed foreground right in front of the child at realistic toddler scale (palm-sized (5–6 cm) pieces, compact containers, exact counts, zero duplicates).',
-  'Soft frontal daylight — never place a bright window behind participants. Room layout, unchanged in every frame: time zero, no text or watermark.',
-].join(' ');
+const STILL_CAMERA_LEAD =
+  'Wide 16:9 candid photo stepped well back at child eye level (deep-focus 35mm lens, f/8), leaving 12–15 percent clear space above the highest head and at least 8–10 percent clear margin on left and right so every head, full shoulder, elbow, chair, and background target stays completely uncropped.';
+
+const STILL_FRAMING =
+  'Child upright center-front in three-quarter view; every face and pair of hands fully visible and separate and tack-sharp; interactive toys in unobstructed foreground right in front of the child at realistic toddler scale (palm-sized (5–6 cm) pieces, compact containers, exact counts, zero duplicates). Soft frontal daylight — never place a bright window behind participants. Room layout, unchanged in every frame: time zero, no text or watermark.';
 
 function buildImagePrompt(plan) {
   const roomBg = plan.roomBackground?.trim();
+  const distantTargets = Array.isArray(plan.cues)
+    ? [...new Set(plan.cues
+        .filter(c => ['D02', 'D03'].includes(c.behaviorId) && typeof c.target === 'string' && c.target.trim())
+        .map(c => c.target.trim()))]
+    : [];
   return [
-    'Create a single photorealistic opening photograph of this fictional scene.',
+    STILL_CAMERA_LEAD,
     `Characters: ${plan.characters}`,
     `Setting: ${roomBg ? `${roomBg} ` : ''}${plan.environment}`,
     `Initial pose and objects: ${plan.opening}`,
+    ...(distantTargets.length ? [`Must stay clearly visible in background: ${distantTargets.join('; ')}.`] : []),
     STILL_FRAMING,
   ].join('\n');
 }
@@ -226,7 +231,7 @@ function compilePlan(plan, request, seconds) {
   return {
     contractVersion: 2, duration: plan.duration, characters: plan.characters, environment: plan.environment,
     ...(roomBg ? { roomBackground: roomBg } : {}), opening: plan.opening, cues, segments, ambientBeats,
-    imagePrompt: buildImagePrompt({ characters: plan.characters, roomBackground: roomBg, environment: plan.environment, opening: plan.opening }),
+    imagePrompt: buildImagePrompt({ characters: plan.characters, roomBackground: roomBg, environment: plan.environment, opening: plan.opening, cues }),
     videoPrompt: fullVideoPrompt,
   };
 }
@@ -753,7 +758,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     }
     const filmingGuidance = behaviorIds.filter(id => CARD_FILMING[id]).map(id => `${id}: ${CARD_FILMING[id]}`);
     const systemText = [
-      'Write a structured production plan for a continuous synthetic developmental-observation video. Use CONCISE English for visual descriptions (keep characters, roomBackground, environment, and opening to 1–2 crisp sentences of <= 40 words each so image and video prompts stay lean and sharp) and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions.',
+      'Write a structured production plan for a continuous synthetic developmental-observation video. Use CONCISE English for visual descriptions — STRICT LENGTH BUDGET: keep characters <= 35 words, roomBackground <= 30 words, environment <= 45 words, and opening <= 30 words (1 crisp concrete sentence each, never repeating furniture or objects across fields so FLUX gets a tight <= 220-word photo prompt and hits framing + every prop on try 1) and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions.',
       'DIVERSITY & AUTO-COMPLETION FOR SHORT/CASUAL INPUTS: Respect every detail the user specifies (setting, furniture, ethnicities, skin tones, hair, ages, clothing, glasses, headscarf, caregiver roles such as parent, grandparent, aunt, uncle, sibling or teacher, toys, and typical/atypical response profiles). Never force every video into the same beige wall, floating shelf, rug, or demographic template! If the user writes a brief casual scenario, preserve what they asked for and invent varied, natural, non-conflicting toddler-scaled defaults across settings (living room rug, low wooden kids\' table and chairs, preschool/daycare play corner, bookcase corner, kitchen nook), diverse demographics/family structures, varied toys (trains, rings, plush animals, buckets, cloth dolls, crayons/markers), varied distant targets (bookcase, side table, cabinet, shelf, wall picture — with explicit left/right side for D02), and varied quiet activities for any second adult (tea mug, folding cloth, notebook, knitting, storybook) with 2 spaced ambientBeats per 45 s segment.',
       'Describe static identities and clothing in characters; put ONLY immutable room architecture, lighting, seating surface (rug, low table, play mat, classroom floor), and background furniture in roomBackground (ZERO movable toys, NO blinding window backlight directly behind the child); describe opening toy placements with explicit realistic toddler-hand physical sizes in environment (small 5–6 cm manipulatives, compact 15–18 cm containers, single 6 cm cup, upright 20 cm doll — NEVER oversized head-sized blocks or duplicate items); and starting poses in opening (natural wide-framed seating with generous side margins so no shoulder or elbow touches the frame edge). Place ALL interactive toys and containers the child will touch (blocks, rings, cups, buckets, boxes, dolls, cars, paper/crayon) directly in front of the child within easy arm\'s reach — NEVER on an adult\'s side or behind an adult\'s tea mug or book (keep any adult prop on that adult\'s outer side away from the child\'s toys). Never use words like motionless, frozen, statue, unmoving, gradually, or slowly.',
       'Follow the specified number of participants, roles, and toys. Seat the child upright in the prominent center-front plane (never recessed far behind adults) with interactive toys directly in unobstructed foreground reach (never behind adult legs) or on a low play tray so the child face stays large, bright, upright and in three-quarter view with both eyes and mouth clearly visible. Place any low wall shelf/bookcase and distant look/point targets centered and well inside the upper third of the frame (never hidden behind an adult head or near the top/side edge). Leave every face and hand visible. The opening is before any cue. Use exactly one timed event per selected behavior, including spontaneous behaviors. Events and observation windows must be ordered and must not overlap. Use integer seconds, with the first event starting at or after second 2. Aim for at most 3 behaviors per 45-second segment whenever total duration permits. For multi-segment videos over 45 seconds, keep every cue and its full observation window strictly inside one 45-second block (0–45 s, 45–90 s, 90–135 s, 135–180 s) without crossing 45/90/135 s so the timeline divides cleanly into the fewest 45-second segments (for example exactly 3×45 s for 135 s).',
@@ -814,7 +819,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
         : plan.imagePrompt;
       const effectiveRevision = revisionNote ? await translateVisualNote(revisionNote, req, 500) : null;
       const effectivePrompt = effectiveRevision
-        ? `${basePrompt}\nApply this visual framing refinement while keeping all scene targets and static time-zero state: ${effectiveRevision}`
+        ? `${basePrompt}\nApply this visual framing refinement while preserving wide left/right/top margins, all background targets, and static time-zero state: ${effectiveRevision}`
         : basePrompt;
       let bytes, usage, origin;
       if (imageProvider === 'openai') {

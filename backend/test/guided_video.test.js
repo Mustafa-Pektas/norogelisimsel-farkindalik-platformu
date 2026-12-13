@@ -355,6 +355,10 @@ test('guided HTTP path uses the generated image and one long quote, then enforce
 
 test('compilePlan includes open-V staging lock and room object map without leaking cues into opening still', () => {
   const compiled = compilePlan(plan, request, 32);
+  // Camera distance & margins MUST lead imagePrompt (Token #1) so FLUX pulls back on Try #1 instead of tight-cropping.
+  assert.ok(compiled.imagePrompt.startsWith('Wide 16:9 candid photo stepped well back'), compiled.imagePrompt.slice(0, 80));
+  // Distant D02/D03 targets are pinned explicitly so FLUX never drops them, without leaking D01 speaker or dialogue.
+  assert.match(compiled.imagePrompt, /Must stay clearly visible in background: navy cube\./);
   assert.match(compiled.imagePrompt, /three-quarter view/i);
   assert.match(compiled.imagePrompt, /12–15 percent clear space/i);
   assert.match(compiled.imagePrompt, /8–10 percent clear margin on left and right/i);
