@@ -1190,6 +1190,49 @@ test('compilePlan requires spoken Turkish dialogue for D08, enforces stepped-bac
   assert.equal(audio.cues[0].inWindow, 1);
   assert.equal(audio.cues[1].occurrences.length, 1);
   assert.equal(audio.cues[1].inWindow, 1);
+
+  // Stitched continuation tolerance: 0.20s xfade + 0.25s clip jitter (89.55s vs 90s) passes; 1.0s short (89.0s) fails.
+  const simProj = { simulated: true, accepted: null, events: [{ id: 'ev1', action: 'test' }] };
+  const stitchedQuote = {
+    id: 'q1', type: 'generate', eventId: 'ev1', requestedSeconds: 45, durationToleranceSeconds: 0.25,
+    sourceHash: null, sourceVersion: null,
+    context: { guided: { continuationOf: { seconds: 45 }, plan: { contractVersion: 2, cues: [] } } },
+  };
+  const makeRes = dur => ({
+    mediaPath: 'virtual.mp4', hash: 'abc',
+    technical: { decodable: true, fps: 24, width: 1024, height: 576, audioChannels: 2,
+      durationSeconds: dur, uniqueSeconds: dur, freezeChecked: true, freezeDetected: false },
+  });
+  assert.equal(inspectCandidate(simProj, stitchedQuote, makeRes(89.55)).technicalPassed, true);
+  assert.equal(inspectCandidate(simProj, stitchedQuote, makeRes(89.0)).technicalPassed, false);
+
+  // Boundary-straddling ambientBeat (44–47s across 45s boundary) is clamped once into its majority segment (seg 1: 0–2s), never dropped or duplicated.
+  const boundarySegs = buildSegments(90, [], 'setup', 'cont', [
+    { start: 44, end: 47, action: 'Aunt takes a calm sip of tea.' },
+  ]);
+  assert.equal(boundarySegs.length, 2);
+  assert.doesNotMatch(boundarySegs[0].videoPrompt, /calm sip of tea/);
+  assert.match(boundarySegs[1].videoPrompt, /Quiet play at 0–2 s: Aunt takes a calm sip of tea\./);
+});
+
+test('downloadMedia removes partial temp file when stream fails mid-download', async () => {
+  const { downloadMedia } = require('../video_fal_provider');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'download-partial-'));
+  try {
+    const brokenFetch = async () => ({
+      ok: true,
+      body: {
+        async *[Symbol.asyncIterator]() {
+          yield Buffer.from('partial-bytes');
+          throw new Error('stream_reset');
+        },
+      },
+    });
+    await assert.rejects(() => downloadMedia('https://v3.fal.media/clip.mp4', dir, 'op-abort', brokenFetch), /stream_reset/);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('guided /plan falls back on transient Gemini 429 and /image auto-translates Turkish revision notes while skipping English notes', { skip: !tools }, async t => {
@@ -1387,13 +1430,34 @@ test('retrying a provider-failed segment resumes multi-segment autoChain and rep
   ];
   service.db.exec('DROP TRIGGER IF EXISTS immutable_quote');
   service.db.prepare('UPDATE operations SET quote=? WHERE id=?').run(JSON.stringify(patchedQuote), finalOp.id);
+  // Flutter VideoProductionReview computes timestamps from min(start)..max(end) across ALL stitched cues (e.g. 5..36s).
+  // Stitched autoChain review must accept start=5s while still rejecting end <= previous (e.g. 5..20s).
+  const badRangeRes = await fetch(base + `/operations/${finalOp.id}/review`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      accept: true, inspectionId: finalOp.data.inspection.id, note: 'Missing segment 2 coverage',
+      confidence: 0.9, behaviorMatches: true, orderMatches: true, charactersMatch: true,
+      environmentMatches: true, audioRelationMatches: true,
+      technicalReview: { noRepetition: true, continuousTimeline: true, transitionMatches: true },
+      observed: { positions: { description: 'ok' }, continuity: 'ok', completedEvents: [finalOp.quote.eventId] },
+      timestamps: [{ eventId: finalOp.quote.eventId, start: 5, end: 20, finding: 'only seg 1' }],
+      behaviorFindings: [
+        { behaviorId: 'D01', decision: 'matches', start: 5, end: 10, note: 'First call orient' },
+        { behaviorId: 'D01', decision: 'matches', start: 31, end: 36, note: 'Second call orient' },
+      ],
+    }),
+  });
+  assert.equal(badRangeRes.status, 409);
+  assert.equal((await badRangeRes.json()).code, 'event_evidence_required');
+
   const reviewed = await call(`/operations/${finalOp.id}/review`, {
     accept: true, inspectionId: finalOp.data.inspection.id, note: 'Repeated D01 verified',
     confidence: 0.9, behaviorMatches: true, orderMatches: true, charactersMatch: true,
     environmentMatches: true, audioRelationMatches: true,
     technicalReview: { noRepetition: true, continuousTimeline: true, transitionMatches: true },
     observed: { positions: { description: 'ok' }, continuity: 'ok', completedEvents: [finalOp.quote.eventId] },
-    timestamps: [{ eventId: finalOp.quote.eventId, start: 25, end: 49, finding: 'ok' }],
+    timestamps: [{ eventId: finalOp.quote.eventId, start: 5, end: 36, finding: 'ok' }],
     behaviorFindings: [
       { behaviorId: 'D01', decision: 'matches', start: 5, end: 10, note: 'First call orient' },
       { behaviorId: 'D01', decision: 'matches', start: 31, end: 36, note: 'Second call orient' },

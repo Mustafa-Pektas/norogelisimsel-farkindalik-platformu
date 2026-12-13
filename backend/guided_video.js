@@ -146,6 +146,28 @@ function buildSegments(totalDuration, cues, setup, continuationSetup = setup, am
     requireValue(ranges.some(r => cue.start >= r.startS && cue.observeUntil <= r.endS), 'guided_timeline_invalid');
   }
   requireValue(ranges.every(r => r.endS - r.startS >= 2 && r.endS - r.startS <= MAX_SEGMENT_SECONDS), 'guided_timeline_invalid');
+  // Assign each ambientBeat to the single segment containing its largest overlap so boundary-straddling beats
+  // neither vanish nor duplicate across a seam.
+  const assignedBeats = ranges.map(() => []);
+  for (const beat of ambientBeats) {
+    let bestIdx = -1;
+    let bestOverlap = 0;
+    for (let i = 0; i < ranges.length; i++) {
+      const overlap = Math.min(beat.end, ranges[i].endS) - Math.max(beat.start, ranges[i].startS);
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) {
+      const r = ranges[bestIdx];
+      const clampedStart = Math.max(beat.start, r.startS);
+      const clampedEnd = Math.min(beat.end, r.endS);
+      if (clampedEnd > clampedStart) {
+        assignedBeats[bestIdx].push({ ...beat, start: clampedStart - r.startS, end: clampedEnd - r.startS });
+      }
+    }
+  }
   return ranges.map((range, index) => {
     const duration = range.endS - range.startS;
     const segCues = cues
@@ -159,8 +181,7 @@ function buildSegments(totalDuration, cues, setup, continuationSetup = setup, am
     const header = index === 0
       ? `Generate ${duration} seconds from the supplied opening image as one continuous natural shot.`
       : `Continue seamlessly for ${duration} seconds from the supplied opening image (the exact final frame of segment ${index} of ${ranges.length}).`;
-    const segBeats = ambientBeats.filter(beat => beat.start >= range.startS && beat.end <= range.endS)
-      .map(beat => ({ ...beat, start: beat.start - range.startS, end: beat.end - range.startS }));
+    const segBeats = assignedBeats[index];
     const bodyLines = segCues.length || segBeats.length
       ? [NATURAL_TRANSITIONS, ...buildCueLines(segCues, segBeats)]
       : ['Continue calm, natural play in the same room without introducing any new cue or speech.'];
@@ -609,7 +630,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
               imagePrompt: `Extracted final frame of segment ${nextIndex}.`, videoPrompt: nextSeg.videoPrompt },
             continuationOf: { projectId: segProject.id, operationId: op.id, mediaPath: sourcePath,
               hash: sourceHash, seconds: parentSeconds, depth: nextIndex },
-            autoChain: { status: 'running', rootProjectId: rootId, segmentIndex: nextIndex, totalSegments: segments.length, hiddenInArchive: true },
+            autoChain: { status: 'running', rootProjectId: rootId, segmentIndex: nextIndex, totalSegments: segments.length, totalElapsedMs, hiddenInArchive: true },
           },
         },
         events: [{ id: childId, sceneId: childId, clipId: childId,

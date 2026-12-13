@@ -35,7 +35,8 @@ function inspectCandidate(project, quote, result, now = Date.now()) {
   const previous = source?.seconds || quote.context?.guided?.continuationOf?.seconds || 0;
   const expectedTotal = previous + quote.requestedSeconds;
   const frameTolerance = t.fps > 0 ? 1 / t.fps : 0;
-  const lowerTolerance = quote.context?.guided?.continuationOf ? Math.max(0.35, frameTolerance) : frameTolerance;
+  // Seamless crossfade consumes 0.16s + 1 frame (~0.20s); allow 0.25s normal provider jitter on top (0.50s total).
+  const lowerTolerance = quote.context?.guided?.continuationOf ? Math.max(0.5, frameTolerance) : frameTolerance;
   add('duration', Number.isFinite(t.durationSeconds) && Number.isFinite(t.uniqueSeconds) &&
     t.durationSeconds >= t.uniqueSeconds && t.uniqueSeconds > previous &&
     (!quote.context?.guided || t.uniqueSeconds >= expectedTotal - lowerTolerance) &&

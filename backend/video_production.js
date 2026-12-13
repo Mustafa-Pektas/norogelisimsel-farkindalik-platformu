@@ -458,9 +458,11 @@ class VideoProduction {
         completed.every((event, i) => p.events[i]?.id === event) && completed.includes(op.quote.eventId) &&
         (p.accepted?.observed.completedEvents || []).every(event => completed.includes(event)), 'event_order_invalid');
       const previous = p.accepted?.seconds || op.quote.context?.guided?.continuationOf?.seconds || 0;
+      const isStitchedChain = !p.accepted && Boolean(op.quote.context?.guided?.autoChain) &&
+        Array.isArray(op.quote.context?.guided?.plan?.cues) && op.quote.context.guided.plan.cues.length > 0;
       check(completed.every(event => evidence.timestamps.some(x => x.eventId === event)) &&
         evidence.timestamps.some(x => x.eventId === op.quote.eventId && x.end > previous &&
-          x.start >= Math.max(0, previous - 0.25)), 'event_evidence_required');
+          (isStitchedChain ? x.start >= 0 : x.start >= Math.max(0, previous - 0.25))), 'event_evidence_required');
       if (p.accepted) {
         const boundary = evidence.transitionEvidence;
         check(evidence.technicalReview?.sourcePreserved === true && boundary && boundary.finding &&
@@ -482,7 +484,7 @@ class VideoProduction {
       p.accepted = version; p.versions.push(version); op.state = 'ACCEPTED';
       op.data.inspection = { ...inspection, status: 'ACCEPTED', reviewedBy: owner, reviewedAt: this.now(), acceptance: version.acceptance };
       const requiredTotal = (op.quote.context?.guided?.continuationOf?.seconds || 0) + p.targetSeconds;
-      const seamTolerance = op.quote.context?.guided?.continuationOf ? 0.35 : (op.quote.context?.guided ? 1 / t.fps : 0);
+      const seamTolerance = op.quote.context?.guided?.continuationOf ? 0.5 : (op.quote.context?.guided ? 1 / t.fps : 0);
       const targetReached = version.seconds >= requiredTotal - seamTolerance;
       p.state = targetReached && completed.length === p.events.length ? 'COMPLETED' : 'ACCEPTED';
       this.update(op); this.save(p); return p;

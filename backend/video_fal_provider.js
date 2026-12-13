@@ -140,14 +140,20 @@ async function downloadMedia(url, directory, operationId, fetchImpl = fetch) {
   const temporary = final + '.' + randomUUID() + '.partial';
   const fd = fs.openSync(temporary, 'w'); let bytes = 0;
   const hash = createHash('sha256');
+  let closed = false;
   try {
     for await (const chunk of response.body) {
       bytes += chunk.length;
       if (bytes > 1024 * 1024 * 1024) throw Error('media_too_large');
       fs.writeSync(fd, chunk); hash.update(chunk);
     }
-  } finally { fs.closeSync(fd); }
-  fs.renameSync(temporary, final);
+    fs.closeSync(fd); closed = true;
+    fs.renameSync(temporary, final);
+  } catch (err) {
+    if (!closed) { try { fs.closeSync(fd); } catch (_) { /* ignore */ } }
+    try { fs.rmSync(temporary, { force: true }); } catch (_) { /* ignore */ }
+    throw err;
+  }
   return { mediaPath: final, hash: hash.digest('hex'), bytes };
 }
 module.exports = { FalVideoProvider, downloadMedia, fallbackControlled };

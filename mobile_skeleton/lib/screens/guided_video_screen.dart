@@ -370,23 +370,35 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   int? _elapsedGenerationSeconds(Map<String, dynamic>? op) {
     if (op == null) return null;
     final chain = _autoChain;
+    final chainTotalMs = chain?['totalElapsedMs'] as num?;
     if (chain != null && chain['status'] != 'running') {
-      final chainTotal = chain['totalElapsedMs'] as num?;
-      if (chainTotal != null && chainTotal > 0) {
-        return (chainTotal / 1000).round();
+      if (chainTotalMs != null && chainTotalMs > 0) {
+        return (chainTotalMs / 1000).round();
       }
     }
     final data = op['data'] as Map?;
     final direct = data?['elapsedMs'] as num?;
-    if (direct != null && direct >= 0) return (direct / 1000).round();
+    final priorMs =
+        chain != null &&
+            chain['status'] == 'running' &&
+            chainTotalMs != null &&
+            chainTotalMs > 0
+        ? chainTotalMs
+        : 0;
+    if (direct != null && direct >= 0) {
+      return ((priorMs + direct) / 1000).round().clamp(0, 86400);
+    }
     final started =
         (data?['submittedAt'] as num?) ?? (op['approval']?['at'] as num?);
-    if (started == null) return null;
+    if (started == null) {
+      return priorMs > 0 ? (priorMs / 1000).round().clamp(0, 86400) : null;
+    }
     final finished =
         (data?['completedAt'] as num?) ??
         (data?['inspection']?['checkedAt'] as num?);
     final endMs = finished ?? DateTime.now().millisecondsSinceEpoch;
-    return ((endMs - started) / 1000).round().clamp(0, 86400);
+    final currentMs = (endMs - started).clamp(0, 86400000);
+    return ((priorMs + currentMs) / 1000).round().clamp(0, 86400);
   }
 
   Future<Uri> _url(String route) async {

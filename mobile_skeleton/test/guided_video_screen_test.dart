@@ -1107,4 +1107,84 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'GuidedVideoScreen accumulates prior segment totalElapsedMs continuously while segment 2 is running',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'guided-video:http://127.0.0.1:8000': 'seg2-running',
+      });
+      final submittedAt = DateTime.now()
+          .subtract(const Duration(seconds: 60))
+          .millisecondsSinceEpoch;
+      final client = MockClient((req) async {
+        if (req.url.path.endsWith('/guided/config')) {
+          return http.Response.bytes(
+            utf8.encode(jsonEncode({'geminiEnabled': true, 'aiReady': true})),
+            200,
+          );
+        }
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'id': 'seg2-running',
+              'state': 'RUNNING',
+              'attempts': 1,
+              'simulated': false,
+              'context': {
+                'guided': {
+                  'request': {'sceneContext': 'Zeynep masa başında.'},
+                  'planState': 'ready',
+                  'plan': {
+                    'duration': 135,
+                    'imagePrompt': 'Opening',
+                    'videoPrompt': 'Video',
+                    'cues': [],
+                  },
+                  'autoChain': {
+                    'status': 'running',
+                    'segmentIndex': 1,
+                    'totalSegments': 3,
+                    'totalElapsedMs': 900000, // 15 dk from segment 1
+                  },
+                },
+              },
+              'operations': [
+                {
+                  'id': 'op-seg2',
+                  'state': 'RUNNING',
+                  'data': {'submittedAt': submittedAt},
+                },
+              ],
+            }),
+          ),
+          200,
+        );
+      });
+      tester.view.physicalSize = const Size(1000, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: GuidedVideoScreen(
+            request: const {'sceneContext': 'Zeynep masa başında.'},
+            accessKey: 'test-key',
+            client: client,
+            resolveServerUrl: () async => 'http://127.0.0.1:8000',
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('guided-open-last')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      // 15 dk (prior) + ~1 dk (current) = 16 dk 00 sn..16 dk 05 sn (never resets to 1 dk).
+      expect(find.textContaining('Geçen üretim süresi: 16 dk'), findsOneWidget);
+      // Cleanly dispose active timers before test teardown.
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }
