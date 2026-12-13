@@ -24,6 +24,9 @@ test('long plan keeps the opening separate and rejects missing or overlapping ob
   const compiled = compilePlan(plan, request, 32);
   assert.doesNotMatch(compiled.imagePrompt, /Deniz|Bak|16–32/);
   assert.match(compiled.videoPrompt, /16–17 s:.*"Bak"/);
+  assert.match(compiled.videoPrompt, /Observation window 4–14 s/);
+  assert.match(compiled.videoPrompt, /ends as soon as the movement is complete/);
+  assert.match(compiled.videoPrompt, /grasp it, carry it along a continuous path/);
   const invalid = structuredClone(plan);
   invalid.cues[1].start = 12;
   assert.throws(() => compilePlan(invalid, request, null), /guided_cue_invalid/);
@@ -34,6 +37,101 @@ test('long plan keeps the opening separate and rejects missing or overlapping ob
   callingTwice.cues[0].action = 'Mother says the name again and waves.';
   assert.throws(() => compilePlan(callingTwice, request, null), /guided_cue_invalid/);
   assert.throws(() => compilePlan({ ...plan, beats: [{ visual: 'Mother calls again.' }] }, request, null), /guided_plan_invalid/);
+});
+
+test('guided prompts keep a third participant visible and identify the only D01 speaker', () => {
+  const threePersonPlan = {
+    ...plan,
+    characters: 'Child seated on the left, mother in a navy sweater in the center, aunt in green on the right.',
+    opening: 'The child looks down at the blocks. The mother and aunt rest their hands on their knees.',
+    ambientBeats: [
+      { start: 14, end: 16, action: 'The aunt briefly looks down to adjust her cuff.' },
+      { start: 5, end: 10, action: 'This overlaps the name response.' },
+    ],
+  };
+  const { imagePrompt, segments } = compilePlan(threePersonPlan, request, 32);
+  for (const prompt of [imagePrompt, segments[0].videoPrompt]) {
+    assert.match(prompt, /aunt in green on the right/);
+    assert.match(prompt, /every face and pair of hands fully visible and separate/);
+    assert.doesNotMatch(prompt, /two-person shot|both faces/);
+  }
+  assert.match(segments[0].videoPrompt, /Only the designated caregiver \(mother\) says the name once/);
+  assert.match(segments[0].videoPrompt, /Other adults continue their quiet activity naturally/);
+  assert.match(segments[0].videoPrompt, /without reacting to the call or cueing the child/);
+  assert.match(segments[0].videoPrompt, /Quiet play at 14–16 s: The aunt briefly looks down to adjust her cuff/);
+  assert.doesNotMatch(segments[0].videoPrompt, /This overlaps the name response/);
+  assert.doesNotMatch(imagePrompt, /adjust her cuff/);
+});
+
+test('solo clips preserve authored props and start sequels from the last frame poses', () => {
+  const ids = ['D04', 'D09', 'D10'];
+  const soloRequest = { ...request, sceneContext: 'Only one child plays on the rug.',
+    behaviors: ids.map(behaviorId => ({ behaviorId, cardVersion: '0.2' })) };
+  const soloPlan = {
+    duration: 135, characters: 'One child on the rug.',
+    environment: 'Toy doll, yellow cup, plain wood cubes, open box, blank paper, and a thick red crayon.',
+    opening: 'Both hands rest on the rug near the doll.',
+    cues: ids.map((behaviorId, i) => ({ behaviorId, start: 10 + 45 * i, end: 14 + 45 * i, observeUntil: 25 + 45 * i,
+      target: ['toy doll', 'open box', 'blank paper'][i], action: 'The child moves one object.', dialogue: '', response: 'The child finishes the action.' })),
+  };
+  const result = compilePlan(soloPlan, soloRequest, 135);
+  assert.deepEqual(result.segments.map(s => s.duration), [45, 45, 45]);
+  assert.match(result.imagePrompt, /yellow cup/);
+  for (const s of result.segments) assert.doesNotMatch(s.videoPrompt, /adult|caregiver|toy spoon|woven basket/i);
+  assert.match(result.segments[0].videoPrompt, /Both hands rest on the rug near the doll/);
+  for (const s of result.segments.slice(1)) {
+    assert.doesNotMatch(s.videoPrompt, /Initial pose and objects|Both hands rest on the rug near the doll/);
+    assert.match(s.videoPrompt, /exact poses, gaze directions, and current object positions/);
+  }
+});
+
+test('compilePlan separates roomBackground in continuations, rejects frozen poses, enforces brisk real-time pacing and analysis-ready framing', () => {
+  const twoAdultPlan = {
+    duration: 90,
+    characters: 'Toddler Deniz center-front, mother on right in navy, father on left in yellow holding an open picture book.',
+    roomBackground: 'Bright matte neutral living room wall with soft frontal daylight, neutral carpet, and a single tidy low wooden shelf.',
+    environment: 'Yellow teddy bear inside closed clear box on the low shelf; wooden blocks, open box, doll and empty cup right in front of Deniz.',
+    opening: 'Deniz sits upright playing with wooden blocks; father reads the picture book while mother watches calmly.',
+    cues: [
+      { behaviorId: 'D01', start: 6, end: 7, observeUntil: 17, target: 'mother', action: '', dialogue: 'Deniz', response: 'orient' },
+      { behaviorId: 'D02', start: 52, end: 53, observeUntil: 63, target: 'yellow duck', action: '', dialogue: 'Bak', response: 'orient' },
+    ],
+    ambientBeats: [
+      { start: 22, end: 25, action: 'Father turns one page of the picture book and shifts his shoulders comfortably.' },
+      { start: 68, end: 71, action: 'Father closes the book gently on his lap and watches Deniz resume play.' },
+    ],
+  };
+  const compiled = compilePlan(twoAdultPlan, request, 90);
+  assert.equal(compiled.segments.length, 2);
+  // Segment 1 & opening still include initial prop placements + unobstructed reachability + matte non-backlit framing.
+  assert.match(compiled.imagePrompt, /closed clear box on the low shelf/);
+  assert.match(compiled.imagePrompt, /unobstructed foreground right in front of the child/);
+  assert.match(compiled.imagePrompt, /never place a bright window/);
+  assert.match(compiled.segments[0].videoPrompt, /closed clear box on the low shelf/);
+  // Segment 2 uses immutable roomBackground only, preventing moved props from resetting/teleporting back to shelf.
+  assert.match(compiled.segments[1].videoPrompt, /Bright matte neutral living room wall/);
+  assert.doesNotMatch(compiled.segments[1].videoPrompt, /closed clear box on the low shelf/);
+  // Brisk real-time pacing prevents slow-motion stretching without hard-coding onset latency or object eye contact.
+  assert.match(compiled.segments[0].videoPrompt, /never slow motion/i);
+  assert.match(compiled.segments[0].videoPrompt, /Execute the movement itself crisply in 1–2 seconds/);
+  assert.match(compiled.segments[0].videoPrompt, /holds brief visual focus/);
+  assert.doesNotMatch(compiled.segments[0].videoPrompt, /eye contact/i);
+  assert.match(compiled.segments[0].videoPrompt, /Quiet play at 22–25 s: Father turns one page/);
+  assert.match(compiled.segments[1].videoPrompt, /Quiet play at 23–26 s: Father closes the book/);
+  // Frozen/robotic pose wording is rejected at plan compile time.
+  assert.throws(
+    () => compilePlan({ ...twoAdultPlan, opening: 'Father sits motionless like a statue on the left.' }, request, 90),
+    /guided_plan_invalid/,
+  );
+  // Non-D01/D02 cards cannot leak shorthand response codes ('orient'/'remain'/'unclear').
+  assert.throws(
+    () => compilePlan({
+      ...twoAdultPlan,
+      cues: [{ behaviorId: 'D06', start: 5, end: 7, observeUntil: 18, target: 'father',
+        action: 'Father claps twice.', dialogue: '', response: 'orient' }],
+    }, { ...request, behaviors: [{ behaviorId: 'D06', cardVersion: '0.2' }] }, 90),
+    /guided_cue_invalid/,
+  );
 });
 
 function localTools() {
@@ -136,7 +234,8 @@ test('guided HTTP path uses the generated image and one long quote, then enforce
     return response.json();
   }
   async function prepare() {
-    const p = await call('/guided/projects', { request, seconds: null, budgetMinor: 200 });
+    const p = await call('/guided/projects', { request, seconds: null, budgetMinor: 200, deferImage: true });
+    assert.equal(p.context.guided.deferImage, true);
     await call(`/guided/projects/${p.id}/plan`, {});
     const generated = await call(`/guided/projects/${p.id}/image`, {});
     assert.equal(generated.referenceImage.origin, 'gemini-generated');
@@ -145,6 +244,10 @@ test('guided HTTP path uses the generated image and one long quote, then enforce
   const id = await prepare();
   assert.equal((await call(`/guided/projects/${id}/image`, {}, 409)).code, 'guided_stage_unavailable');
   assert.equal(geminiCalls, 2);
+  assert.deepEqual(await call(`/guided/projects/${id}/estimate`), {
+    estimateMinor: 160, ceilingMinor: 160, projectRemainingMinor: 200,
+    sharedRemainingMinor: 250, simulated: false, fitsBudget: true,
+  });
   const q = await call(`/projects/${id}/quotes`, { seconds: 32 });
   assert.equal(falPosts, 0);
   const live = service.provider;
@@ -160,6 +263,7 @@ test('guided HTTP path uses the generated image and one long quote, then enforce
   const q2 = await call(`/projects/${other}/quotes`, { seconds: 32 });
   await call(`/operations/${q2.id}/approve`, { fingerprint: q2.fingerprint });
   await call(`/operations/${q.id}/submit`, {});
+  assert.equal((await call(`/guided/projects/${other}/estimate`)).fitsBudget, false);
   assert.equal((await call(`/operations/${q2.id}/submit`, {}, 409)).code, 'video_total_budget_limit');
   let snapshot = await call(`/projects/${id}`);
   const deadline = Date.now() + 12000;
@@ -241,7 +345,8 @@ test('guided HTTP path uses the generated image and one long quote, then enforce
 test('compilePlan includes open-V staging lock and room object map without leaking cues into opening still', () => {
   const compiled = compilePlan(plan, request, 32);
   assert.match(compiled.imagePrompt, /three-quarter view/i);
-  assert.match(compiled.imagePrompt, /15 percent clear space/i);
+  assert.match(compiled.imagePrompt, /12–15 percent clear space/i);
+  assert.match(compiled.imagePrompt, /deep-focus 35mm/i);
   assert.match(compiled.imagePrompt, /Room layout, unchanged in every frame/i);
   assert.match(compiled.videoPrompt, /Room layout, unchanged in every frame/i);
   assert.doesNotMatch(compiled.imagePrompt, /Deniz|Bak|16–32/);
@@ -644,7 +749,7 @@ test('180s multi-segment compilePlan splits cleanly without cutting cues and pre
   assert.equal(buildSegments(90, [], 'Setup').map(s => s.duration).reduce((a, b) => a + b, 0), 90);
 });
 
-test('guided archive listing, 1-click quick accept, elapsed timing, and multi-segment auto-chain', { skip: !tools }, async t => {
+test('guided archive, segment review, quick accept, timing, and multi-segment chain', { skip: !tools }, async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guided-chain-'));
   const segA = path.join(dir, 'segA.mp4');
   const segB = path.join(dir, 'segB.mp4');
@@ -722,11 +827,22 @@ test('guided archive listing, 1-click quick accept, elapsed timing, and multi-se
   const proj = await call('/guided/projects', { request: req50, seconds: 50 });
   await call(`/guided/projects/${proj.id}/plan`, {});
   await call(`/guided/projects/${proj.id}/image`, {});
-  await call(`/guided/projects/${proj.id}/produce`, {});
+  await call(`/guided/projects/${proj.id}/produce`, { reviewBetweenSegments: true });
 
-  // Wait for auto-chain to finish both segments (25s + 25s -> 50s stitched).
+  // The first result becomes visible before the next paid submission.
   let rootSnap = await call(`/projects/${proj.id}`);
-  const deadline = Date.now() + 25000;
+  let deadline = Date.now() + 25000;
+  while (rootSnap.context.guided.autoChain.status === 'running' && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 350));
+    rootSnap = await call(`/projects/${proj.id}`);
+  }
+  assert.equal(rootSnap.context.guided.autoChain.status, 'reviewing');
+  assert.equal(falPosts, 1);
+  const reviewId = rootSnap.operations.at(-1).id;
+  assert.equal(rootSnap.context.guided.autoChain.pendingReviewOperationId, reviewId);
+  await call(`/guided/projects/${proj.id}/segment-review`, { operationId: reviewId, decision: 'continue' });
+  rootSnap = await call(`/projects/${proj.id}`);
+  deadline = Date.now() + 25000;
   while (rootSnap.context.guided.autoChain.status === 'running' && Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 350));
     rootSnap = await call(`/projects/${proj.id}`);
@@ -770,6 +886,29 @@ test('guided archive listing, 1-click quick accept, elapsed timing, and multi-se
   });
   assert.equal(reviewed.state, 'COMPLETED');
   assert.equal(reviewed.accepted.operationId, finalOp.id);
+
+  const rejected = await call('/guided/projects', { request: req50, seconds: 50 });
+  await call(`/guided/projects/${rejected.id}/plan`, {});
+  await call(`/guided/projects/${rejected.id}/image`, {});
+  const started = await call(`/guided/projects/${rejected.id}/produce`, { reviewBetweenSegments: true });
+  await call(`/operations/${started.operations[0].id}/poll`, {});
+  let rejectedSnapshot = await call(`/projects/${rejected.id}`);
+  deadline = Date.now() + 12000;
+  while (rejectedSnapshot.context.guided.autoChain.status === 'running' && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 250));
+    rejectedSnapshot = await call(`/projects/${rejected.id}`);
+  }
+  assert.equal(rejectedSnapshot.context.guided.autoChain.status, 'reviewing');
+  const rejectionBody = { operationId: rejectedSnapshot.operations[0].id, decision: 'stop' };
+  const stopped = await call(`/guided/projects/${rejected.id}/segment-review`, rejectionBody);
+  assert.equal(stopped.context.guided.autoChain.stopReason, 'segment_quality_rejected');
+  assert.equal(falPosts, 3);
+  const stale = await fetch(base + `/guided/projects/${rejected.id}/segment-review`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...rejectionBody, decision: 'continue' }),
+  });
+  assert.equal(stale.status, 409);
+  assert.equal(falPosts, 3);
 });
 
 test('simulated project cannot trigger live Fal image, provider failure stops auto-chain, and DP/audio handle 90s and silent first segment', { skip: !tools }, async t => {

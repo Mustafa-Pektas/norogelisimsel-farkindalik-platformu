@@ -55,6 +55,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   Timer? _timer;
   Timer? _elapsedTicker;
   bool _autoImage = true;
+  bool _reviewBetweenSegments = false;
   bool _needsAccessKey = false;
   bool _configLoaded = false;
   bool _serverAllowsClientGeminiKey = false;
@@ -78,7 +79,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     'D10': 'Karalama',
   };
   static const _templateRepeatable = {'D01', 'D07', 'D06'};
-  bool _templateMode = true;
+  bool _templateMode = false;
   final _childName = TextEditingController(text: 'Deniz');
   final _target = TextEditingController(
     text: 'the red ball on the white shelf behind them',
@@ -159,10 +160,17 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
             seconds + (_timedBehaviors.contains(card['behaviorId']) ? 11 : 2),
       );
 
-  List<String> get _behaviorIds => (widget.request['behaviors'] as List? ?? [])
-      .map((card) => (card as Map)['behaviorId']?.toString() ?? '')
-      .where((id) => id.isNotEmpty)
-      .toList();
+  List<String> get _behaviorIds {
+    final loaded =
+        _project?['context']?['guided']?['request']?['behaviors'] as List?;
+    final source = (loaded != null && loaded.isNotEmpty)
+        ? loaded
+        : (widget.request['behaviors'] as List? ?? []);
+    return source
+        .map((card) => (card as Map)['behaviorId']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toList();
+  }
 
   Map<String, dynamic>? get _operation {
     final operations = _project?['operations'] as List?;
@@ -304,6 +312,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       'Her davranışın gözlem zamanını ve bulgusunu girin.',
     'guided_accept_not_ready' =>
       'Video teknik denetimden geçmeden onaylanamaz.',
+    'guided_segment_review_unavailable' || 'guided_segment_review_busy' =>
+      'Parça durumu değişti. Durumu yenileyip tekrar deneyin.',
     'guided_retry_unavailable' => 'Bu video için tekrar deneme hakkı kullanıldı. Yeni çalışma başlatabilirsiniz.',
     'guided_continuation_prompt_required' =>
       'Devam sahnesinde ne olacağını kısaca yazın.',
@@ -313,10 +323,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     'guided_continuation_review_required' =>
       'Devam etmek için önce mevcut videoyu onaylayın.',
     'guided_continuation_in_progress' => 'Bu video için devam isteği zaten hazırlanıyor. Kısa süre sonra yenileyin.',
-    'guided_template_not_enough_cues' =>
-      '3 × 45 sn şablon modu için 9 yuvayı dolduracak kadar davranış (en az 6–7 kart) gerekir. Daha az davranış için şablonu kapatıp serbest modu kullanın.',
-    'guided_template_card_unsupported' =>
-      'Seçilen davranışlardan biri (D03/D04) şablon modunda henüz desteklenmiyor. Serbest modu kullanabilirsiniz.',
+    'guided_template_not_enough_cues' => '3 × 45 sn şablon modu için 9 yuvayı dolduracak kadar davranış (en az 6–7 kart) gerekir. Daha az davranış için şablonu kapatıp serbest modu kullanın.',
+    'guided_template_card_unsupported' => 'Seçilen davranışlardan biri (D03/D04) şablon modunda henüz desteklenmiyor. Serbest modu kullanabilirsiniz.',
     'guided_template_name_invalid' =>
       'Çocuğun adı yalnızca harf içermeli (tırnak veya özel karakter olmadan).',
     'guided_template_d08_before_d10' =>
@@ -410,6 +418,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   @override
   void reassemble() {
     super.reassemble();
+    _cachedImageKey = null;
+    _cachedImageFuture = null;
     _schedulePoll();
     _syncElapsedTicker();
   }
@@ -509,7 +519,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       _cachedImageKey = cacheKey;
       _cachedImageFuture = Future(
         () async => {
-          'url': await _url('/projects/$_id/reference-image'),
+          'url': (await _url('/projects/$_id/reference-image')).replace(
+            queryParameters: hash.isEmpty ? null : {'v': hash},
+          ),
           'headers': await _headers(),
         },
       );
@@ -614,10 +626,113 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       includeGeminiKey: true,
     );
     await _readProject();
-    if (mounted && _autoImage) {
+    if (mounted &&
+        _autoImage &&
+        _project?['context']?['guided']?['deferImage'] != true) {
       setState(() => _activity = 'Başlangıç görseli üretiliyor…');
       await _generateImage();
     }
+  }
+
+  Future<void> _reviseScene(Map guided) async {
+    final request = Map<String, dynamic>.from(guided['request'] as Map);
+    final originalScene = request['sceneContext'] as String? ?? '';
+    final originalInstructions =
+        request['additionalInstructions'] as String? ?? '';
+    var scene = originalScene;
+    var instructions = originalInstructions;
+    final form = GlobalKey<FormState>();
+    final edited = await showDialog<(String, String)>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: const Text('Senaryoyu düzenle'),
+        content: SizedBox(
+          width: 520,
+          child: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Düzenleme yeni bir taslak açar. Önceki plan ve görsel arşivde kalır.',
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const ValueKey('guided-edit-scene-input'),
+                  initialValue: originalScene,
+                  onChanged: (value) => scene = value,
+                  validator: (value) =>
+                      (value ?? '').trim().isEmpty ? 'Senaryoyu yazın.' : null,
+                  minLines: 4,
+                  maxLines: 7,
+                  maxLength: 5000,
+                  decoration: const InputDecoration(
+                    labelText: 'Ortam ve sahne',
+                  ),
+                ),
+                TextFormField(
+                  initialValue: originalInstructions,
+                  onChanged: (value) => instructions = value,
+                  minLines: 1,
+                  maxLines: 3,
+                  maxLength: 2000,
+                  decoration: const InputDecoration(labelText: 'Ek yönerge'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState?.validate() == true) {
+                Navigator.of(dialogContext)
+                    .pop((scene.trim(), instructions.trim()));
+              }
+            },
+            child: const Text('Yeni Planı Hazırla'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        edited == null ||
+        (edited.$1 == originalScene.trim() &&
+            edited.$2 == originalInstructions.trim())) {
+      return;
+    }
+    await _work('Yeni sahne planı hazırlanıyor…', () async {
+      request['sceneContext'] = edited.$1;
+      if (edited.$2.isEmpty) {
+        request.remove('additionalInstructions');
+      } else {
+        request['additionalInstructions'] = edited.$2;
+      }
+      final project = await _request(
+        '/guided/projects',
+        body: {
+          'request': request,
+          'seconds': guided['seconds'] ?? guided['plan']?['duration'],
+          'deferImage': true,
+        },
+      );
+      final id = project['id'] as String;
+      _id = id;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(await _storageKey(), id);
+      if (!mounted) return;
+      setState(() {
+        _project = project;
+        _revisionNote.clear();
+      });
+      await _preparePlan();
+    });
   }
 
   Future<void> _generateImage({
@@ -640,14 +755,28 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   }
 
   Future<void> _produce({bool retry = false}) async {
+    final segments =
+        _project?['context']?['guided']?['plan']?['segments'] as List?;
     final updated = await _request(
       '/guided/projects/$_id/produce',
-      body: {if (retry) 'retry': true},
+      body: {
+        if (retry) 'retry': true,
+        if (_reviewBetweenSegments && (segments?.length ?? 0) > 1)
+          'reviewBetweenSegments': true,
+      },
     );
     if (mounted) {
       setState(() => _project = updated);
       _syncElapsedTicker();
     }
+  }
+
+  Future<void> _reviewSegment(String operationId, String decision) async {
+    await _request(
+      '/guided/projects/$_id/segment-review',
+      body: {'operationId': operationId, 'decision': decision},
+    );
+    await _readProject();
   }
 
   Future<void> _quickAccept() async {
@@ -753,14 +882,18 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           ? ' · ${_formatElapsed((elapsedMs / 1000).round())}'
                           : '';
                       final st = item['state'] as String? ?? '';
-                      final statusLabel = switch (st) {
-                        'ACCEPTED' || 'COMPLETED' => 'Onaylandı',
-                        'REVIEW_REQUIRED' => 'Hazır',
-                        'RUNNING' || 'CHECKING' || 'SUBMITTING' => 'Üretiliyor',
-                        'SUBMISSION_UNKNOWN' => 'Gönderim Belirsiz',
-                        'FAILED' => 'Başarısız',
-                        _ => 'Taslak',
-                      };
+                      final statusLabel = item['chainStatus'] == 'reviewing'
+                          ? 'Parça onayı bekliyor'
+                          : switch (st) {
+                              'ACCEPTED' || 'COMPLETED' => 'Onaylandı',
+                              'REVIEW_REQUIRED' => 'Hazır',
+                              'RUNNING' ||
+                              'CHECKING' ||
+                              'SUBMITTING' => 'Üretiliyor',
+                              'SUBMISSION_UNKNOWN' => 'Gönderim Belirsiz',
+                              'FAILED' => 'Başarısız',
+                              _ => 'Taslak',
+                            };
                       final statusColor = switch (st) {
                         'ACCEPTED' ||
                         'COMPLETED' ||
@@ -858,12 +991,18 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     await _readProject();
   }
 
-  Future<void> _playVideo(Map<String, dynamic> op) async {
+  Future<void> _playVideo(
+    Map<String, dynamic> op, {
+    bool segmentPreview = false,
+  }) async {
     final url = await _playbackUrl(op);
     if (!mounted) return;
     final canQuickAccept =
+        !segmentPreview &&
         op['state'] == 'REVIEW_REQUIRED' &&
         op['data']?['inspection']?['technicalPassed'] == true;
+    final offsetSeconds =
+        _project?['context']?['guided']?['continuationOf']?['seconds'] as num?;
     final audio = op['data']?['result']?['audioEvidence'] as Map?;
     final transcript = audio?['transcript'] as String?;
     final acceptRequested = await showDialog<bool>(
@@ -872,6 +1011,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
         url: url,
         canAccept: canQuickAccept,
         transcript: transcript,
+        startPosition: segmentPreview && offsetSeconds != null
+            ? Duration(milliseconds: (offsetSeconds * 1000).round())
+            : Duration.zero,
       ),
     );
     if (acceptRequested == true && mounted) {
@@ -984,10 +1126,13 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
         (chain?['totalSegments'] as int?) ??
         ((plan?['segments'] as List?)?.length ?? 1);
     final currentSegment = ((chain?['segmentIndex'] as int?) ?? 0) + 1;
-    final videoReady =
+    final reviewingSegment = chain?['status'] == 'reviewing';
+    final rejectedSegment = chain?['stopReason'] == 'segment_quality_rejected';
+    final playable =
         (state == 'REVIEW_REQUIRED' || state == 'ACCEPTED') &&
         _project?['simulated'] != true &&
         chain?['status'] != 'running';
+    final videoReady = playable && !reviewingSegment && !rejectedSegment;
     final elapsedSeconds = _elapsedGenerationSeconds(op);
     final actualDuration =
         op?['data']?['result']?['technical']?['durationSeconds'] as num?;
@@ -1164,7 +1309,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                     SwitchListTile(
                       key: const ValueKey('guided-template-switch'),
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('3 × 45 sn şablon (önerilen)'),
+                      title: const Text('3 × 45 sn sabit şablon (isteğe bağlı)'),
                       subtitle: Text(
                         _templateSupported
                             ? 'Denenmiş davranış tarifleri, parça kapısı ve son durgun kareden devam. Toplam 135 sn.'
@@ -1272,12 +1417,13 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                       ),
                     ],
                     const SizedBox(height: 16),
-                    if (!_useTemplate)
+                    if (!_useTemplate) ...[
                       TextField(
                         key: const ValueKey('guided-duration-input'),
                         controller: _duration,
                         enabled: !busy,
                         keyboardType: TextInputType.number,
+                        onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           labelText: 'Video süresi (saniye)',
                           helperText: _minimumSeconds > _maxTotalSeconds
@@ -1285,6 +1431,28 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                               : 'En az $_minimumSeconds sn · en fazla $_maxTotalSeconds sn (3 dk). 45 sn üzeri otomatik parçalanıp birleştirilir.',
                         ),
                       ),
+                      Builder(
+                        builder: (_) {
+                          final entered = int.tryParse(_duration.text.trim());
+                          final effectiveS = entered ?? _minimumSeconds;
+                          final segs = (effectiveS / 45).ceil().clamp(1, 4);
+                          if (_behaviorIds.length <= segs * 3) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              'Öneri: 45 sn’lik parçaya 3’ten fazla davranış sıkışması hareket hızını ve nesne sürekliliğini zorlaştırabilir. '
+                              '${_behaviorIds.length >= 10 ? '180 sn seçmeniz veya ' : ''}daha az davranışla ilerlemeniz önerilir.',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.amber,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -1378,6 +1546,16 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                             icon: const Icon(Icons.refresh_rounded, size: 18),
                             label: const Text('Planı Yeniden Hazırla'),
                           ),
+                        if (guided != null &&
+                            guided['request'] is Map &&
+                            guided['template'] == null &&
+                            !isContinuation)
+                          OutlinedButton.icon(
+                            key: const ValueKey('guided-edit-scene'),
+                            onPressed: busy ? null : () => _reviseScene(guided),
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            label: const Text('Senaryoyu düzenle'),
+                          ),
                         TextButton.icon(
                           onPressed: busy
                               ? null
@@ -1410,7 +1588,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                   children: [
                     AppSectionHeader(
                       title: '2. Başlangıç Görseli Onayı',
-                      subtitle: 'İki yüzün de net göründüğünü, kadrajın açık olduğunu ve çocuğun oyuncağına baktığını kontrol edin.',
+                      subtitle:
+                          'Çocuk yüzü büyük/net, duruşu dik, arkada parlak pencere yok ve çocuğun dokunacağı tüm oyuncaklar engelsiz tam önünde olmalı.',
                       badge: hasImage
                           ? const AppStatusBadge(
                               label: 'Görsel Hazır',
@@ -1473,6 +1652,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           controller: _revisionNote,
                           enabled: !busy,
                           maxLines: 2,
+                          maxLength: 400,
                           decoration: const InputDecoration(
                             labelText: 'Görsel düzeltme notu (isteğe bağlı · yeniden üretmek için)',
                             hintText: 'Örn: Anne biraz daha geride ve tam yüzü görünür olsun',
@@ -1480,6 +1660,20 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                         ),
                         const SizedBox(height: 10),
                       ],
+                      if (hasImage && totalSegments > 1)
+                        CheckboxListTile(
+                          key: const ValueKey('guided-review-between-segments'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Sonraki parçadan önce görüntüyü onayla',
+                          ),
+                          value: _reviewBetweenSegments,
+                          onChanged: busy
+                              ? null
+                              : (value) => setState(() {
+                                  _reviewBetweenSegments = value == true;
+                                }),
+                        ),
                       if (hasImage)
                         FilledButton.icon(
                           key: const ValueKey('guided-produce-button'),
@@ -1638,6 +1832,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           ? (totalSegments > 1
                                 ? 'Parça $currentSegment / $totalSegments üretiliyor. Uygulamayı kapatsanız bile sunucu zinciri tamamlar.'
                                 : 'Video hazırlanıyor. Uygulamayı kapatsanız bile sunucu takibe devam eder.')
+                          : reviewingSegment
+                          ? 'Parça $currentSegment / $totalSegments hazır. Kişilerin doğal hareketini, nesne sürekliliğini ve davranışın temposunu izleyip karar verin.'
                           : videoReady
                           ? 'Video hazır; doğrudan izleyebilir, tek tıkla onaylayabilir veya indirebilirsiniz.'
                           : state == 'SUBMISSION_UNKNOWN'
@@ -1709,7 +1905,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: Text(
-                          chain?['stopReason'] == 'speech_gate_failed'
+                          rejectedSegment
+                              ? 'Parça reddedildi. Sonraki parçalar başlatılmadı.'
+                              : chain?['stopReason'] == 'speech_gate_failed'
                               ? 'Parça kapısı zinciri durdurdu: ${_gateReasonText(chain?['gateReasons'])}. Sonraki parça için ücret harcanmadı.'
                               : videoReady
                               ? 'Otomatik parça zinciri durdu; bu ana kadar birleştirilen bölüm aşağıda hazırdır.'
@@ -1768,6 +1966,54 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                               ),
                         icon: const Icon(Icons.replay_rounded),
                         label: const Text('Aynı Görselle Tekrar Üret'),
+                      ),
+                    if ((reviewingSegment || rejectedSegment) && playable)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.tonalIcon(
+                            key: const ValueKey('guided-preview-segment'),
+                            onPressed: busy
+                                ? null
+                                : () => _work(
+                                    'Parça açılıyor…',
+                                    () => _playVideo(op, segmentPreview: true),
+                                  ),
+                            icon: const Icon(Icons.play_circle_outline_rounded),
+                            label: const Text('Parçayı İzle'),
+                          ),
+                          if (reviewingSegment) ...[
+                            FilledButton(
+                              key: const ValueKey('guided-approve-segment'),
+                              onPressed: busy
+                                  ? null
+                                  : () => _work(
+                                      'Sonraki parça başlatılıyor…',
+                                      () => _reviewSegment(
+                                        op['id'] as String,
+                                        'continue',
+                                      ),
+                                    ),
+                              child: const Text(
+                                'Onayla ve Sonraki Parçayı Üret',
+                              ),
+                            ),
+                            OutlinedButton(
+                              key: const ValueKey('guided-stop-chain'),
+                              onPressed: busy
+                                  ? null
+                                  : () => _work(
+                                      'Zincir durduruluyor…',
+                                      () => _reviewSegment(
+                                        op['id'] as String,
+                                        'stop',
+                                      ),
+                                    ),
+                              child: const Text('Parçayı Reddet ve Durdur'),
+                            ),
+                          ],
+                        ],
                       ),
                     if (videoReady) ...[
                       Wrap(
@@ -1917,11 +2163,13 @@ class _SimpleVideoPlayerDialog extends StatefulWidget {
     required this.url,
     required this.canAccept,
     this.transcript,
+    this.startPosition = Duration.zero,
   });
 
   final Uri url;
   final bool canAccept;
   final String? transcript;
+  final Duration startPosition;
 
   @override
   State<_SimpleVideoPlayerDialog> createState() =>
@@ -1938,11 +2186,14 @@ class _SimpleVideoPlayerDialogState extends State<_SimpleVideoPlayerDialog> {
     super.initState();
     _controller
         .initialize()
-        .then((_) {
-          if (mounted) {
-            setState(() {});
-            _controller.play();
+        .then((_) async {
+          if (!mounted) return;
+          if (widget.startPosition > Duration.zero) {
+            await _controller.seekTo(widget.startPosition);
           }
+          if (!mounted) return;
+          setState(() {});
+          await _controller.play();
         })
         .catchError((_) {
           if (mounted) setState(() => _error = 'Video oynatılamadı.');

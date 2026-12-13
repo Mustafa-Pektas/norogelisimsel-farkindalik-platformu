@@ -4,8 +4,7 @@ const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { validateRequest, loadCard, requestBehaviors } = require('./scenario_input_generation');
 const { describeAgeGroup } = require('./scenario_age_group');
-const { STAGING_LOCK, CARD_FILMING } = require('./video_staging');
-const { objectsFor, flowPlanTr } = require('./video_scene_layout');
+const { CARD_FILMING } = require('./video_staging');
 const { extractLastFrame } = require('./video_media');
 const { compileTemplatePlan, normalizeTemplate, SEGMENT_SECONDS: TEMPLATE_SEGMENT_SECONDS,
   SEGMENT_COUNT: TEMPLATE_SEGMENT_COUNT } = require('./guided_template');
@@ -18,9 +17,10 @@ const string = { type: 'string' };
 const integer = { type: 'integer' };
 const object = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 const schema = object({
-  duration: integer, characters: string, environment: string, opening: string,
+  duration: integer, characters: string, roomBackground: string, environment: string, opening: string,
   cues: { type: 'array', items: object({ behaviorId: string, start: integer, end: integer,
     observeUntil: integer, target: string, action: string, dialogue: string, response: string }) },
+  ambientBeats: { type: 'array', items: object({ start: integer, end: integer, action: string }) },
 });
 const geminiSchema = (() => {
   const strip = node => {
@@ -55,31 +55,61 @@ function minimumDuration(request) {
   return 2 + requestBehaviors(request).reduce((seconds, ref) => seconds + (timedCards.has(ref.behaviorId) ? 11 : 2), 0);
 }
 
+const FROZEN_POSE_RE = /\b(motionless|frozen|statue|unmoving|staring blankly|rigidly still|completely still)\b/i;
+
 const responseActions = {
-  orient: 'The child gradually turns toward the specified target after the cue.',
-  remain: 'The child continues the current activity without clearly turning toward the specified target.',
-  unclear: 'The child briefly glances away, then resumes the activity. Keep the direction of the glance visible.',
+  orient: 'The child briskly turns their head toward the specified target at normal everyday speed (never slow motion), holds brief visual focus, then naturally looks back to play.',
+  remain: 'The child continues the current activity at normal speed without clearly turning toward the specified target.',
+  unclear: 'The child briefly glances away at ordinary speed, then resumes normal play. Keep the direction of the glance visible.',
 };
 
-const WIDE_OPEN_V_FRAMING = [
-  'Fixed wide 16:9 two-person shot at child eye level with generous headroom (at least 15 percent clear space above the higher head) and outer side margins (at least 10 percent clear space on left and right).',
-  STAGING_LOCK,
-  'Keep both faces sharp and evenly lit with full depth of field (no blurred caregiver, no cropped heads, no back-of-head view). Preserve identities, clothing, room, lighting, camera and object positions unless an action moves an object.',
+const WIDE_FRAMING = [
+  'Fixed medium-wide 16:9 documentary shot at seated child eye level, framed so the child sits prominently in the center-front with a large, crisp face while leaving enough upper room (about 12–15 percent clear space above the highest head) so any wall shelf and every object on it stay completely inside the frame with zero top or side cropping.',
+  'Seat each participant as described in the scene in a shallow open V on nearly the same depth plane, angled diagonally toward the camera so the child is never pushed far into the background behind another person\'s legs. Keep every face and pair of hands fully visible and separate in the frame. The child stays in a clear three-quarter view (both eyes and mouth visible) when turning toward any scene target.',
+  'Keep interactive floor toys close to the child or on a low play tray so the child stays upright with only a slight downward glance (never burying face downward toward the carpet).',
+  'Use soft, even frontal natural daylight from in front or beside the camera against a plain matte neutral wall with a single tidy low shelf mounted at shoulder-to-head height well inside the upper third of the frame — never place a bright window, strong backlight, or cluttered chairs directly behind the participants.',
+  'Shot on a deep-focus 35mm documentary lens (f/8) so every face, every pair of hands, and every shelf object remain equally tack-sharp with full depth of field and zero portrait bokeh or background blur. Preserve identities, clothing, room, lighting, camera and object positions unless an action moves an object.',
 ].join(' ');
 
-function buildCueLines(cues, offsetS = 0) {
-  return cues.map(c => {
-    const s = c.start - offsetS;
-    const e = c.end - offsetS;
-    const o = c.observeUntil - offsetS;
+const STILL_FRAMING = [
+  'Wide-medium 16:9 documentary photograph at seated child eye level, deep-focus 35mm lens (f/8) with every face and pair of hands fully visible and separate and tack-sharp (zero background blur).',
+  'Leave generous headroom (12–15 percent clear space above the highest head) so any back-wall shelf and every object on it sit completely inside the frame.',
+  'Shallow open-V seating on nearly the same depth plane: child upright in center-front three-quarter view with clear eyes and mouth; interactive floor toys placed in unobstructed foreground right in front of the child.',
+  'Soft frontal natural daylight against a plain matte neutral wall — never place a bright window, backlight, or cluttered chairs behind the participants.',
+  'Room layout, unchanged in every frame: render every named person and prop exactly once, at time zero before any cue. No text, watermark, split screen or collage.',
+].join(' ');
+
+function buildImagePrompt(plan) {
+  const roomBg = plan.roomBackground?.trim();
+  return [
+    'Create a single photorealistic opening photograph of this fictional scene.',
+    `Characters: ${plan.characters}`,
+    `Setting: ${roomBg ? `${roomBg} ` : ''}${plan.environment}`,
+    `Initial pose and objects: ${plan.opening}`,
+    STILL_FRAMING,
+  ].join('\n');
+}
+
+const NATURAL_TRANSITIONS = 'Real-time 24fps documentary motion at brisk, ordinary everyday human speed — never slow motion, never stretched gestures, never frozen lingering poses. Perform each event once, in the listed order and at the stated time. The observation windows are time available to see a response. Each response happens at ordinary speed and ends as soon as the movement is complete, even if time remains in the window. Then resume natural play. Every visible person has a purpose in the scene and stays visibly alive with natural breathing, blinking, gentle posture shifts, following the ongoing play with their eyes, acknowledging a completed action with a small natural reaction, or doing a concrete quiet activity such as turning a page. A still-hands instruction applies only to the brief seconds of the cue that calls for it.';
+
+function buildCueLines(cues, ambientBeats = []) {
+  const lines = cues.map(c => {
     const spoken = c.dialogue
       ? ` The only dialogue is ${JSON.stringify(c.dialogue)} once in natural Turkish (spoken audio only, never render text or captions on screen).`
       : '';
-    return `${s}–${e} s: ${c.action}${spoken}\n${e}–${o} s: ${c.response} Target: ${c.target}. Keep the observation uninterrupted.`;
+    const windowSpan = c.observeUntil - c.end;
+    const obsLine = windowSpan >= 4
+      ? `Observation window ${c.end}–${c.observeUntil} s: ${c.response} Target: ${c.target}. Execute the movement itself crisply in 1–2 seconds at brisk everyday speed (never slow motion or stretched across the whole window), then spend the remaining time in normal-speed natural play and subtle posture or gaze shifts without any new cue.`
+      : `Observation window ${c.end}–${c.observeUntil} s: ${c.response} Target: ${c.target}. Complete the movement crisply at brisk everyday speed and resume natural play.`;
+    return { start: c.start, line: `${c.start}–${c.end} s: ${c.action}${spoken}\n${obsLine}` };
   });
+  for (const beat of ambientBeats) {
+    lines.push({ start: beat.start, line: `Quiet play at ${beat.start}–${beat.end} s: ${beat.action}` });
+  }
+  return lines.sort((a, b) => a.start - b.start).map(item => item.line);
 }
 
-function buildSegments(totalDuration, cues, setup) {
+function buildSegments(totalDuration, cues, setup, continuationSetup = setup, ambientBeats = []) {
   // Exact DP over [0, totalDuration]: every segment in [2, MAX_SEGMENT_SECONDS],
   // never cuts any cue or observation window, minimizes segment count then sum of squares (most balanced).
   const validCut = t => !cues.some(c => c.start < t && c.observeUntil > t);
@@ -126,11 +156,13 @@ function buildSegments(totalDuration, cues, setup) {
     const header = index === 0
       ? `Generate ${duration} seconds from the supplied opening image as one continuous natural shot.`
       : `Continue seamlessly for ${duration} seconds from the supplied opening image (the exact final frame of segment ${index} of ${ranges.length}).`;
-    const bodyLines = segCues.length
-      ? ['Each event below occurs once. In gaps, continue quiet play without a new cue.', ...buildCueLines(segCues, 0)]
+    const segBeats = ambientBeats.filter(beat => beat.start >= range.startS && beat.end <= range.endS)
+      .map(beat => ({ ...beat, start: beat.start - range.startS, end: beat.end - range.startS }));
+    const bodyLines = segCues.length || segBeats.length
+      ? [NATURAL_TRANSITIONS, ...buildCueLines(segCues, segBeats)]
       : ['Continue calm, natural play in the same room without introducing any new cue or speech.'];
     const videoPrompt = [
-      header, setup, ...bodyLines,
+      header, index === 0 ? setup : continuationSetup, ...bodyLines,
       'Sound: use only the specified dialogue at its designated times. Elsewhere no dialogue, music, narration or filler. No cuts, zoom, subtitles, captions, loop, repeated cue or object teleportation.',
     ].join('\n');
     return { index, startS: range.startS, endS: range.endS, duration, cues: segCues, videoPrompt };
@@ -145,6 +177,9 @@ function compilePlan(plan, request, seconds) {
     (seconds == null || seconds === plan.duration), 'guided_duration_invalid');
   requireValue(['characters', 'environment', 'opening'].every(key => validText(plan[key]) &&
     !/\b(says?|speaks?|calls? out|whispers?|shouts?|dialogue|points? at|waves? at)\b/i.test(plan[key])) &&
+    !FROZEN_POSE_RE.test(plan.characters) && !FROZEN_POSE_RE.test(plan.opening) &&
+    (plan.roomBackground == null || (validText(plan.roomBackground) &&
+      !/\b(says?|speaks?|calls? out|whispers?|shouts?|dialogue|points? at|waves? at)\b/i.test(plan.roomBackground))) &&
     Array.isArray(plan.cues) && plan.cues.length === selected.length && plan.beats === undefined, 'guided_plan_invalid');
   const remaining = new Set(behaviorIds);
   const cues = [];
@@ -158,31 +193,41 @@ function compilePlan(plan, request, seconds) {
       typeof cue.dialogue === 'string' && cue.dialogue.length <= 120, 'guided_cue_invalid');
     const fixed = ['D01', 'D02'].includes(cue.behaviorId);
     if (fixed) requireValue(cue.action === '' && Object.hasOwn(responseActions, cue.response), 'guided_cue_invalid');
-    else requireValue(validText(cue.action) && validText(cue.response), 'guided_cue_invalid');
+    else requireValue(validText(cue.action) && validText(cue.response) &&
+      !Object.hasOwn(responseActions, cue.response.trim().toLowerCase()), 'guided_cue_invalid');
     if (cue.behaviorId === 'D01') requireValue(/^\p{L}+(?:[-’']\p{L}+)*$/u.test(cue.dialogue), 'guided_name_call_invalid');
     if (cue.behaviorId === 'D02') requireValue(cue.dialogue === 'Bak', 'guided_point_call_invalid');
-    const action = cue.behaviorId === 'D01' ? 'The caregiver says the name once while keeping both hands still. The child initially looks away from the caregiver.'
-      : cue.behaviorId === 'D02' ? `The caregiver points once at the stationary ${cue.target}. Keep the pointing hand and both stationary objects visible.` : cue.action;
+    const action = cue.behaviorId === 'D01' ? `Only the designated caregiver (${cue.target}) says the name once, keeping both hands still. The child initially looks away from the speaker. Other adults continue their quiet activity naturally, with ordinary blinking and small posture adjustments, without reacting to the call or cueing the child by speaking, gesturing or touching.`
+      : cue.behaviorId === 'D02' ? `The caregiver points once at the stationary ${cue.target}, then lowers the pointing hand naturally. Keep the hand and the target visible.` : cue.action;
     cues.push({ behaviorId: cue.behaviorId, start: cue.start, end: cue.end, observeUntil: cue.observeUntil,
       target: cue.target, action, dialogue: cue.dialogue, response: fixed ? responseActions[cue.response] : cue.response });
     nextCueEarliest = cue.observeUntil;
   }
-  // Preserve the user's own described primary toy rather than overwriting it with a default boat.
-  const extraProps = objectsFor(behaviorIds);
-  const roomMap = extraProps.length
-    ? `Room layout, unchanged in every frame: the child's primary play toy as described above; ${extraProps.map(o => o.en).join('; ')}.`
-    : 'Room layout, unchanged in every frame: keep only the exact play objects described in Setting and Initial pose.';
-  const setup = `Characters: ${plan.characters}\nSetting: ${plan.environment}\nInitial pose and objects: ${plan.opening}\n${WIDE_OPEN_V_FRAMING}\n${roomMap}`;
-  const segments = buildSegments(plan.duration, cues, setup);
+  const ambientBeats = [];
+  for (const beat of Array.isArray(plan.ambientBeats) ? plan.ambientBeats.slice(0, 12) : []) {
+    if (!beat || !Number.isInteger(beat.start) || !Number.isInteger(beat.end) || beat.start < 0 ||
+        beat.end <= beat.start || beat.end > plan.duration || !validText(beat.action, 300) ||
+        cues.some(c => beat.start < c.observeUntil && c.start < beat.end) ||
+        ambientBeats.some(b => beat.start < b.end && b.start < beat.end)) continue;
+    ambientBeats.push({ start: beat.start, end: beat.end, action: beat.action });
+  }
+  const roomBg = plan.roomBackground?.trim() || null;
+  const scene = `Characters: ${plan.characters}\nSetting: ${plan.environment}`;
+  const continuationScene = `Characters: ${plan.characters}\nRoom background: ${roomBg || plan.environment}`;
+  const continuity = `${WIDE_FRAMING}\nRoom layout, unchanged in every frame: each named prop has one physical instance at its position in the supplied frame. When a person moves a prop, show a visible hand reach it, grasp it, carry it along a continuous path, set it down and release it. In all other moments it stays in place, including during occlusion. Keep the same uninterrupted camera view and physical room.`;
+  const setup = `${scene}\nInitial pose and objects: ${plan.opening}\n${continuity}`;
+  const continuationSetup = `${continuationScene}\n${continuity}\nStart with the exact poses, gaze directions, and current object positions and open/closed states shown in the supplied final frame (never reset already-moved props back to earlier shelf or carpet locations).`;
+  const segments = buildSegments(plan.duration, cues, setup, continuationSetup, ambientBeats);
   const fullVideoPrompt = segments.length === 1
     ? segments[0].videoPrompt
     : [`Generate ${plan.duration} seconds across ${segments.length} seamless continuous segments.`, setup,
-      'Each event below occurs once. In gaps, continue quiet play without a new cue.',
-      ...buildCueLines(cues, 0),
+      NATURAL_TRANSITIONS,
+      ...buildCueLines(cues, ambientBeats),
       'Sound: use only the specified dialogue at its designated times. Elsewhere no dialogue, music, narration or filler. No cuts, zoom, subtitles, captions, loop, repeated cue or object teleportation.'].join('\n');
   return {
-    contractVersion: 2, duration: plan.duration, characters: plan.characters, environment: plan.environment, cues, segments,
-    imagePrompt: `Create a single photorealistic opening photograph of this fictional scene.\n${setup}\nShow the state at time zero before any later action or cue. No text, watermark, split screen or collage.`,
+    contractVersion: 2, duration: plan.duration, characters: plan.characters, environment: plan.environment,
+    ...(roomBg ? { roomBackground: roomBg } : {}), opening: plan.opening, cues, segments, ambientBeats,
+    imagePrompt: buildImagePrompt({ characters: plan.characters, roomBackground: roomBg, environment: plan.environment, opening: plan.opening }),
     videoPrompt: fullVideoPrompt,
   };
 }
@@ -372,10 +417,10 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
 
   // Automatic multi-segment orchestrator (for 46–180s videos): chains segments via exact last frame + FFmpeg stitch.
   const advancingChains = new Set();
-  service.onOperationInspected = async (owner, op) => {
+  service.onOperationInspected = async (owner, op, { reviewed = false } = {}) => {
     const segProject = service.project(op.project, owner);
     const segChain = segProject.context?.guided?.autoChain;
-    if (!segChain || segChain.status !== 'running') return;
+    if (!segChain || segChain.status !== (reviewed ? 'reviewing' : 'running')) return;
     const rootId = segChain.rootProjectId || segProject.id;
     if (advancingChains.has(rootId)) return;
     advancingChains.add(rootId);
@@ -394,7 +439,8 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     try {
       const root = service.project(rootId, owner);
       const chain = root.context?.guided?.autoChain;
-      if (!chain || chain.status !== 'running' || root.cancelled) return;
+      if (!chain || chain.status !== (reviewed ? 'reviewing' : 'running') || root.cancelled ||
+          (reviewed && chain.pendingReviewOperationId !== op.id)) return;
       const nextIndex = segChain.segmentIndex + 1;
       const segments = root.context.guided.plan?.segments || [];
       const segElapsed = op.data.elapsedMs || 0;
@@ -433,6 +479,10 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       }
       if (nextIndex >= segments.length) {
         syncChainState('completed', { latestProjectId: segProject.id, totalElapsedMs });
+        return;
+      }
+      if (chain.reviewBetweenSegments && !reviewed) {
+        syncChainState('reviewing', { pendingReviewOperationId: op.id });
         return;
       }
       // Guard against duplicate creation for the same nextIndex.
@@ -504,7 +554,9 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
             request: root.context.guided.request, seconds: nextSeg.duration, minimum: 2, cardHash: root.context.guided.cardHash,
             planState: 'ready', image: 'ready',
             plan: { contractVersion: 2, duration: stitchedDurationS, segmentDuration: nextSeg.duration,
-              characters: root.context.characters, environment: root.context.environment, cues: stitchedCues,
+              characters: root.context.characters, environment: root.context.environment,
+              ...(root.context.guided.plan?.roomBackground ? { roomBackground: root.context.guided.plan.roomBackground } : {}),
+              cues: stitchedCues,
               imagePrompt: `Extracted final frame of segment ${nextIndex}.`, videoPrompt: nextSeg.videoPrompt },
             continuationOf: { projectId: segProject.id, operationId: op.id, mediaPath: sourcePath,
               hash: sourceHash, seconds: parentSeconds, depth: nextIndex },
@@ -526,12 +578,15 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
         r.context.guided.autoChain.currentIndex = nextIndex;
         r.context.guided.autoChain.latestProjectId = child.id;
         r.context.guided.autoChain.totalElapsedMs = totalElapsedMs;
+        r.context.guided.autoChain.status = 'running';
+        delete r.context.guided.autoChain.pendingReviewOperationId;
         service.save(r);
         if (segProject.id !== rootId) {
           const s = service.project(segProject.id, owner);
           if (s.context?.guided?.autoChain) {
             s.context.guided.autoChain.status = 'completed';
             s.context.guided.autoChain.latestProjectId = child.id;
+            delete s.context.guided.autoChain.pendingReviewOperationId;
             service.save(s);
           }
         }
@@ -626,6 +681,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       scenarioId: id, planId: id, behaviorId: card.behaviorId, cardVersion: card.version, ageGroup: request.ageGroup,
       characters: 'Pending', environment: 'Pending',
       guided: { request, seconds: template ? templateSeconds : seconds, minimum, cardHash: card.sha256, createdAt: Date.now(),
+        ...(req.body.deferImage === true ? { deferImage: true } : {}),
         ...(template ? { template } : {}) },
     }, events: [{ id, sceneId: id, clipId: id, action: 'Pending', productionPrompt: 'Pending' }],
     targetSeconds: template ? TEMPLATE_SEGMENT_SECONDS : seconds ?? Math.min(MAX_SEGMENT_SECONDS, Math.max(24, minimum)), maxAttempts: 1, budgetMinor });
@@ -654,13 +710,16 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     const filmingGuidance = behaviorIds.filter(id => CARD_FILMING[id]).map(id => `${id}: ${CARD_FILMING[id]}`);
     const systemText = [
       'Write a structured production plan for a continuous synthetic developmental-observation video. Use English for visual descriptions and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions.',
-      'Describe only static appearances and pose in characters, environment and opening. Preserve the exact toys and objects requested in the user scenario (never replace requested blocks or cars with an unrequested toy boat). Keep identities and objects consistent. Position child and caregiver in an open V toward the camera so both faces stay visible in three-quarter views even when the child turns. The opening shows the scene before any cue. Use exactly one timed event per selected behavior, including spontaneous behaviors. Events and observation windows must be ordered and must not overlap. Use integer seconds, with the first event starting at or after second 2.',
-      'D01, D02, D06, D07 and D08 need at least 10 uninterrupted seconds between end and observeUntil. Other cards need at least 1 second and should follow their stated card timing. For D01 and D02 use action="", response="orient", "remain" or "unclear", matching the scenario. Provide the intended caregiver or stationary object as a short target label. For D01 dialogue is exactly one fictional given name. For D02 it is exactly Bak. For the other cards use action and response for concrete visible motion and use empty dialogue where the card does not prescribe speech.',
+      'Describe static identities and clothing in characters; put ONLY immutable room architecture, plain matte neutral wall, soft frontal daylight, rug, and empty/tidy low shelf in roomBackground (ZERO movable toys, NO bright window or dining chairs behind the child); describe opening toy placements in environment; and starting poses only in opening. Never use words like motionless, frozen, statue, unmoving, gradually, or slowly.',
+      'Follow the specified number of participants, roles, and toys. Seat the child upright in the prominent center-front plane (never recessed far behind adults) with interactive toys directly in unobstructed foreground reach (never behind adult legs) or on a low play tray so the child face stays large, bright, upright and in three-quarter view with both eyes and mouth clearly visible. Place any low wall shelf and distant look/point targets at shoulder-to-head height well inside the upper third of the frame so nothing is cropped off the top edge. Leave every face and hand visible. The opening is before any cue. Use exactly one timed event per selected behavior, including spontaneous behaviors. Events and observation windows must be ordered and must not overlap. Use integer seconds, with the first event starting at or after second 2. Aim for at most 3 behaviors per 45-second segment whenever total duration permits. For multi-segment videos over 45 seconds, keep every cue and its full observation window strictly inside one 45-second block (0–45 s, 45–90 s, 90–135 s, 135–180 s) without crossing 45/90/135 s so the timeline divides cleanly into the fewest 45-second segments (for example exactly 3×45 s for 135 s).',
+      'Use brisk, realistic everyday motion durations: 1–2 seconds for name call, pointing, clapping, smiling, or looking; 2–3 seconds for showing a toy, handing an object, pretend feeding, or dropping a block; 3–4 seconds for scribbling. Observation windows are available time for a one-time response, never slow-motion stretching or held poses. Describe how each movement finishes crisply and play resumes at normal speed. For every prop moved, describe its starting position, who reaches and carries it, and where it is set down.',
+      'Give every visible adult a concrete role in the shared activity throughout every 45-second segment so no adult ever sits frozen like a mannequin. Whenever there is a second or quiet adult, include at least 1–2 concrete, zero-cue ambientBeats per 45-second segment in the safe gaps outside observation windows (for example turning one page of a book, gently shifting seated posture, resting the book on the rug, or quietly following the child’s completed play with a brief natural gaze shift). Name the actor by role. These beats have no speech, pointing, clapping or bid for attention and must never overlap an event or its observation window. If no safe gap exists in a short clip, return an empty list.',
+      'D01, D02, D06, D07 and D08 need at least 10 uninterrupted seconds between end and observeUntil. Other cards need at least 1 second and should follow their stated card timing. For D01 and D02 ONLY, use action="", response="orient", "remain" or "unclear", matching the scenario. For D01 use the adult who calls the child as the target, identified by a short unambiguous role label such as mother. Other adults can continue quiet, natural activity without cueing the child. For D02 name the stationary object as the target. For D01 dialogue is exactly one fictional given name. For D02 it is exactly Bak. For ALL OTHER cards (D03, D04, D05, D06, D07, D08, D09, D10), NEVER write "orient", "remain", or "unclear" in response — put only the trigger or initial setup in action, write a full concrete English sentence in response describing the child’s visible completion and return to normal play, and use empty dialogue where the card does not prescribe speech.',
     ].join('\n');
     const userText = JSON.stringify({
       scenario: request.sceneContext, additionalInstructions: request.additionalInstructions,
       ageRange: describeAgeGroup(request.ageGroup), duration: seconds ?? { minimum, maximum: MAX_SEGMENT_SECONDS, preferred: Math.min(MAX_SEGMENT_SECONDS, Math.max(24, minimum)) },
-      flowGuidance: flowPlanTr(behaviorIds).text, filmingRequirements: filmingGuidance,
+      filmingRequirements: filmingGuidance,
       cards: card.selectedCards, commonRules: card.commonRules,
     });
     return runStage(p, 'planState', { retry: req.body.retry === true, req }, async finish => {
@@ -703,7 +762,11 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     const regenerate = req.body?.regenerate === true;
     const revisionNote = sanitizeNote(req.body?.revisionNote);
     return runStage(p, 'image', { retry: req.body?.retry === true, regenerate, req }, async (finish, token) => {
-      const basePrompt = p.context.guided.plan.imagePrompt;
+      const plan = p.context.guided.plan;
+      const openingLine = plan.opening || (plan.imagePrompt?.match(/^Initial pose and objects:\s*(.+)$/m)?.[1] ?? null);
+      const basePrompt = plan.source !== 'template' && plan.characters && plan.environment && openingLine
+        ? buildImagePrompt({ ...plan, opening: openingLine })
+        : plan.imagePrompt;
       const effectivePrompt = revisionNote
         ? `${basePrompt}\nVisual framing refinement for this opening photograph (keep the same identities, room, and static time-zero state without adding any cue or speech): ${revisionNote}`
         : basePrompt;
@@ -738,6 +801,29 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
         { token, imageModel, imageProvider, regenerate });
     });
   }));
+  const productionPrice = p => {
+    const segments = p.context.guided.plan?.segments;
+    const parts = segments?.length ? segments : [{ duration: p.targetSeconds, videoPrompt: p.events[0].productionPrompt }];
+    return parts.reduce((total, part) => {
+      const { price } = service.provider.spec('generate', part.duration, null, part.videoPrompt, p.referenceImage);
+      requireValue(price?.currency === p.currency && Number.isSafeInteger(price.estimateMinor) && price.estimateMinor >= 0 &&
+        Number.isSafeInteger(price.ceilingMinor) && price.ceilingMinor >= price.estimateMinor &&
+        price.pricedAt <= service.now() && price.expiresAt > service.now(), 'reliable_price_required');
+      return { estimateMinor: total.estimateMinor + price.estimateMinor, ceilingMinor: total.ceilingMinor + price.ceilingMinor };
+    }, { estimateMinor: 0, ceilingMinor: 0 });
+  };
+  app.get(`${prefix}/guided/projects/:id/estimate`, route(req => {
+    const p = project(req);
+    requireValue(p.context.guided.planState === 'ready' && p.referenceImage && !p.cancelled && !p.accepted, 'guided_quote_not_ready');
+    service.checkProviderBinding(p);
+    requireValue(service.provider.simulated || service.guidedLive, 'guided_live_disabled');
+    const price = productionPrice(p);
+    const projectRemainingMinor = Math.max(0, p.budgetMinor - p.reservedMinor);
+    const sharedRemainingMinor = service.budgetStatus().remainingMinor;
+    return { ...price, projectRemainingMinor, sharedRemainingMinor, simulated: p.simulated,
+      fitsBudget: price.ceilingMinor <= projectRemainingMinor &&
+        (p.simulated || sharedRemainingMinor == null || price.ceilingMinor <= sharedRemainingMinor) };
+  }));
   // One-click production after opening-image approval: runs the exact same atomic quote -> approve -> submit guards.
   // For multi-segment plans (>45s, up to 180s), initializes autoChain so subsequent segments advance automatically.
   app.post(`${prefix}/guided/projects/:id/produce`, route(async req => {
@@ -746,10 +832,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     const segments = p.context.guided.plan?.segments || [];
     // Pre-check total ceiling budget across the entire multi-segment chain before starting segment 1.
     if (segments.length > 1 && !service.provider.simulated) {
-      const chainCeiling = segments.reduce((sum, seg) => {
-        const spec = service.provider.spec('generate', seg.duration, null, seg.videoPrompt, p.referenceImage);
-        return sum + (spec.price?.ceilingMinor || 0);
-      }, 0);
+      const { ceilingMinor: chainCeiling } = productionPrice(p);
       requireValue(p.reservedMinor + chainCeiling <= p.budgetMinor, 'budget_limit');
       service.checkTotalBudget(chainCeiling);
     }
@@ -758,6 +841,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
         current.context.guided.autoChain = {
           status: 'running', rootProjectId: current.id, segmentIndex: 0, currentIndex: 0,
           totalSegments: segments.length, latestProjectId: current.id, segmentIds: [current.id], totalElapsedMs: 0,
+          reviewBetweenSegments: req.body?.reviewBetweenSegments === true,
         };
       });
     }
@@ -785,6 +869,36 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     await service.submit(req.videoOwner, opId);
     return service.snapshot(req.videoOwner, p.id);
   }));
+  app.post(`${prefix}/guided/projects/:id/segment-review`, route(async req => {
+    const p = project(req);
+    const root = service.project(p.context.guided.autoChain?.rootProjectId || p.id, p.owner);
+    const chain = root.context.guided.autoChain;
+    const { operationId, decision } = req.body || {};
+    requireValue(!root.cancelled && chain?.status === 'reviewing' && chain.pendingReviewOperationId === operationId &&
+      (decision === 'continue' || decision === 'stop'), 'guided_segment_review_unavailable');
+    requireValue(!advancingChains.has(root.id), 'guided_segment_review_busy');
+    const op = service.operation(operationId, p.owner);
+    const segment = service.project(op.project, p.owner);
+    requireValue(segment.id === chain.latestProjectId && !segment.cancelled && op.state === 'REVIEW_REQUIRED' &&
+      op.data.inspection?.technicalPassed === true, 'guided_segment_review_unavailable');
+    if (decision === 'continue') {
+      await service.onOperationInspected(p.owner, op, { reviewed: true });
+    } else {
+      service.tx(() => {
+        for (const id of new Set([root.id, segment.id])) {
+          const current = service.project(id, p.owner);
+          const currentChain = current.context.guided.autoChain;
+          requireValue(currentChain.status === 'reviewing' && currentChain.pendingReviewOperationId === op.id,
+            'guided_segment_review_unavailable');
+          currentChain.status = 'stopped';
+          currentChain.stopReason = 'segment_quality_rejected';
+          delete currentChain.pendingReviewOperationId;
+          service.save(current);
+        }
+      });
+    }
+    return service.snapshot(p.owner, root.id);
+  }));
   // 1-click user acceptance for a technically passing guided video (researcher timestamped review remains available).
   app.post(`${prefix}/guided/projects/:id/accept`, route(req => {
     const p = project(req);
@@ -792,6 +906,8 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     return service.tx(() => {
       const current = service.project(p.id, req.videoOwner);
       requireValue(!current.cancelled, 'project_stopped');
+      const chain = current.context.guided.autoChain;
+      requireValue(chain?.status !== 'reviewing' && chain?.stopReason !== 'segment_quality_rejected', 'guided_accept_not_ready');
       const ops = service.db.prepare('SELECT id FROM operations WHERE project=? ORDER BY rowid').all(current.id)
         .map(r => service.operation(r.id, req.videoOwner));
       const last = ops.at(-1);
@@ -867,6 +983,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
         requestKey, sourceOpId: sourceOp.id, sourcePath: accepted.mediaPath,
         sourceHash: accepted.hash, parentSeconds: accepted.seconds || current.targetSeconds,
         characters: current.context.characters, environment: current.context.environment,
+        roomBackground: current.context.guided.plan?.roomBackground || null,
         behaviorId: current.context.behaviorId, cardVersion: current.context.cardVersion,
         ageGroup: current.context.ageGroup, request: current.context.guided.request,
         cardHash: current.context.guided.cardHash,
@@ -904,8 +1021,9 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       const fullPrompt = [
         `Continue seamlessly for ${seconds} seconds from the supplied opening image (the exact final frame of the preceding continuous shot).`,
         `Characters: ${claimed.characters}`,
-        `Setting: ${claimed.environment}`,
-        WIDE_OPEN_V_FRAMING,
+        `Room background: ${claimed.roomBackground || claimed.environment}`,
+        WIDE_FRAMING,
+        'Real-time 24fps documentary motion at brisk, ordinary everyday speed — never slow motion, never frozen poses. Keep all visible participants naturally alive with subtle gaze, posture and hand movements. Start from the exact object positions and open/closed states in the supplied final frame.',
         `Next scene action: ${continuationPrompt}`,
         'Preserve exact identities, clothing, room layout, camera angle, lighting and voice consistency. No cuts, zoom, subtitles, captions, watermark or object teleportation.',
       ].join('\n');
@@ -918,7 +1036,9 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
             request: claimed.request, seconds, minimum: 2, cardHash: claimed.cardHash,
             planState: 'ready', image: 'ready',
             plan: { contractVersion: 2, duration: seconds, characters: claimed.characters,
-              environment: claimed.environment, cues: [], imagePrompt: 'Extracted final frame of preceding clip.',
+              environment: claimed.environment,
+              ...(claimed.roomBackground ? { roomBackground: claimed.roomBackground } : {}),
+              cues: [], imagePrompt: 'Extracted final frame of preceding clip.',
               videoPrompt: fullPrompt },
             continuationOf: { projectId: parent.id, operationId: claimed.sourceOpId, mediaPath: claimed.sourcePath,
               hash: claimed.sourceHash, seconds: claimed.parentSeconds, depth },
@@ -962,4 +1082,4 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
   }));
 }
 
-module.exports = { installGuidedVideo, compilePlan, buildSegments, WIDE_OPEN_V_FRAMING };
+module.exports = { installGuidedVideo, compilePlan, buildSegments, WIDE_OPEN_V_FRAMING: WIDE_FRAMING };

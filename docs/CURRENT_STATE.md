@@ -745,3 +745,122 @@ Salt okuma denetimi tamamlandı; servis/dosya değişikliği yok. Şifre/anahtar
 
 - Otomatik ikinci parça gönderiminde sağlayıcı yanıtı kaybolduğunda işlem `SUBMISSION_UNKNOWN` olarak kalıyor ve hem ana zincir hem etkin parça duruyor. Sahte sağlayıcılı ek denemede durum sorgusu ve açık yeniden deneme istekleri ek gönderim oluşturmadı. Mobil ekranda bu durum “Gönderim Belirsiz” olarak gösteriliyor ve sağlayıcı paneli işaret ediliyor.
 - Bütçe denetimi uygulanıyor. Tahmini ücret üretim düğmesinin yanında gösterilmiyor. 258 backend ve 19 hedefli Flutter testi geçti. Flutter analizi temiz. Yerel HappyWan ilk üretim hazırlığı geçti. Canlı üretim, uygulama kodu değişikliği veya harcama olmadı.
+
+## Yeni Fal hesabı ve kademeli pilot bütçesi — 13 Aralık 2026
+
+- Yeni yerel Fal anahtarı ve ayrı pilot kayıt dizini tanımlandı. Fal'ın kimlik gerektiren analitik GET isteği HTTP 200 döndü. HappyWan 480p şeması ve liste fiyatı ücretsiz GET istekleriyle yenilendi. Yerel video sunucusu 127.0.0.1:18088 üzerinde çalışıyor. Yetkili ayar ve arşiv API'leri yanıt verdi. Yeni arşiv boş, pilot tavanı 300 sent. Canlı medya üretimi yapılmadı.
+- 480p liste bedeli saniyede 5 sent. Tek 45 sn çıktı için 2,25 USD liste tahmini ve 2,34 USD yerel rezerv var. 3×45 sn için 6,75 USD liste tahmini ve 6,92 USD yerel rezerv, 4×45 sn için 9,00 USD liste tahmini ve 9,21 USD yerel rezerv var. Rezervler her parça için süre payı ve tek başlangıç görselinin 5 sentlik rezervini içeriyor. Kampanya indirimi yerel tavan hesabına dahil edilmedi. [HappyWan güncel fiyat sayfası](https://fal.ai/models/alibaba/happy-wan/image-to-video)
+- Öneri mevcut 3 USD tavanla tek 45 sn pilotu incelemek, ardından yalnız seçilen bir uzun zincir için toplam tavanı 3×45 sn ise 10 USD veya 4×45 sn ise 12 USD yapmak. Bu tavanlar pilot rezervini kapsar. Tavan değiştirilmedi ve kredi harcanmadı.
+
+## İlk görselden 3×45 sn tek onaylı üretim — 13 Aralık 2026
+
+- Kullanıcı önce sahne ve ilk fotoğrafı hazırlamak, ardından tek üretim onayıyla üç 45 sn parçanın otomatik üretilip tek videoda birleştirilmesini istedi. Ayrı kısa pilot adımı geçerli değil. Mevcut 3×45 şablonu ve tek üretim düğmesi doğrulandı. Yedi şablon testi geçti. Ek yerindeki kırpmalar nihai MP4'ü planlanan 135 saniyeden daha kısa yapabilir.
+- Yeni hesabın 480p profilinde tek başlangıç görseli dahil hesaplanan 692 sent rezerv için yerel ortak tavan 300 sentten 700 sente çıkarıldı. Sunucu yeni ayarla yeniden başlatıldı. Health, yapılandırma ve yeni hesabın boş arşiv API'si doğrulandı. Bu adımda sahne, görsel veya video üretimi başlatılmadı ve kredi harcanmadı.
+
+## D01–D10 ile 135 saniyelik uygulama denemesi — 13 Aralık 2026
+
+- Flutter uygulaması Chrome'da 127.0.0.1:17650 üzerinde açıldı. Yerel video API'si 127.0.0.1:18088 üzerinden yanıt verdi, tarayıcı erişim başlığı ön kontrolü geçti. Yerel ekip anahtarı tarayıcıya yapıştırmak için Windows panosuna alındı.
+- Kullanıcı tüm D01–D10 kartlarını seçmek istedi. D03 ve D04 hazır şablonda olmadığından Serbest mod ve 135 sn kullanılacak. Hazırlanan senaryo zamanları ve 10 kart güncel doğrulayıcıyla yerelde kontrol edildi. İlk 45 sn D01–D04, ikinci 45 sn D05–D07, üçüncü 45 sn D08–D10 içeriyor. Uygulamadaki model planı ve başlangıç görseli kullanıcı tarafından I2V onayından önce incelenecek. Bu kurulum sırasında ücretli çağrı yapılmadı.
+
+- Canlı tarayıcı denemesinde kullanıcıya ait 135 sn taslak üç 45 sn parça ve D01–D10 ile hazırlandı. İlk kare FLUX ile üretildi. İlk video tıklaması Fal gönderimi oluşturmadan reddedildi. Ortak tavan 700 sent olduğu halde taslağa eski 300 sent proje tavanı kaydedilmişti.
+- Taslağın tavanı ve sonraki yerel sunucu açılışında kullanılacak varsayılan proje tavanı 700 sente ayarlandı. Ortak tavan 700 sent. İlk kare ve plan korundu. Yerel ihtiyaç başlangıç görseli için 5 sent ve üç parça için 687 sent olmak üzere 692 sent. Bu düzeltme ücretli bir istek göndermedi.
+
+- 135 sn HappyWan denemesinde üç parça tamamlandı. SQLite `projects` ve `operations` tablolarında proje kaydı ve birleşik çıktı yolu doğrulandı. 134,79 sn MP4 yerel medya dizininde mevcut. Teknik kontrol geçti, kullanıcı içerik onayı bekleniyor.
+
+## İki yetişkinli D01 hedef ayrımı denemesi — 13 Aralık 2026
+
+- Yeni 135 sn Serbest mod taslağında D01–D10, anne ve sessiz teyze var. D01'de 6–7 sn çağrısını anne yapar ve 7–17 sn gözleminde beklenen hedef anne. Serbest mod kamera ve D01 konuşan kişi talimatları çok katılımcılı sahneyle uyumlu hale getirildi. 16 hedefli test geçti ve yerel API yeniden başlatıldı.
+- Uygulama Gemini planını üç 45 sn parça olarak hazırladı. İlk Fal görselinde gerekli oyuncaklar eksik kaldı ve bir yenileme yapıldı. Güncel görselde üç yüz ayrı ve D02–D10 nesneleri görünür. İki görselin rezervi 10 sent. İkinci deneme için yerel ortak tavan 1400 sent ve proje tavanı 700 sent. Video üretimi için 687 sent ek rezerv gerekiyor. İkinci videonun üretimi ilk kare incelemesi için başlatılmadı.
+
+### Maliyet ve ikinci yetişkinin doğal davranışı
+
+- Kullanıcı ilk tamamlanan 135 sn HappyWan videosunun Fal hesabında 4,00 USD harcadığını bildirdi. Bu kullanıcı tarafından bildirilen gerçekleşen harcamadır. Yerel 6,92 USD rezervden ayrı tutulur. Ayrı bir Fal fatura sorgusu ile doğrulanmadı.
+- Mevcut ikinci taslakta D01 sırasında diğer yetişkinin donuk kalması yerine sessiz, doğal küçük hareketler yapabilmesi sağlandı. Anne tek isim çağrısını yapar. Diğer yetişkin çağrıya katılmaz ve söz, işaret ya da dokunma ile yeni uyaran vermez. Kayıtlı sahne, zaman çizelgesi ve sağlayıcı promptu üretim başlamadan eşitlendi, başlangıç görseli korundu. Yeni Fal isteği gönderilmedi.
+- İkinci taslağın video rezervi 6,87 USD. Uygulanan 14,00 USD ortak tavan altında 6,98 USD, 7,00 USD proje tavanı altında 6,90 USD kullanılabilir rezerv var. Baba fikri için resimli kitaba doğal şekilde bakan ikinci yetişkin ve çocuğun bakışının kitaptan seslenen anneye geçmesi bir sonraki sahne seçeneği olarak ele alındı.
+
+## Uygulamadan senaryo revizyonu ve bütçe önizlemesi — 13 Aralık 2026
+
+- Serbest mod çalışmasının sahne metni ve ek yönergesi uygulamada düzenlenebilir. Yeni taslak davranışları, yaş grubunu ve toplam süreyi alır. Önceki çalışma arşivde kalır. Plan hazırlanır ve yeni görsel üretimi ayrı düğmeyle başlatılır.
+- Başlangıç görseli hazırken video düğmesinden önce süre, parça sayısı, tahmini video bedeli ve gerekli ek rezerv gösterilir. Proje ve ortak tavan yetersizse düğme kapanır. Sunucu gönderimde güncel sınırları yeniden kontrol eder. Mevcut 135 sn taslağın yerel API önizlemesi 675 sent tahmin ve 687 sent rezerv döndürdü.
+- 16 hedefli backend ve 6 Flutter ekran testi geçti. Düzenleme ve fiyat denemeleri kontrollü sağlayıcılarla doğrulandı. Yerel önizleme GET isteği kredi kullanmadı. Canlı dağıtım ve yeni medya üretimi yapılmadı.
+
+### Baba ve resimli kitap ile D01 denemesi
+
+- Önceki 135 sn taslaktan yeni Serbest mod çalışması `049ea60b-97e5-4ed2-b2c6-f131391c3293` yerel uygulama API'siyle oluşturuldu. D01–D10 ve üç 45 sn parça korundu. D01 çağrısı 6–7 sn, 7–17 sn arası beklenen hedef anne. Baba kitapla meşgulken Deniz'in bakışının anneye geçtiği test kurgulandı.
+- İki Fal başlangıç görseli için 10 sent rezerv ayrıldı. Eksik kalan ördek ve kutudaki dinozor, yerleşik ImageGen ile ikinci kareye eklendi. Düzenlenmiş görsel uygulamanın normal yükleme yoluyla çalışma medyasına kaydedildi. Üç kişi ve gerekli nesneler karede görülebiliyor.
+- Önizleme 675 sent tahmin, 687 sent video rezervi, 690 sent proje ve 688 sent ortak kalan limit döndürdü. Video onay bekliyor. Ücretli video isteği gönderilmedi.
+
+ImageGen düzenleme promptu
+
+```text
+Use case: precise-object-edit. Edit the supplied landscape photograph as the opening frame of the same fictional family video. Keep the 16:9 framing and the same people, faces, clothes, positions, expressions, open picture book, turquoise toy car, doll, empty cup, open wooden box and cubes, blank paper and thick red crayon. Add only two missing toys to the visible low shelf. Add a clearly recognizable small bright yellow toy duck on top of the shelf behind and just left of Deniz's head, with clear space around it. Add a clearly recognizable blue toy dinosaur inside a closed transparent rectangular plastic storage box at the far right end of the shelf, visible to the right of the mother's shoulder. The blue dinosaur must be unmistakable through the clear box, and the duck must be freely standing. Match the existing photorealistic daytime lighting and perspective. Preserve the framing and everyone fully visible, including the child's face. No captions, no watermark.
+```
+
+- Kullanıcının uygulamada açtığı yeni baba taslağı `b21528fa-937a-47e1-b5b0-fd12802f938b` üç 45 sn parça içeriyor. Yeni görsel rezerviyle toplam 717 sent ayrılmıştı ve 1400 sentlik ortak tavanda video için 4 sent eksik kaldı. Ortak tavan 1404 sente ayarlandı, aynı planın 687 sentlik rezervi karşılanıyor. Yeni ücretli istek gönderilmedi. Yeni ilk karede üç kişi ve gerekli nesneler görünür. Ördek ile dinozor aynı şeffaf kutuda olduğundan D02 ve D03 hedeflerini ayırmak önceki düzenlenmiş kareye göre daha zor olabilir.
+
+### Ela ile kısa ve paralel hazırlanan deneme
+
+- Deniz baba taslağının zinciri ilk parçayı işlerken, Ela için 40 sn Serbest mod taslağı `1fb736e3-64ed-4e0e-9ec8-634b125c548e` uygulamanın yerel API'siyle hazırlandı. D01'de 4–5 sn baba bir kez Ela der ve hedef babadır. D02'de 17–18 sn anne mavi kuşu işaret eder ve Bak der. D07'de 29–30 sn baba gülümser. Her uyaranı 10 sn gözlem izler. Plan tek parçadır.
+- Yerleşik ImageGen ilk karesi yerel çalışma dizinine `ela-ilk-kare-1fb736e3.png` olarak kopyalandı. Görselde üç kişi, annesinin elindeki krem bez ve raftaki mavi kuş görünür. Başlangıç karesini şimdilik dosyada bıraktık. Kalan 458 sent, devam eden zincirin iki parçasının rezervine karşılık geliyor. Ela'nın videosu için 200 sent liste tahmini ve 204 sent ek rezerv gerekiyor. Yeni Fal isteği gönderilmedi.
+
+ImageGen açılış görseli promptu
+
+```text
+Use case: photorealistic-natural. Create the 16:9 opening photograph for a fictional 40-second parent-child observation scene. A 30-month-old girl named Ela sits on a neutral play rug centered in the frame and a little farther from the camera than her parents. Father sits at camera-left in a dark forest-green sweater with both hands resting on his knees, face visible in calm three-quarter view. Mother sits camera-right in a cinnamon brown cardigan, quietly folding a small plain ivory cotton cloth in her lap. Ela is looking specifically toward the moving cloth in mother's hands, chin almost level so both eyes and her nose are clearly visible in three-quarter view. The left and right adult positions are well separated so Ela's future turn from mother toward father can be clearly distinguished. Place one unmistakable bright blue toy bird by itself on a small low shelf in the right background, clearly visible beyond mother's outer shoulder, separated from each face and hand. Only family and quiet room furnishings. Ordinary daytime window light, real fabric texture, unobtrusive decor. Fixed wide shot at seated child's eye level. Show exactly three faces and all hands. Leave generous headroom and side margins, nothing cropped. Fully clothed everyday home wear. Calm relaxed expressions at this initial moment. No captions, watermark, split screen or posed looking into camera.
+```
+
+### 3 × 45 sn paralel üretim
+
+- Ela'nın 40 sn denemesi dahil, hiç video gönderilmemiş üç taslak uygulamanın iptal uç noktasıyla arşivden kaldırıldı. Eski maliyet kayıtları ortak rezerv hesabına dahil. Tamamlanan ve devam eden Deniz çalışmalarının üretim kayıtları korundu.
+- Yeni Ada piknik taslağı `61a74416-0742-40ff-bc91-06c42b7ca91c` 135 sn ve üç 45 sn parça olarak hazırlandı. Davranışlar D01, D02, D04, D05, D06, D07, D08 ve D09. İlk plan isteği zaman aşımına uğradı. Uygulamanın ikinci denemesi planı üretti. Yerleşik ImageGen açılış karesi uygulamanın yükleme yoluyla kaydedildi.
+- Ortak yerel tavan bir 3 × 45 sn zincir için gereken 687 sent kadar artırılarak 2091 sente ayarlandı. Yerel takip, mevcut Fal isteği kaydı korunarak yeniden bağlandı. Ada'nın ilk parçası HappyWan kuyruğuna kaydedildi. Doğrulama sırasında Ada 1/3 ve Deniz 2/3 çalışıyordu. Ada zinciri video liste tahmini 675 sent ve rezerv 687 sent.
+- Fal'ın kullanılan HappyWan image-to-video sayfası %50 indirimi 14 Ocak 2027 00.00 UTC'ye kadar gösteriyor. Genel lansman sayfası ilk 7 günü belirtiyor. Hesaba uygulanacak tahsilat doğrulanmadı ve yerel tavan liste fiyatına göre hesaplandı. https://fal.ai/models/alibaba/happy-wan/image-to-video
+
+ImageGen Ada açılış görseli promptu
+
+```text
+Use case: photorealistic-natural. Create a landscape 16:9 opening photograph, a fictional 34-month-old toddler Ada and her two fully clothed parents preparing a pretend indoor picnic for a doll. Bright lived-in living room, matte neutral rug, no branding. Ada sits centered, slightly farther from the camera than both adults, looking toward the beige picnic cloth her mother is gently straightening over her own lap. Father at camera-left wears a dark forest-green sweater, sits with both hands resting on his knees, quiet neutral expression. Mother at camera-right wears a lavender cardigan, quiet expression, holds only the cloth. Arrange them in a shallow triangle, keep all three full heads, three-quarter faces and hands clearly visible and separate. Fixed eye-level wide camera, ample head and side margins. In the foreground, separated and easy to identify, show exactly one seated toy baby doll, a small empty blue toy teacup, one bright red toy apple, three plain wooden cubes clearly outside a shallow open empty wood box. On a visible shelf behind the mother's far right, show one single yellow rubber duck standing freely by itself. Ensure none of these cue objects is hidden, particularly the one yellow duck and the blue cup. Keep the foreground uncluttered with a natural everyday atmosphere. No captions, no watermark, no collage.
+```
+
+### Tek yetişkinli Ege videosu ve doğal geçişler
+
+- Kullanıcı tek yetişkin ve bir çocuğun göründüğü yeni 3 × 45 sn video istedi. Uygulama `11f1652f-c86a-4df9-8c15-9f468ed28451` Ege ve annesi planını D03, D05, D07, D09 ve D10 ile derledi. Planlama ve çekim kurgusunda doğal el, bakış ve oturuş geçişleri var. Serbest mod aynı sahnede istenen oyuncakları koruyacak ve devam parçalarında ilk poz yerine önceki son karedeki pozu referans alacak şekilde düzeltildi.
+- Yerleşik ImageGen ilk karesi anne başının üstünde daha fazla pay bırakmak için genişletildi. İki kişi, ayı, kutu, bloklar, boş kâğıt ve boya görünür. Düzenlenen kare uygulamaya yüklendi. 17 hedefli backend testi geçti.
+- Ortak yerel tavan 2778 sent yapıldı. Ege'nin ilk parçası Fal HappyWan kuyruğuna alındı. Ege için 687 sent video rezervi ve diğer devam eden zincirler için 458 sent kalan rezerv doğrulandı. Doğrulamada Deniz 3/3, Ada 1/3, Ege 1/3 çalışıyordu. Nihai görsel davranış kalitesi bitmiş dosyada incelenecek.
+
+ImageGen üretim ve kadraj düzenleme promptları
+
+```text
+Use case: photorealistic-natural. A single landscape 16:9 opening photograph in a fictional 33-month-old boy's everyday living room play corner. Exactly two people present: toddler Ege and his mother. Ege, wearing a terracotta T-shirt and blue trousers, sits left foreground on a neutral rug. Mother in a pale blue shirt sits a short distance away on camera-right, diagonally facing Ege and the camera, both hands resting loosely on her knees. Film a stable eye-level wide two-shot with both complete heads, both three-quarter faces, and all four hands visible and well lit. Ege calmly glances toward one unmistakable yellow plush teddy bear, visibly enclosed in a closed clear plastic box on a low shelf to mother's right, beyond Ege's seated reach but within mother's reach. Arrange exactly four single-colour plain wooden cubes outside an empty shallow open wood box on the rug in front of Ege. Clearly show a completely blank white paper sheet flat on the rug and one thick red crayon next to it. Keep all cue objects separate and unobstructed. Gentle natural daylight, neutral expressions and natural posture, fully clothed everyday home wear, no other person or visible hand, no extra toys, no captions, no watermark.
+
+Identity-preserving composition edit for the supplied fictional two-person living room photo. Pull the fixed camera back a modest amount, keeping a 16:9 landscape frame so there is visibly empty room above the mother's whole head (around 14–16 percent of the image height), and generous margins at all sides. The boy stays on the left, same person and outfit, sitting angled slightly more toward the camera so both eyes are visible while his attention is directed toward the teddy bear on the right. The same mother stays on the right, same blue shirt, eyes calmly toward the child, relaxed hands near her knees. Keep the exact same people and all original objects, including the one yellow bear in its closed clear box, four distinctly colored cubes outside the empty open box, blank white paper and single thick red crayon. Preserve warm window light, full bodies seated on the rug, fully visible heads and hands, and easy-to-see objects in the foreground. No extra people, text or watermark.
+```
+
+## Video kalite incelemesi ve parça onayı — 13 Aralık 2026
+
+- Kullanıcı ilk D01–D10 Deniz videosunu doğal hareket açısından karşılaştırma örneği olarak seçti. İlk 45 sn örneğinde anne nesneyi işaret ediyor ve Deniz arabaya geri dönüyor; sonraki işaret ve fincan alma hareketleri ayrı ayrı görülüyor. Bu karşılaştırma hareket ve nesne sürekliliği içindir. Davranış zaman kodları ayrıca araştırmacı tarafından ölçülür.
+- Babalı ikinci Deniz videosunun gerçek ilk parçasında anne yaklaşık 7. saniyede işaret ediyor, plandaki D02 başlangıcı ise 19. saniye. 27–28. saniye arasında bebek ve mavi fincan görünür taşıma olmadan soldan çocuğun önüne geçiyor. Yaklaşık 29–43. saniyeler arasında fincan bebeğin ağzında uzun süre tutuluyor. Bunlar teknik denetimde yakalanmadı ve sonraki iki parça otomatik gönderildi.
+- Ege videosunun ikinci parçasının 46–87 sn örnek karelerinde Ege ayıyı gösteriyor ve yana koyuyor. Anne bakış ve yüz ifadesini değiştiriyor, elleri ve oturuşu büyük ölçüde aynı kalıyor. Güncellenen planlayıcı her yetişkine ortak oyunda bir iş ve tamamlanan harekete uygun kısa bir karşılık tanımlar. Gözlem penceresi hareket süresinden ayrılır. Kısa, sessiz ara hareketler gözlem pencerelerinin dışında planlanır. Nesne taşınması görünür kavrama, taşıma ve bırakma ile tarif edilir.
+- Yerel uygulamada çok parçalı yeni üretimlerde görsel parça onayı varsayılan açık. Önce tamamlanan parça izlenir. Onay sonraki parçayı gönderir, ret zinciri durdurur. Önceki otomatik akış için seçim kapatılabilir. Sunucu onayı işlem kimliğine bağlar ve eski onayla yeni gönderime izin vermez.
+- 17 backend ve 7 Flutter ekran testi geçti, hedefli Flutter analizi temiz. Sahte sağlayıcı testinde ret sonrasında ek gönderim olmadığı doğrulandı. Yerel Chrome ve API güncellendi. Kalite değişiklikleriyle yeni ücretli üretim yapılmadı, canlı sağlayıcı çıktısı henüz sınanmadı.
+
+## Hareket, kadraj ve oda arka planı değişikliklerinin incelemesi — 13 Aralık 2026
+
+- 18 hedefli backend ve 8 Flutter ekran testi geçti. Hedefli Flutter analizi temiz. Sağlayıcı yanıtları testlerde taklit edildi.
+- Kontrollü plan derlemesinde senaryodaki 5 sn isim tepkisi, üretilen promptta ilk 1–2 sn içine zorlandı. D02 nesne hedefi de aynı göz teması ifadesini kullanıyor. Hareket hızı ve tepkiye başlama gecikmesi ayrı tarif edilmeli.
+- Kontrollü HTTP denemesinde ilk elle uzatma oda arka planını kullandı. Oluşan çocuğun planına bu alan kaydedilmediği için ikinci elle uzatma açılıştaki raf ve nesne metnine döndü. Plan derleyicisi de oda arka planında taşınabilir nesne konumu tarifini kabul ediyor.
+- Üretim ekranı maliyet önizlemesini kaldırmış. Tahmin uç noktası ve sunucu tavanı mevcut. Flutter testi ilk kare hazırken ücretin görünmemesini bekliyor. Bu durumda kullanıcı üretimi onaylamadan tahmin ve rezervi göremiyor.
+- Uygulama kaynak kodu ve çalışan servis ayarları inceleme sırasında değiştirilmedi. Yeni ücretli üretim yapılmadı ve görsel çıktı kalitesi bu kod incelemesinde sınanmadı.
+
+## Video kalite düzeltmeleri ve canlı 3×45 sn iki yetişkinli doğrulama — 13 Aralık 2026
+
+- `backend/guided_video.js`:
+  - Başlangıç görseli promptu (`STILL_FRAMING` + `buildImagePrompt`) video-hareket metinlerinden ayrılıp ~190 kelimeye indirildi; `roomBackground` doğrudan başlangıç fotoğrafına ve hem çok parçalı ara kopyalara hem zincirleme `/continue` çocuk planlarına taşındı.
+  - Derin netlik (`deep-focus 35mm f/8`), `%12–15` üst boşluk (duvar rafı kesilmemesi için), yakın/dik çocuk yüzü kadrajı ve mat ön aydınlatma kuralları eklendi.
+  - D01/D02 dışındaki kartlarda kısa tepki kodu (`orient`/`remain`/`unclear`) sızması `compilePlan` içinde engellendi; `FROZEN_POSE_RE` ile donuk ikinci yetişkin ifadeleri reddedildi; 45 sn sınırlarına (`45 / 90 / 135`) hizalanma talimatı eklendi.
+  - Hareket hızı (ağır çekim yasak, 1–2 sn akıcı tamamlama) ile tepki başlama gecikmesi ayrıldı ve `orient` hedefi nesnelerle de uyumlu olacak biçimde `visual focus` olarak güncellendi.
+- `mobile_skeleton/lib/screens/guided_video_screen.dart`:
+  - Başlangıç görseli onay adımı analiz kadraj kontrol listesiyle korundu; yeniden üretilen görselde tarayıcı önbellek takılmasını önlemek için `/reference-image?v=<hash>` eklendi ve düzeltme notuna 400 karakter sınırı kondu.
+  - Kullanıcı tercihi doğrultusunda üretim ekranındaki USD maliyet/rezerv kutusu kaldırıldı (sunucu bütçe sınırları korunur), parça arası görsel onay ve `3 × 45 sn sabit şablon` anahtarları varsayılan kapalı (isteğe bağlı) yapıldı, serbest modda 45 sn başına >3 davranış uyarısı eklendi ve arşivden açılan projelerde üst şeritte tüm seçili davranış rozetlerinin görünmesi düzeltildi.
+- Canlı doğrulama: İki yetişkinli (`Anne + Baba + Deniz`), 7 davranışlı (`D01, D02, D03, D04, D06, D07, D09`), `3 × 45 sn` (134,79 sn) HappyWan 480p üretimi tamamlandı ve kare kare doğrulandı: 7/7 davranış gerçekleşti, raftaki sarı ördek ve şeffaf kutudaki ayı 135 sn sabit kaldı, ahşap küp kutuya konduktan sonra geri ışınlanmadı, ikinci yetişkin canlı kaldı ve ses dökümünde yalnızca beklenen “Deniz” ve “Bak” çağrıları yer aldı.
+

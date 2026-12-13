@@ -9,8 +9,201 @@ import 'package:neuro_awareness_app/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('Segment review can stop before the next paid segment', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'guided-video:http://127.0.0.1:8000': 'review-project',
+    });
+    var stopped = false;
+    Map<String, dynamic>? decision;
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/segment-review')) {
+        decision = jsonDecode(request.body) as Map<String, dynamic>;
+        stopped = true;
+      }
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'id': 'review-project',
+            'state': 'REVIEW_REQUIRED',
+            'attempts': 1,
+            'simulated': false,
+            'context': {
+              'guided': {
+                'request': {'sceneContext': 'Ege ve annesi oyun oynuyor.'},
+                'planState': 'ready',
+                'plan': {
+                  'duration': 135,
+                  'imagePrompt': 'Opening',
+                  'videoPrompt': 'Video',
+                  'cues': [],
+                },
+                'autoChain': {
+                  'status': stopped ? 'stopped' : 'reviewing',
+                  'totalSegments': 3,
+                  'segmentIndex': 0,
+                  if (stopped) 'stopReason': 'segment_quality_rejected',
+                },
+              },
+            },
+            'operations': [
+              {
+                'id': 'review-op',
+                'state': 'REVIEW_REQUIRED',
+                'data': {
+                  'inspection': {'technicalPassed': true},
+                },
+              },
+            ],
+          }),
+        ),
+        200,
+      );
+    });
+    tester.view.physicalSize = const Size(1000, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: GuidedVideoScreen(
+          request: const {'sceneContext': 'Ege ve annesi oyun oynuyor.'},
+          accessKey: 'test-key',
+          client: client,
+          resolveServerUrl: () async => 'http://127.0.0.1:8000',
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('guided-open-last')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('guided-preview-segment')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('guided-approve-segment')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('guided-quick-accept')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('guided-stop-chain')));
+    await tester.pumpAndSettle();
+    expect(decision, {'operationId': 'review-op', 'decision': 'stop'});
+    expect(find.byKey(const ValueKey('guided-approve-segment')), findsNothing);
+    expect(
+      find.text('Parça reddedildi. Sonraki parçalar başlatılmadı.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Scenario edits open a new draft and prepare only its plan', (
+    tester,
+  ) async {
+    const root = '/api/video-production';
+    const originalRequest = {
+      'requestVersion': '3.0',
+      'behaviors': [
+        {'behaviorId': 'D01', 'cardVersion': '0.2'},
+      ],
+      'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+      'sceneContext': 'Deniz annesiyle oturuyor.',
+      'additionalInstructions': 'Sabit kamera.',
+    };
+    SharedPreferences.setMockInitialValues({
+      'guided-video:http://127.0.0.1:8000': 'previous',
+    });
+    final calls = <String>[];
+    Map<String, dynamic>? submitted;
+    var ready = false;
+    http.Response response(Object body) =>
+        http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
+    Map<String, dynamic> project(String id) => {
+      'id': id,
+      'state': 'DRAFT',
+      'context': {
+        'guided': {
+          'request': id == 'previous' ? originalRequest : submitted!['request'],
+          'seconds': 135,
+          if (id == 'revision') 'deferImage': true,
+          if (id == 'revision' && ready) 'planState': 'ready',
+          if (id == 'revision' && ready)
+            'plan': {
+              'duration': 135,
+              'imagePrompt': 'All family members in a wide shot.',
+              'videoPrompt': 'The mother calls Deniz once.',
+              'cues': [],
+            },
+        },
+      },
+      'operations': [],
+    };
+    final client = MockClient((req) async {
+      final path = req.url.path;
+      calls.add('${req.method} $path');
+      switch (path) {
+        case '$root/guided/config':
+          return response({'geminiEnabled': true});
+        case '$root/projects/previous':
+          return response(project('previous'));
+        case '$root/guided/projects':
+          submitted = jsonDecode(req.body) as Map<String, dynamic>;
+          return response(project('revision'));
+        case '$root/guided/projects/revision/plan':
+          ready = true;
+          return response(project('revision'));
+        case '$root/projects/revision':
+          return response(project('revision'));
+        default:
+          fail('Unexpected request $path');
+      }
+    });
+    tester.view.physicalSize = const Size(1000, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: GuidedVideoScreen(
+          request: originalRequest,
+          accessKey: 'test-key',
+          client: client,
+          resolveServerUrl: () async => 'http://127.0.0.1:8000',
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('guided-open-last')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('guided-edit-scene')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('guided-edit-scene-input')),
+      'Deniz, annesi ve babası halıda.',
+    );
+    await tester.tap(find.text('Yeni Planı Hazırla'));
+    await tester.pumpAndSettle();
+    expect(submitted, {
+      'request': {
+        ...originalRequest,
+        'sceneContext': 'Deniz, annesi ve babası halıda.',
+      },
+      'seconds': 135,
+      'deferImage': true,
+    });
+    expect(calls.where((call) => call.startsWith('POST ')), [
+      'POST $root/guided/projects',
+      'POST $root/guided/projects/revision/plan',
+    ]);
+    expect(find.byKey(const ValueKey('guided-generate-image')), findsOneWidget);
+  });
+
   testWidgets(
-    'GuidedVideoScreen hides costs, supports image regeneration with note, one-click produce, and last-frame continuation',
+    'GuidedVideoScreen previews budget, regenerates with note, produces and continues',
     (tester) async {
       SharedPreferences.setMockInitialValues({
         'user_gemini_api_key': 'test-local-gemini-key-do-not-leak-1234',
@@ -198,7 +391,10 @@ void main() {
       final listScroll = find.byType(Scrollable).first;
 
       // 1 kart seçildiğinde şablon modu otomatik kapalı kalır (9 yuva dolmayacağı için); serbest akış doğrudan hazır.
-      expect(find.byKey(const ValueKey('guided-duration-input')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('guided-duration-input')),
+        findsOneWidget,
+      );
 
       // Step 1 -> Prepare plan + opening image
       await tester.scrollUntilVisible(
@@ -377,6 +573,10 @@ void main() {
           ),
         ),
       );
+      // Şablon modu varsayılan kapalıdır; serbest süre alanı görünür.
+      expect(find.byKey(const ValueKey('guided-duration-input')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('guided-template-switch')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('guided-duration-input')), findsNothing);
       await tester.tap(
         find.descendant(
@@ -608,7 +808,13 @@ void main() {
         'referenceImage': {'hash': 'h-arch', 'origin': 'fal-generated'},
         'context': {
           'guided': {
-            'request': {'sceneContext': 'Arşivdeki 15 sn video.'},
+            'request': {
+              'sceneContext': 'Arşivdeki 15 sn video.',
+              'behaviors': [
+                {'behaviorId': 'D01', 'cardVersion': '0.2'},
+                {'behaviorId': 'D03', 'cardVersion': '0.2'},
+              ],
+            },
             'planState': 'ready',
             'image': 'ready',
             'plan': {
@@ -703,6 +909,7 @@ void main() {
       expect(find.text('Arşivdeki 15 sn video.'), findsOneWidget);
       await tester.tap(find.text('Arşivdeki 15 sn video.'));
       await tester.pumpAndSettle();
+      expect(find.text('D03'), findsOneWidget);
       expect(find.textContaining('6 dk 06 sn'), findsOneWidget);
       expect(find.byKey(const ValueKey('guided-quick-accept')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('guided-quick-accept')));
@@ -710,6 +917,77 @@ void main() {
       expect(
         find.byKey(const ValueKey('guided-continue-section')),
         findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'GuidedVideoScreen warns in free mode when more than 3 behaviors are packed per 45s segment and clears at 180s',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final client = MockClient((req) async {
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({'geminiEnabled': true, 'aiReady': true})),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+      tester.view.physicalSize = const Size(1000, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: GuidedVideoScreen(
+            request: {
+              'requestVersion': '3.0',
+              'behaviors': [
+                for (final id in [
+                  'D01',
+                  'D02',
+                  'D03',
+                  'D04',
+                  'D05',
+                  'D06',
+                  'D07',
+                  'D08',
+                  'D09',
+                  'D10',
+                ])
+                  {'behaviorId': id, 'cardVersion': '0.2'},
+              ],
+              'ageGroup': const {'contractVersion': '1.0', 'id': '24_36'},
+              'sceneContext': 'Evde 10 davranışlı doğal oyun.',
+            },
+            accessKey: 'test-key',
+            client: client,
+            resolveServerUrl: () async => 'http://127.0.0.1:8000',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // D03/D04 dahil 10 davranışta şablon modu otomatik kapalıdır; doğrudan serbest mod açılır.
+      await tester.enterText(
+        find.byKey(const ValueKey('guided-duration-input')),
+        '135',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('45 sn’lik parçaya 3’ten fazla davranış'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('180 sn seçmeniz'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('guided-duration-input')),
+        '180',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('45 sn’lik parçaya 3’ten fazla davranış'),
+        findsNothing,
       );
     },
   );
