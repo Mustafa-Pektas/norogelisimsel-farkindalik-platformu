@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:neuro_awareness_app/screens/guided_video_screen.dart';
+import 'package:neuro_awareness_app/screens/synthetic_video_studio_screen.dart';
 import 'package:neuro_awareness_app/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -989,6 +990,121 @@ void main() {
         find.textContaining('45 sn’lik parçaya 3’ten fazla davranış'),
         findsNothing,
       );
+    },
+  );
+
+  test(
+    'GuidedVideoScreen.formatApiError maps all backend and HTTP error codes cleanly to Turkish without budget text',
+    () {
+      const codes = [
+        'guided_revision_invalid',
+        'guided_instruction_call_invalid',
+        'guided_request_invalid',
+        'guided_cards_changed',
+        'guided_image_missing',
+        'guided_gemini_incomplete',
+        'guided_gemini_http_503',
+        'guided_openai_http_429',
+        'guided_fal_image_http_500',
+        'guided_fal_image_download_502',
+        'guided_stage_superseded',
+        'guided_quote_not_ready',
+        'project_stopped',
+        'source_content_changed',
+        'reference_image_size_invalid',
+        'review_evidence_required',
+        'video_operation_failed',
+      ];
+      for (final code in codes) {
+        final msg = GuidedVideoScreen.formatApiError(code);
+        expect(
+          msg.startsWith('İşlem tamamlanamadı'),
+          isFalse,
+          reason: '$code fell through to generic fallback: $msg',
+        );
+        expect(msg, isNot(contains('USD')));
+        expect(msg.toLowerCase(), isNot(contains('bütçe')));
+        expect(msg.toLowerCase(), isNot(contains('rezerv')));
+        expect(msg.toLowerCase(), isNot(contains('token')));
+      }
+    },
+  );
+
+  testWidgets(
+    'GuidedVideoScreen blocks empty sceneContext locally before calling /guided/projects',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final calls = <String>[];
+      final client = MockClient((req) async {
+        calls.add('${req.method} ${req.url.path}');
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({'geminiEnabled': true, 'aiReady': true})),
+          200,
+        );
+      });
+      tester.view.physicalSize = const Size(1000, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: GuidedVideoScreen(
+            request: const {
+              'requestVersion': '3.0',
+              'behaviors': [
+                {'behaviorId': 'D01', 'cardVersion': '0.2'},
+              ],
+              'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+              'sceneContext': '   ',
+            },
+            accessKey: 'test-key',
+            client: client,
+            resolveServerUrl: () async => 'http://127.0.0.1:8000',
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('guided-prepare-button')));
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      expect(find.textContaining('Sahne metni boş veya geçersiz'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'SyntheticVideoStudioScreen diverse scene presets populate context cleanly without overflow on narrow 2x text screens',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 900),
+              textScaler: TextScaler.linear(2.0),
+            ),
+            child: const SyntheticVideoStudioScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final preset = find.byKey(const ValueKey('studio-scene-preset-kids_table'));
+      await tester.ensureVisible(preset);
+      await tester.tap(preset);
+      await tester.pumpAndSettle();
+      final contextField = tester.widget<TextField>(
+        find.byKey(const ValueKey('scenario-request-context')),
+      );
+      expect(contextField.controller!.text, contains('anneannesi'));
+      expect(tester.takeException(), isNull);
     },
   );
 }

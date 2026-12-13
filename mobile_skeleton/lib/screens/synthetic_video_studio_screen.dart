@@ -430,6 +430,29 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
     } finally { _confirmingStudioExit = false; }
   }
 
+  static const _diverseScenePresets = <({String id, String label, String scene})>[
+    (
+      id: 'living_room',
+      label: 'Halı · Anne',
+      scene: '24 aylık erkek çocuk ve annesi aydınlık oturma odasında halıda oynuyor; çocuğun önünde küçük kırmızı oyuncak araba ve üç ahşap blok, arkadaki alçak rafta sarı ördek duruyor.',
+    ),
+    (
+      id: 'kids_table',
+      label: 'Masa · Anneanne',
+      scene: '22 aylık kıvırcık saçlı kız çocuk, gözlüklü anneannesi ve çay kupası tutan başörtülü teyzesiyle alçak ahşap çocuk masasında oturuyor; çocuğun önünde bez bebek, küçük pembe bardak, turuncu halka ve açık mavi kova, arkadaki alçak kitaplıkta yeşil top duruyor.',
+    ),
+    (
+      id: 'preschool',
+      label: 'Kreş · Öğretmen',
+      scene: '30 aylık kız çocuk ve öğretmeni kreş oyun köşesinde minder üzerinde oturuyor; çocuğun önünde tahta tren, açık sepet, boş beyaz kâğıt ve kalın kırmızı boya kalemi, arkadaki rafta peluş ayı var.',
+    ),
+    (
+      id: 'kitchen_atypical',
+      label: 'Mutfak · Atipik',
+      scene: '20 aylık erkek çocuk ve babası aydınlık mutfak köşesinde çocuk masasında oturuyor; baba çocuğun adını söylediğinde çocuk dönmeden önündeki plastik fincanlarla oynamaya devam ediyor (atipik tepki).',
+    ),
+  ];
+
   Widget _serverRequestFields() => Column(
     key: const ValueKey('studio-request-form'),
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -438,8 +461,35 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
       const SizedBox(height: 12),
       TextField(key: const ValueKey('scenario-request-context'), controller: _productionContext,
         readOnly: _isGenerating, minLines: 2, maxLines: 4,
-        decoration: const InputDecoration(labelText: 'Ortam ve sahne', helperText: 'Bu alan gereklidir.',
-          helperMaxLines: 2, border: OutlineInputBorder())),
+        decoration: const InputDecoration(
+          labelText: 'Ortam ve sahne',
+          hintText: 'Örn: Anne ve çocuk halıda kırmızı arabayla oynuyor.',
+          helperText: 'Kısa bir cümle bile yeterlidir; eksik mekan, ışık, kadraj ve oyuncak ölçeği otomatik tamamlanır.',
+          helperMaxLines: 2,
+          border: OutlineInputBorder(),
+        )),
+      const SizedBox(height: 8),
+      const Text(
+        'Farklı ortam örnekleri (isteğe bağlı · tek tıkla doldur):',
+        style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
+      ),
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final preset in _diverseScenePresets)
+            ActionChip(
+              key: ValueKey('studio-scene-preset-${preset.id}'),
+              label: Text(preset.label, style: const TextStyle(fontSize: 11.5)),
+              onPressed: _isGenerating
+                  ? null
+                  : () {
+                      _productionContext.text = preset.scene;
+                    },
+            ),
+        ],
+      ),
       if (_productionContextError != null) Text(_productionContextError!,
         key: ValueKey(_productionAgeError == null ? 'scenario-request-error' : 'scenario-request-context-error'),
         style: TextStyle(color: Theme.of(context).colorScheme.error)),

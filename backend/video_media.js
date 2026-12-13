@@ -40,6 +40,40 @@ async function inspectMedia(file, { ffmpeg, ffprobe }) {
     findings: ['Nonadjacent repeats, transition and behavior require timestamped review.'] };
 }
 
+const TRANSCRIPT_MIN_CONFIDENCE = 0.20;
+const UNEXPECTED_MIN_CONFIDENCE = 0.25;
+
+function summarizeTranscriptWords(words, spoken) {
+  const normalize = value => value.toLocaleLowerCase('tr').normalize('NFC').match(/[\p{L}\p{N}]+/gu) || [];
+  const tokens = words.flatMap(w => normalize(w.text).map(token => ({ ...w, token })));
+  const expectedTokens = new Set(spoken.flatMap(c => normalize(c.dialogue)));
+  const displayWords = words.filter(w => {
+    const parts = normalize(w.text);
+    if (!parts.length) return false;
+    return w.confidence >= TRANSCRIPT_MIN_CONFIDENCE || parts.some(token => expectedTokens.has(token));
+  });
+  const unexpectedWords = words
+    .filter(w => w.confidence >= UNEXPECTED_MIN_CONFIDENCE && normalize(w.text).some(token => !expectedTokens.has(token)))
+    .slice(0, 20);
+  return {
+    transcript: displayWords.map(w => w.text).join(' '),
+    unexpectedWords,
+    cues: spoken.map(cue => {
+      const phrase = normalize(cue.dialogue);
+      const occurrences = [];
+      for (let i = 0; phrase.length && i <= tokens.length - phrase.length; i++) {
+        const match = tokens.slice(i, i + phrase.length);
+        if (phrase.every((token, j) => token === match[j].token)) {
+          occurrences.push({ start: match[0].start, end: match.at(-1).end,
+            confidence: Math.min(...match.map(w => w.confidence)) });
+        }
+      }
+      return { behaviorId: cue.behaviorId, expected: cue.dialogue, occurrences,
+        inWindow: occurrences.filter(w => w.end >= cue.start - 0.25 && w.start <= cue.end + 0.25).length };
+    }),
+  };
+}
+
 async function inspectGuidedAudio(file, cues, tools) {
   const spoken = cues.filter(c => c.dialogue);
   let peakDb;
@@ -59,25 +93,7 @@ async function inspectGuidedAudio(file, cues, tools) {
     const words = JSON.parse(stdout);
     if (!Array.isArray(words) || words.length > 1500 || !words.every(w => typeof w.text === 'string' &&
       Number.isFinite(w.start) && Number.isFinite(w.end) && w.end >= w.start && Number.isFinite(w.confidence))) return summary;
-    const normalize = value => value.toLocaleLowerCase('tr').normalize('NFC').match(/[\p{L}\p{N}]+/gu) || [];
-    const tokens = words.flatMap(w => normalize(w.text).map(token => ({ ...w, token })));
-    const expectedTokens = new Set(spoken.flatMap(c => normalize(c.dialogue)));
-    return { ...summary, status: 'transcribed', transcript: words.map(w => w.text).join(' '),
-      unexpectedWords: words.filter(w => normalize(w.text).some(token => !expectedTokens.has(token))).slice(0, 20),
-      cues: spoken.map(cue => {
-        const phrase = normalize(cue.dialogue);
-        const occurrences = [];
-        for (let i = 0; phrase.length && i <= tokens.length - phrase.length; i++) {
-          const match = tokens.slice(i, i + phrase.length);
-          if (phrase.every((token, j) => token === match[j].token)) {
-            occurrences.push({ start: match[0].start, end: match.at(-1).end,
-              confidence: Math.min(...match.map(w => w.confidence)) });
-          }
-        }
-        return { behaviorId: cue.behaviorId, expected: cue.dialogue, occurrences,
-          inWindow: occurrences.filter(w => w.end >= cue.start - 0.25 && w.start <= cue.end + 0.25).length };
-      }),
-    };
+    return { ...summary, status: 'transcribed', ...summarizeTranscriptWords(words, spoken) };
   } catch (_) { return summary; }
 }
 
@@ -163,4 +179,4 @@ function uniqueDuration({ mode, measuredSeconds, previousSeconds = 0, overlapSec
   if (mode === 'continuation') return previousSeconds + measuredSeconds - overlapSeconds;
   throw Error('unknown_output_mode');
 }
-module.exports = { inspectMedia, inspectGuidedAudio, assembleContinuation, extractLastFrame, uniqueDuration, imageType, inspectReferenceImage };
+module.exports = { inspectMedia, inspectGuidedAudio, summarizeTranscriptWords, assembleContinuation, extractLastFrame, uniqueDuration, imageType, inspectReferenceImage };

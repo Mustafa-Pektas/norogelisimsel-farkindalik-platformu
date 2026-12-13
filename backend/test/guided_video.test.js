@@ -8,7 +8,7 @@ const { execFileSync } = require('node:child_process');
 const express = require('express');
 const { compilePlan, buildSegments } = require('../guided_video');
 const { FakeVideoProvider, installVideoProduction } = require('../video_production');
-const { inspectGuidedAudio, extractLastFrame } = require('../video_media');
+const { inspectGuidedAudio, summarizeTranscriptWords, extractLastFrame } = require('../video_media');
 const { inspectCandidate } = require('../video_inspection');
 const { validateManifestInputs } = require('../check_video_live');
 
@@ -1131,4 +1131,134 @@ test('simulated project cannot trigger live Fal image, provider failure stops au
   const unkChild = await callUnk(`/projects/${unkRoot.context.guided.autoChain.latestProjectId}`);
   assert.equal(unkChild.context.guided.autoChain.status, 'stopped');
   assert.equal(unkChild.operations.at(-1).state, 'SUBMISSION_UNKNOWN');
+});
+
+test('compilePlan requires spoken Turkish dialogue for D08, enforces stepped-back wide framing, and summarizeTranscriptWords filters low-confidence ASR noise', () => {
+  const d08Req = {
+    requestVersion: '3.0',
+    behaviors: [{ behaviorId: 'D08', cardVersion: '0.2' }],
+    ageGroup: { contractVersion: '1.0', id: '24_36' },
+    sceneContext: 'Child and aunt play with a toy car at a low table.',
+  };
+  const baseD08Plan = {
+    duration: 20,
+    characters: 'Child at center-front, aunt seated to the right.',
+    roomBackground: 'Bright playroom corner with low wooden kids table.',
+    environment: 'One small blue toy car directly in front of the child.',
+    opening: 'Child sits upright looking at the blue toy car while aunt rests hands on table.',
+    cues: [{
+      behaviorId: 'D08', start: 4, end: 6, observeUntil: 17, target: 'blue toy car',
+      action: 'Aunt keeps both hands still on the table and speaks calmly.',
+      dialogue: 'Arabayı bana ver',
+      response: 'Child picks up the blue toy car upright and hands it to the aunt.',
+    }],
+  };
+  const compiled = compilePlan(baseD08Plan, d08Req, 20);
+  assert.match(compiled.imagePrompt, /Wide 16:9 candid photo stepped well back/);
+  assert.match(compiled.segments[0].videoPrompt, /Fixed wide 16:9 candid shot stepped well back/);
+  assert.match(compiled.segments[0].videoPrompt, /"Arabayı bana ver"/);
+  assert.ok(compiled.imagePrompt.split(/\s+/).length <= 220, `imagePrompt words: ${compiled.imagePrompt.split(/\s+/).length}`);
+  assert.ok(compiled.segments[0].videoPrompt.split(/\s+/).length <= 520, `seg0 words: ${compiled.segments[0].videoPrompt.split(/\s+/).length}`);
+  assert.throws(
+    () => compilePlan({ ...baseD08Plan, cues: [{ ...baseD08Plan.cues[0], dialogue: '' }] }, d08Req, 20),
+    /guided_instruction_call_invalid/,
+  );
+  assert.throws(
+    () => compilePlan({ ...baseD08Plan, cues: [{ ...baseD08Plan.cues[0], dialogue: '   ... ' }] }, d08Req, 20),
+    /guided_instruction_call_invalid/,
+  );
+
+  // Whisper silence-hallucination filter: keep soft expected cues, drop ultra-low-confidence noise, keep real unexpected speech.
+  const audio = summarizeTranscriptWords([
+    { text: '1 .5', start: 1.0, end: 1.4, confidence: 0.037 },
+    { text: 'cm', start: 1.4, end: 1.6, confidence: 0.04 },
+    { text: 'Zeynep', start: 5.1, end: 5.7, confidence: 0.15 },
+    { text: 'abone', start: 12.0, end: 12.5, confidence: 0.14 },
+    { text: 'Bak', start: 23.2, end: 23.6, confidence: 0.82 },
+    { text: 'hayır', start: 30.0, end: 30.5, confidence: 0.88 },
+  ], [
+    { behaviorId: 'D01', start: 5, end: 6, dialogue: 'Zeynep' },
+    { behaviorId: 'D02', start: 23, end: 25, dialogue: 'Bak' },
+  ]);
+  assert.equal(audio.transcript, 'Zeynep Bak hayır');
+  assert.deepEqual(audio.unexpectedWords.map(w => w.text), ['hayır']);
+  assert.equal(audio.cues[0].occurrences.length, 1);
+  assert.equal(audio.cues[0].inWindow, 1);
+  assert.equal(audio.cues[1].occurrences.length, 1);
+  assert.equal(audio.cues[1].inWindow, 1);
+});
+
+test('guided /plan falls back on transient Gemini 429 and /image auto-translates Turkish revision notes while skipping English notes', { skip: !tools }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guided-tr-note-'));
+  const frame = path.join(dir, 'frame.png');
+  execFileSync(tools.ffmpeg, ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=skyblue:s=320x180:d=1',
+    '-frames:v', '1', frame], { windowsHide: true });
+  const app = express(); app.use(express.json());
+  const token = 'fixture-tr-fallback-token-777';
+  const geminiUrls = [];
+  const falImagePrompts = [];
+  let translateCalls = 0;
+  const service = installVideoProduction(app, {
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ fixture: token }), VIDEO_PRODUCTION_DIR: dir,
+    VIDEO_FFMPEG: tools.ffmpeg, VIDEO_FFPROBE: tools.ffprobe, VIDEO_GUIDED_GEMINI_ENABLED: 'true',
+    VIDEO_PROMPT_PROVIDER: 'gemini', VIDEO_PROMPT_MODEL: 'gemini-primary-test',
+    VIDEO_PROMPT_FALLBACK_MODELS: 'gemini-fallback-test',
+    VIDEO_IMAGE_PROVIDER: 'gemini', VIDEO_IMAGE_MODEL: 'gemini-image-test',
+    GEMINI_API_KEY: 'gemini-test-fixture-key-123456',
+  }, {
+    geminiFetch: async (url, options) => {
+      geminiUrls.push(url);
+      const body = JSON.parse(options.body);
+      if (url.includes('gemini-primary-test:')) {
+        const sysText = body.systemInstruction?.parts?.[0]?.text || '';
+        if (sysText.includes('Translate this short Turkish')) {
+          translateCalls++;
+          return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [
+            { text: 'Pull camera back and move the blue bucket in front of the child.' },
+          ] } }] });
+        }
+        return new Response('rate limited', { status: 429 });
+      }
+      if (url.includes('gemini-fallback-test:')) {
+        return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(plan) }] } }] });
+      }
+      falImagePrompts.push(body.contents[0].parts[0].text);
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [
+        { inlineData: { mimeType: 'image/png', data: fs.readFileSync(frame).toString('base64') } },
+      ] } }] });
+    },
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => { server.close(); service.close(); });
+  const base = `http://127.0.0.1:${server.address().port}/api/video-production`;
+  const call = async (route, body) => {
+    const r = await fetch(base + route, { method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+  const proj = await call('/guided/projects', { request, seconds: 32 });
+  const planned = await call(`/guided/projects/${proj.id}/plan`, {});
+  assert.equal(planned.context.guided.promptModel, 'gemini-fallback-test');
+  assert.ok(geminiUrls.some(u => u.includes('gemini-primary-test:')));
+  assert.ok(geminiUrls.some(u => u.includes('gemini-fallback-test:')));
+
+  await call(`/guided/projects/${proj.id}/image`, {});
+  assert.equal(translateCalls, 0);
+
+  // Turkish revision note triggers translation cleanly and stores user note.
+  const trImg = await call(`/guided/projects/${proj.id}/image`, {
+    regenerate: true, revisionNote: 'Kamerayı biraz geri çek, mavi kova çocuğun önünde olsun.',
+  });
+  assert.equal(translateCalls, 1);
+  assert.match(falImagePrompts[1], /Pull camera back and move the blue bucket in front of the child/);
+  assert.equal(trImg.context.guided.imageRevisions[0], 'Kamerayı biraz geri çek, mavi kova çocuğun önünde olsun.');
+
+  // English revision note skips translation (zero extra LLM call).
+  await call(`/guided/projects/${proj.id}/image`, {
+    regenerate: true, revisionNote: 'Step camera slightly wider on the right edge.',
+  });
+  assert.equal(translateCalls, 1);
+  assert.match(falImagePrompts[2], /Step camera slightly wider on the right edge/);
 });

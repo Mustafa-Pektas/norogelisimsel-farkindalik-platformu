@@ -32,6 +32,137 @@ class GuidedVideoScreen extends StatefulWidget {
   final Future<String> Function()? resolveServerUrl;
   final Future<XFile?> Function()? pickImage;
 
+  static String formatApiError(String? code, {int maxTotalSeconds = 180}) {
+    if (code != null) {
+      if (code.startsWith('guided_gemini_http_') ||
+          code.startsWith('guided_openai_http_')) {
+        return 'Sahne planlayıcı yapay zekâ servisi şu an yanıt veremedi ($code). Kısa süre sonra yeniden deneyin.';
+      }
+      if (code.startsWith('guided_fal_image_http_') ||
+          code.startsWith('guided_fal_image_download_')) {
+        return 'Başlangıç görseli üreticisi şu an yanıt veremedi ($code). Yeniden deneyebilirsiniz.';
+      }
+    }
+    return switch (code) {
+      'video_access_required' =>
+        'Sunucu oturum anahtarı gerekiyor. Aşağıdaki bağlantı ayarından anahtarı girip tekrar deneyin.',
+      'guided_duration_invalid' =>
+        'Süre 2–$maxTotalSeconds saniye arasında olmalı ve seçilen davranışların gözlem pencerelerine yetmeli.',
+      'guided_gemini_disabled' =>
+        'Sunucuda senaryo ve başlangıç görseli hazırlığı henüz etkin değil.',
+      'guided_cue_invalid' ||
+      'guided_timeline_invalid' ||
+      'guided_plan_invalid' ||
+      'guided_plan_json_invalid' ||
+      'guided_name_call_invalid' ||
+      'guided_point_call_invalid' =>
+        'Sahne planı seçilen davranış kurallarını karşılamadı. Yeniden hazırlayabilirsiniz.',
+      'guided_instruction_call_invalid' =>
+        'D08 (jestsiz sözel yönerge) için kısa bir Türkçe yönerge cümlesi planlanamadı. Planı yeniden hazırlayabilirsiniz.',
+      'guided_revision_invalid' =>
+        'Görsel düzeltme notu geçersiz veya çok uzun (en fazla 400 karakter). Daha kısa yazıp tekrar deneyin.',
+      'guided_request_invalid' =>
+        'Sahne metni boş veya geçersiz. Senaryo Stüdyosundan ortam ve sahneyi yazıp tekrar deneyin.',
+      'guided_budget_invalid' => 'Proje kota ayarı geçersiz.',
+      'guided_cards_changed' =>
+        'Davranış kartları güncellendi. Yeni bir çalışma başlatarak devam edin.',
+      'guided_image_missing' =>
+        'Başlangıç görseli alınamadı. Tekrar üretebilir veya galeriden yükleyebilirsiniz.',
+      'guided_gemini_incomplete' =>
+        'Sahne planı yarıda kaldı. Planı yeniden hazırlayabilirsiniz.',
+      'guided_model_invalid' => 'Sunucudaki yapay zekâ model ayarı geçersiz.',
+      'guided_project_required' =>
+        'Bu işlem yalnızca aktif bir senaryo video çalışmasında kullanılabilir.',
+      'guided_quote_not_ready' =>
+        'Üretim için önce sahne planının ve başlangıç görselinin hazır olması gerekiyor.',
+      'guided_stage_superseded' =>
+        'Aynı adımda daha yeni bir istek başlatıldı. Durumu yenileyip devam edin.',
+      'guided_happywan_required' || 'guided_live_disabled' =>
+        'Video motoru sunucuda henüz canlı moda alınmamış.',
+      'budget_limit' || 'video_total_budget_limit' =>
+        'Sunucu üretim kotası doldu. Yöneticiyle iletişime geçin.',
+      'reliable_price_required' =>
+        'Sunucudaki video servisi bağlantısı yenilenmeli.',
+      'video_provider_changed' =>
+        'Sunucu modu değişti. Yeni bir çalışma başlatarak devam edin.',
+      'guided_stage_unavailable' =>
+        'Bu adım şu anda devam ediyor veya deneme sınırına ulaşıldı.',
+      'guided_behavior_evidence_required' =>
+        'Her davranışın gözlem zamanını ve bulgusunu girin.',
+      'guided_accept_not_ready' =>
+        'Video teknik denetimden geçmeden onaylanamaz.',
+      'guided_segment_review_unavailable' || 'guided_segment_review_busy' =>
+        'Parça durumu değişti. Durumu yenileyip tekrar deneyin.',
+      'guided_retry_unavailable' =>
+        'Bu video için tekrar deneme hakkı kullanıldı. Yeni çalışma başlatabilirsiniz.',
+      'guided_continuation_prompt_required' =>
+        'Devam sahnesinde ne olacağını kısaca yazın.',
+      'guided_continuation_limit' =>
+        'Bu video için en fazla devam sayısına ulaşıldı.',
+      'guided_continuation_source_required' ||
+      'guided_continuation_review_required' =>
+        'Devam etmek için önce mevcut videoyu onaylayın.',
+      'guided_continuation_in_progress' =>
+        'Bu video için devam isteği zaten hazırlanıyor. Kısa süre sonra yenileyin.',
+      'guided_template_not_enough_cues' =>
+        '3 × 45 sn şablon modu için 9 yuvayı dolduracak kadar davranış (en az 6–7 kart) gerekir. Daha az davranış için şablonu kapatıp serbest modu kullanın.',
+      'guided_template_card_unsupported' =>
+        'Seçilen davranışlardan biri (D03/D04) şablon modunda henüz desteklenmiyor. Serbest modu kullanabilirsiniz.',
+      'guided_template_name_invalid' =>
+        'Çocuğun adı yalnızca harf içermeli (tırnak veya özel karakter olmadan).',
+      'guided_template_d08_before_d10' =>
+        'Şablonda D10 (Karalama), D08 (Kalemi bana ver) öncesinde yer almalıdır.',
+      'guided_template_does_not_fit' || 'guided_template_gap_too_long' =>
+        'Seçilen davranışların süreleri 3 × 45 sn şablon düzenine uymadı.',
+      'guided_template_invalid' ||
+      'guided_template_cards_invalid' ||
+      'guided_template_behaviors_mismatch' ||
+      'guided_template_too_many_cues' ||
+      'guided_template_forbidden_term' ||
+      'guided_template_gap_invalid' ||
+      'guided_template_layout_invalid' =>
+        'Şablon ayarları seçilen davranışlarla veya kurallarla uyuşmuyor.',
+      'project_stopped' =>
+        'Bu çalışma durduruldu veya tamamlandı. Yeni bir çalışma başlatabilirsiniz.',
+      'project_access_denied' || 'operation_not_found' =>
+        'Kayıtlı çalışma bulunamadı veya erişim yetkisi uyuşmuyor.',
+      'source_content_changed' ||
+      'source_changed' ||
+      'media_integrity_required' =>
+        'Kaynak video dosyası değişti veya doğrulanamadı. Yeni bir çalışma başlatın.',
+      'reference_image_upload_invalid' ||
+      'reference_image_size_invalid' ||
+      'reference_image_format_invalid' ||
+      'reference_image_dimensions_invalid' =>
+        'Başlangıç görseli geçersiz (PNG, JPG veya WEBP, en fazla 8 MB ve uygun boyutta olmalı).',
+      'reference_image_locked' ||
+      'reference_image_changed' ||
+      'reference_image_required' =>
+        'Başlangıç görseli şu an değiştirilemiyor veya eksik. Durumu yenileyip tekrar deneyin.',
+      'pending_operation' =>
+        'Bu çalışma için devam eden bir işlem zaten var. Durumu yenileyin.',
+      'attempt_limit' || 'limits_exceeded' =>
+        'Bu çalışma için deneme veya kota sınırına ulaşıldı.',
+      'video_media_not_ready' => 'Video dosyası henüz oynatmaya hazır değil.',
+      'review_not_available' ||
+      'review_evidence_required' ||
+      'human_review_required' ||
+      'technical_review_failed' ||
+      'technical_review_required' ||
+      'invalid_evidence_times' ||
+      'transition_evidence_required' ||
+      'event_order_invalid' ||
+      'event_evidence_required' ||
+      'accepted_inspection_required' ||
+      'current_inspection_required' =>
+        'İnceleme onayı için tüm zorunlu gözlem zamanları ve kontrol kutuları eksiksiz doldurulmalıdır.',
+      'video_operation_failed' =>
+        'Sunucuda beklenmeyen bir video işlem hatası oluştu. Durumu yenileyip tekrar deneyin.',
+      'expired_or_cancelled' => 'Oturum süresi doldu veya çalışma durduruldu.',
+      _ => 'İşlem tamamlanamadı${code == null ? '.' : ' ($code).'}',
+    };
+  }
+
   @override
   State<GuidedVideoScreen> createState() => _GuidedVideoScreenState();
 }
@@ -286,59 +417,10 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     };
   }
 
-  String _apiError(String? code) => switch (code) {
-    'video_access_required' => 'Sunucu oturum anahtarı gerekiyor. Aşağıdaki bağlantı ayarından anahtarı girip tekrar deneyin.',
-    'guided_duration_invalid' =>
-      'Süre 2–$_maxTotalSeconds saniye arasında olmalı ve seçilen davranışların gözlem pencerelerine yetmeli.',
-    'guided_gemini_disabled' =>
-      'Sunucuda senaryo ve başlangıç görseli hazırlığı henüz etkin değil.',
-    'guided_cue_invalid' ||
-    'guided_timeline_invalid' ||
-    'guided_plan_invalid' ||
-    'guided_plan_json_invalid' ||
-    'guided_name_call_invalid' ||
-    'guided_point_call_invalid' => 'Sahne planı seçilen davranış kurallarını karşılamadı. Yeniden hazırlayabilirsiniz.',
-    'guided_happywan_required' || 'guided_live_disabled' =>
-      'Video motoru sunucuda henüz canlı moda alınmamış.',
-    'budget_limit' || 'video_total_budget_limit' =>
-      'Sunucu üretim kotası doldu. Yöneticiyle iletişime geçin.',
-    'reliable_price_required' =>
-      'Sunucudaki video servisi bağlantısı yenilenmeli.',
-    'video_provider_changed' =>
-      'Sunucu modu değişti. Yeni bir çalışma başlatarak devam edin.',
-    'guided_stage_unavailable' =>
-      'Bu adım şu anda devam ediyor veya deneme sınırına ulaşıldı.',
-    'guided_behavior_evidence_required' =>
-      'Her davranışın gözlem zamanını ve bulgusunu girin.',
-    'guided_accept_not_ready' =>
-      'Video teknik denetimden geçmeden onaylanamaz.',
-    'guided_segment_review_unavailable' || 'guided_segment_review_busy' =>
-      'Parça durumu değişti. Durumu yenileyip tekrar deneyin.',
-    'guided_retry_unavailable' => 'Bu video için tekrar deneme hakkı kullanıldı. Yeni çalışma başlatabilirsiniz.',
-    'guided_continuation_prompt_required' =>
-      'Devam sahnesinde ne olacağını kısaca yazın.',
-    'guided_continuation_limit' =>
-      'Bu video için en fazla devam sayısına ulaşıldı.',
-    'guided_continuation_source_required' ||
-    'guided_continuation_review_required' =>
-      'Devam etmek için önce mevcut videoyu onaylayın.',
-    'guided_continuation_in_progress' => 'Bu video için devam isteği zaten hazırlanıyor. Kısa süre sonra yenileyin.',
-    'guided_template_not_enough_cues' => '3 × 45 sn şablon modu için 9 yuvayı dolduracak kadar davranış (en az 6–7 kart) gerekir. Daha az davranış için şablonu kapatıp serbest modu kullanın.',
-    'guided_template_card_unsupported' => 'Seçilen davranışlardan biri (D03/D04) şablon modunda henüz desteklenmiyor. Serbest modu kullanabilirsiniz.',
-    'guided_template_name_invalid' =>
-      'Çocuğun adı yalnızca harf içermeli (tırnak veya özel karakter olmadan).',
-    'guided_template_d08_before_d10' =>
-      'Şablonda D10 (Karalama), D08 (Kalemi bana ver) öncesinde yer almalıdır.',
-    'guided_template_does_not_fit' || 'guided_template_gap_too_long' =>
-      'Seçilen davranışların süreleri 3 × 45 sn şablon düzenine uymadı.',
-    'guided_template_invalid' ||
-    'guided_template_cards_invalid' ||
-    'guided_template_behaviors_mismatch' ||
-    'guided_template_too_many_cues' =>
-      'Şablon ayarları seçilen davranışlarla uyuşmuyor.',
-    'expired_or_cancelled' => 'Oturum süresi doldu veya çalışma durduruldu.',
-    _ => 'İşlem tamamlanamadı${code == null ? '.' : ' ($code).'}',
-  };
+  String _apiError(String? code) => GuidedVideoScreen.formatApiError(
+    code,
+    maxTotalSeconds: _maxTotalSeconds,
+  );
 
   Future<Map<String, dynamic>> _decode(http.Response response) async {
     Map<String, dynamic>? payload;
@@ -544,6 +626,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
 
   Future<void> _prepare() async {
     if (_useTemplate) return _prepareTemplate();
+    if ((widget.request['sceneContext'] as String? ?? '').trim().isEmpty) {
+      throw FormatException(_apiError('guided_request_invalid'));
+    }
     final text = _duration.text.trim();
     final seconds = int.tryParse(text);
     if (_minimumSeconds > _maxTotalSeconds) {
@@ -894,17 +979,19 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                               'FAILED' => 'Başarısız',
                               _ => 'Taslak',
                             };
-                      final statusColor = switch (st) {
-                        'ACCEPTED' ||
-                        'COMPLETED' ||
-                        'REVIEW_REQUIRED' => AppColors.emerald,
-                        'RUNNING' ||
-                        'CHECKING' ||
-                        'SUBMITTING' => AppColors.primary,
-                        'SUBMISSION_UNKNOWN' => AppColors.amber,
-                        'FAILED' => AppColors.rose,
-                        _ => AppColors.inkMuted,
-                      };
+                      final statusColor = item['chainStatus'] == 'reviewing'
+                          ? AppColors.amber
+                          : switch (st) {
+                              'ACCEPTED' ||
+                              'COMPLETED' ||
+                              'REVIEW_REQUIRED' => AppColors.emerald,
+                              'RUNNING' ||
+                              'CHECKING' ||
+                              'SUBMITTING' => AppColors.primary,
+                              'SUBMISSION_UNKNOWN' => AppColors.amber,
+                              'FAILED' => AppColors.rose,
+                              _ => AppColors.inkMuted,
+                            };
                       return ListTile(
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 4,
@@ -1589,7 +1676,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                     AppSectionHeader(
                       title: '2. Başlangıç Görseli Onayı',
                       subtitle:
-                          'Çocuk yüzü büyük/net, duruşu dik, arkada parlak pencere yok ve çocuğun dokunacağı tüm oyuncaklar engelsiz tam önünde olmalı.',
+                          'Onaylamadan kontrol edin: yüzler ve eller net, omuz/dirsek ve arka plan hedefleri kenarlardan kesilmemiş, oyuncaklarda fazladan kopya yok ve çocuğun dokunacağı nesneler doğrudan önünde olmalı.',
                       badge: hasImage
                           ? const AppStatusBadge(
                               label: 'Görsel Hazır',
@@ -1655,7 +1742,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                           maxLength: 400,
                           decoration: const InputDecoration(
                             labelText: 'Görsel düzeltme notu (isteğe bağlı · yeniden üretmek için)',
-                            hintText: 'Örn: Anne biraz daha geride ve tam yüzü görünür olsun',
+                            hintText: 'Türkçe veya İngilizce yazabilirsiniz · Örn: Kamerayı biraz geri çek, mavi kova çocuğun önünde olsun',
                           ),
                         ),
                         const SizedBox(height: 10),

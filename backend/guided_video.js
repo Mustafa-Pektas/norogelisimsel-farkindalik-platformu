@@ -64,16 +64,16 @@ const responseActions = {
 };
 
 const WIDE_FRAMING = [
-  'Fixed wide-medium 16:9 candid shot at child eye level, deep-focus 35mm lens (f/8), leaving 12–15 percent clear space above the highest head and at least 8–10 percent clear margin on both left and right edges so every person\'s full head, shoulders, elbows, and seated posture plus all scene targets stay completely uncropped.',
-  'Natural asymmetric open-V arrangement on nearly the same depth plane (floor rug, low kids\' table, or playroom corner as written): child upright center-front in clear three-quarter view; every face and pair of hands fully visible and separate and tack-sharp.',
-  'Keep interactive toys within easy reach at realistic toddler scale (palm-sized 5–6 cm small parts, compact 15–18 cm containers, 6 cm cups) with soft frontal daylight — never place a blinding backlight window directly behind participants.',
+  'Fixed wide 16:9 candid shot stepped well back at child eye level, deep-focus 35mm lens (f/8), leaving 12–15 percent clear space above the highest head and at least 8–10 percent clear margin on left and right so every head, shoulder, elbow, and target stays completely uncropped.',
+  'Natural open-V arrangement on nearly the same depth plane: child upright center-front in three-quarter view; every face and pair of hands fully visible and separate and tack-sharp.',
+  'Interactive toys directly in front of the child at realistic toddler scale (palm-sized (5–6 cm) pieces, compact containers, 6 cm cups) in soft frontal daylight — never place a bright window behind participants.',
 ].join(' ');
 
 const STILL_FRAMING = [
-  'Wide-medium 16:9 candid photo at child eye level, deep-focus 35mm lens (f/8), every face and pair of hands fully visible and separate and tack-sharp.',
-  'Leave 12–15 percent clear space above the highest head and at least 8–10 percent clear margin on left and right so no head, shoulder, elbow, or target is cropped at any edge.',
-  'Child upright center-front in three-quarter view; interactive toys in unobstructed foreground right in front of the child at realistic toddler scale (palm-sized (5–6 cm) pieces, compact containers, strictly exact counts, zero duplicates).',
-  'Soft frontal daylight, natural home or playroom background as described — never place a bright window directly behind participants. Room layout, unchanged in every frame: time zero, no text or watermark.',
+  'Wide 16:9 candid photo stepped well back at child eye level, deep-focus 35mm lens (f/8), every face and pair of hands fully visible and separate and tack-sharp.',
+  'Leave 12–15 percent clear space above the highest head and at least 8–10 percent clear margin on left and right so no head, shoulder, elbow, or background target is cropped.',
+  'Child upright center-front in three-quarter view; interactive toys in unobstructed foreground right in front of the child at realistic toddler scale (palm-sized (5–6 cm) pieces, compact containers, exact counts, zero duplicates).',
+  'Soft frontal daylight — never place a bright window behind participants. Room layout, unchanged in every frame: time zero, no text or watermark.',
 ].join(' ');
 
 function buildImagePrompt(plan) {
@@ -87,7 +87,7 @@ function buildImagePrompt(plan) {
   ].join('\n');
 }
 
-const NATURAL_TRANSITIONS = 'Real-time 24fps motion at brisk everyday speed — never slow motion or held poses. Perform each event once at its stated time. Each response finishes crisply in 1–2 seconds and ends as soon as the movement is complete; then the child calmly continues only with the current toy (never picking up a different cue\'s untouched prop ahead of schedule), while every visible person stays visually alive with blinking, relaxed posture shifts, or small nods — never freezing hands motionless on knees for many seconds.';
+const NATURAL_TRANSITIONS = 'Real-time 24fps motion at brisk everyday speed — never slow motion or held poses. Perform each event once at its stated time. Each response finishes crisply in 1–2 seconds and ends as soon as the movement is complete; then play continues calmly only with the current toy (never picking up a different cue\'s untouched prop ahead of schedule), while every visible person stays naturally alive with blinking, posture shifts, or small nods — never freezing hands motionless on knees.';
 
 const SOUND_RULE = 'Sound: soft quiet room tone only — strictly no background music, no intro chords, no audible sighing, sniffing or loud plastic rattling. Speak only the scripted Turkish dialogue once softly at its stated time. No cuts, zoom, subtitles, captions or object teleportation.';
 
@@ -195,6 +195,7 @@ function compilePlan(plan, request, seconds) {
       !Object.hasOwn(responseActions, cue.response.trim().toLowerCase()), 'guided_cue_invalid');
     if (cue.behaviorId === 'D01') requireValue(/^\p{L}+(?:[-’']\p{L}+)*$/u.test(cue.dialogue), 'guided_name_call_invalid');
     if (cue.behaviorId === 'D02') requireValue(cue.dialogue === 'Bak', 'guided_point_call_invalid');
+    if (cue.behaviorId === 'D08') requireValue(validText(cue.dialogue, 120) && /\p{L}/u.test(cue.dialogue), 'guided_instruction_call_invalid');
     const action = cue.behaviorId === 'D01' ? `Only the designated caregiver (${cue.target}) says the name once, keeping both hands still. The child initially looks away from the speaker. Other adults continue their quiet activity naturally, with ordinary blinking and small posture adjustments, without reacting to the call or cueing the child by speaking, gesturing or touching.`
       : cue.behaviorId === 'D02' ? `The caregiver points once at the stationary ${cue.target}, then lowers the pointing hand naturally. Keep the hand and the target visible.` : cue.action;
     cues.push({ behaviorId: cue.behaviorId, start: cue.start, end: cue.end, observeUntil: cue.observeUntil,
@@ -212,7 +213,7 @@ function compilePlan(plan, request, seconds) {
   const roomBg = plan.roomBackground?.trim() || null;
   const scene = `Characters: ${plan.characters}\nSetting: ${plan.environment}`;
   const continuationScene = `Characters: ${plan.characters}\nRoom background: ${roomBg || plan.environment}`;
-  const continuity = `${WIDE_FRAMING}\nRoom layout, unchanged in every frame: each prop is a rigid physical object with exact count and upright orientation. When moved, a visible hand must reach it, grasp it, carry it along a continuous path right-side up (never flipping or morphing), and set it down. Never clone, duplicate, split, merge, warp, or erase any prop, including toys resting beside a participant. Preserve identities, clothing, lighting and camera.`;
+  const continuity = `${WIDE_FRAMING}\nRoom layout, unchanged in every frame: rigid physical props with exact counts and upright orientation; a visible hand must reach, grasp it, carry it along a continuous path right-side up, and set it down. Never clone, duplicate, split, merge, warp, or erase any prop. Preserve identities, clothing, lighting and camera.`;
   const setup = `${scene}\nInitial pose and objects: ${plan.opening}\n${continuity}`;
   const continuationSetup = `${continuationScene}\n${continuity}\nStart from the exact poses, gaze directions, and current object positions and counts in the supplied final frame (never erase, duplicate, or reset moved props).`;
   const segments = buildSegments(plan.duration, cues, setup, continuationSetup, ambientBeats);
@@ -366,6 +367,42 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     const bytes = Buffer.from(await imgRes.arrayBuffer());
     requireValue(bytes.length > 0 && bytes.length <= 8 * 1024 * 1024, 'guided_image_missing');
     return { bytes, usage: null };
+  }
+  const TURKISH_NOTE_RE = /[çğıöşüÇĞİÖŞÜİ]|\b(ve|ile|bir|daha|olsun|kalsın|koy|al|çek|çocuk|anne|baba|anneanne|teyze|dede|masa|halı|oyuncak|yakın|uzak|sağ|sol|önünde|arkasında|kenar|kadraj|gülümse|bırak|ver)\b/i;
+  const retryableGeminiError = err => {
+    const code = err?.code || '';
+    return ['guided_gemini_http_429', 'guided_gemini_http_500', 'guided_gemini_http_502',
+      'guided_gemini_http_503', 'guided_gemini_http_504', 'guided_gemini_incomplete'].includes(code) ||
+      err?.name === 'AbortError' || err?.name === 'TimeoutError';
+  };
+  async function translateVisualNote(note, req, maxOut = 500) {
+    if (!note || !TURKISH_NOTE_RE.test(note) || !aiStageEnabled(promptProvider, req)) return note;
+    const instruction = 'Translate this short Turkish visual camera/scene note into one concise English instruction for an image/video generator. Preserve any Turkish spoken words inside quotes in Turkish. Return ONLY the concise English sentence with no extra commentary.';
+    try {
+      let translated = null;
+      if (promptProvider === 'openai') {
+        const key = providerKeyFor('openai', req);
+        const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: promptModel, messages: [
+            { role: 'system', content: instruction }, { role: 'user', content: note },
+          ], max_tokens: 180 }),
+        });
+        if (res.ok) translated = (await res.json()).choices?.[0]?.message?.content;
+      } else if (promptProvider === 'gemini') {
+        const res = await google(promptModel, {
+          systemInstruction: { parts: [{ text: instruction }] },
+          contents: [{ parts: [{ text: note }] }],
+          generationConfig: { maxOutputTokens: 220, thinkingConfig: { thinkingBudget: 0 } },
+        }, req);
+        translated = res.parts.map(part => part.text ?? '').join('');
+      }
+      const clean = sanitizeNote(translated, maxOut);
+      return clean || note;
+    } catch (_) {
+      return note;
+    }
   }
   async function runStage(p, name, { retry = false, regenerate = false, req, local = false } = {}, fn) {
     const provider = name === 'image' ? imageProvider : promptProvider;
@@ -708,13 +745,13 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     }
     const filmingGuidance = behaviorIds.filter(id => CARD_FILMING[id]).map(id => `${id}: ${CARD_FILMING[id]}`);
     const systemText = [
-      'Write a structured production plan for a continuous synthetic developmental-observation video. Use CONCISE English for visual descriptions (keep characters, roomBackground, environment, and opening to 1–2 short concrete sentences each so prompts stay lean and clear) and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions.',
+      'Write a structured production plan for a continuous synthetic developmental-observation video. Use CONCISE English for visual descriptions (keep characters, roomBackground, environment, and opening to 1–2 crisp sentences of <= 40 words each so image and video prompts stay lean and sharp) and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions.',
       'DIVERSITY & AUTO-COMPLETION FOR SHORT/CASUAL INPUTS: Respect every detail the user specifies (setting, furniture, ethnicities, skin tones, hair, ages, clothing, glasses, headscarf, caregiver roles such as parent, grandparent, aunt, uncle, sibling or teacher, toys, and typical/atypical response profiles). Never force every video into the same beige wall, floating shelf, rug, or demographic template! If the user writes a brief casual scenario, preserve what they asked for and invent varied, natural, non-conflicting toddler-scaled defaults across settings (living room rug, low wooden kids\' table and chairs, preschool/daycare play corner, bookcase corner, kitchen nook), diverse demographics/family structures, varied toys (trains, rings, plush animals, buckets, cloth dolls, crayons/markers), varied distant targets (bookcase, side table, cabinet, shelf, wall picture — with explicit left/right side for D02), and varied quiet activities for any second adult (tea mug, folding cloth, notebook, knitting, storybook) with 2 spaced ambientBeats per 45 s segment.',
-      'Describe static identities and clothing in characters; put ONLY immutable room architecture, lighting, seating surface (rug, low table, play mat, classroom floor), and background furniture in roomBackground (ZERO movable toys, NO blinding window backlight directly behind the child); describe opening toy placements with explicit realistic toddler-hand physical sizes in environment (small 5–6 cm manipulatives, compact 15–18 cm containers, single 6 cm cup, upright 22 cm doll — NEVER oversized head-sized blocks or duplicate items); and starting poses in opening (natural asymmetric seating with generous side margins so no shoulder or elbow touches the frame edge). Never use words like motionless, frozen, statue, unmoving, gradually, or slowly.',
-      'Follow the specified number of participants, roles, and toys. Seat the child upright in the prominent center-front plane (never recessed far behind adults) with interactive toys directly in unobstructed foreground reach (never behind adult legs) or on a low play tray so the child face stays large, bright, upright and in three-quarter view with both eyes and mouth clearly visible. Place any low wall shelf and distant look/point targets at shoulder-to-head height well inside the upper third of the frame so nothing is cropped off the top edge. Leave every face and hand visible. The opening is before any cue. Use exactly one timed event per selected behavior, including spontaneous behaviors. Events and observation windows must be ordered and must not overlap. Use integer seconds, with the first event starting at or after second 2. Aim for at most 3 behaviors per 45-second segment whenever total duration permits. For multi-segment videos over 45 seconds, keep every cue and its full observation window strictly inside one 45-second block (0–45 s, 45–90 s, 90–135 s, 135–180 s) without crossing 45/90/135 s so the timeline divides cleanly into the fewest 45-second segments (for example exactly 3×45 s for 135 s).',
+      'Describe static identities and clothing in characters; put ONLY immutable room architecture, lighting, seating surface (rug, low table, play mat, classroom floor), and background furniture in roomBackground (ZERO movable toys, NO blinding window backlight directly behind the child); describe opening toy placements with explicit realistic toddler-hand physical sizes in environment (small 5–6 cm manipulatives, compact 15–18 cm containers, single 6 cm cup, upright 20 cm doll — NEVER oversized head-sized blocks or duplicate items); and starting poses in opening (natural wide-framed seating with generous side margins so no shoulder or elbow touches the frame edge). Place ALL interactive toys and containers the child will touch (blocks, rings, cups, buckets, boxes, dolls, cars, paper/crayon) directly in front of the child within easy arm\'s reach — NEVER on an adult\'s side or behind an adult\'s tea mug or book (keep any adult prop on that adult\'s outer side away from the child\'s toys). Never use words like motionless, frozen, statue, unmoving, gradually, or slowly.',
+      'Follow the specified number of participants, roles, and toys. Seat the child upright in the prominent center-front plane (never recessed far behind adults) with interactive toys directly in unobstructed foreground reach (never behind adult legs) or on a low play tray so the child face stays large, bright, upright and in three-quarter view with both eyes and mouth clearly visible. Place any low wall shelf/bookcase and distant look/point targets centered and well inside the upper third of the frame (never hidden behind an adult head or near the top/side edge). Leave every face and hand visible. The opening is before any cue. Use exactly one timed event per selected behavior, including spontaneous behaviors. Events and observation windows must be ordered and must not overlap. Use integer seconds, with the first event starting at or after second 2. Aim for at most 3 behaviors per 45-second segment whenever total duration permits. For multi-segment videos over 45 seconds, keep every cue and its full observation window strictly inside one 45-second block (0–45 s, 45–90 s, 90–135 s, 135–180 s) without crossing 45/90/135 s so the timeline divides cleanly into the fewest 45-second segments (for example exactly 3×45 s for 135 s).',
       'Use brisk, realistic everyday motion durations: 1–2 seconds for name call, pointing, clapping, smiling, or looking; 2–3 seconds for showing a toy, handing an object right-side up smoothly, pretend feeding, or dropping a block; 3–4 seconds for scribbling. Observation windows are available time for a one-time response, never slow-motion stretching or held poses. Describe how each movement finishes crisply and play resumes calmly with the current toy without touching untouched props reserved for later segments. For every prop moved, describe its starting position, who reaches and carries it right-side up, and where it stays resting afterward. Never pack three long-window behaviors (such as D09 + D10 + D08) into the same 45-second block if their windows would exceed 45 seconds; distribute them cleanly across the 45-second blocks (for example D05 + D09 in segment 2 and D07 + D10 + D08 with concise 12–14 s windows in segment 3) so every cue fits strictly inside its block and total duration.',
-      'Give every visible adult a concrete role in the shared activity throughout every 45-second segment so no adult ever sits frozen like a mannequin for 20–40 seconds. Whenever there is a second or quiet adult, include at least 2 well-spaced concrete, zero-cue ambientBeats per 45-second segment in the safe gaps outside observation windows (one in the first half and one in the second half of the segment, for example turning one page of a book, gently shifting seated posture, resting the book beside the cushion, then later leaning slightly or giving a brief calm nod while watching the child’s next activity). Name the actor by role. These beats have no speech, pointing, clapping or bid for attention and must never overlap an event or its observation window. If no safe gap exists in a short clip, return an empty list.',
-      'D01, D02, D06, D07 and D08 need at least 10 uninterrupted seconds between end and observeUntil. Other cards need at least 1 second and should follow their stated card timing. For D01 and D02 ONLY, use action="", response="orient", "remain" or "unclear", matching the scenario. For D01 use the adult who calls the child as the target, identified by a short unambiguous role label such as mother. Other adults can continue quiet, natural activity without cueing the child. For D02 name the stationary object INCLUDING its exact side on the shelf (for example "red toy car on the left side of the shelf") as the target so the child turns unambiguously toward that side rather than toward the speaker. For D01 dialogue is exactly one fictional given name. For D02 it is exactly Bak. For ALL OTHER cards (D03, D04, D05, D06, D07, D08, D09, D10), NEVER write "orient", "remain", or "unclear" in response — put only the trigger or initial setup in action, write a full concrete English sentence in response describing the child’s visible completion and immediate return to handling a foreground toy, and use empty dialogue where the card does not prescribe speech.',
+      'Give every visible adult a concrete role in the shared activity throughout every 45-second segment so no adult ever sits frozen like a mannequin for 20–40 seconds. Whenever there is a second or quiet adult, include at least 2 well-spaced concrete, zero-cue ambientBeats per 45-second segment in the safe gaps outside observation windows (one in the first half and one in the second half of the segment, for example turning one page of a book, taking a quiet sip from a mug, gently shifting seated posture, then later giving a brief calm nod while watching the child\'s next activity). Name the actor by role. These beats have no speech, pointing, clapping or bid for attention and must never overlap an event or its observation window. If no safe gap exists in a short clip, return an empty list.',
+      'D01, D02, D06, D07 and D08 need at least 10 uninterrupted seconds between end and observeUntil. Other cards need at least 1 second and should follow their stated card timing. For D01 and D02 ONLY, use action="", response="orient", "remain" or "unclear", matching the scenario. For D01 use the adult who calls the child as the target, identified by a short unambiguous role label such as mother or grandmother. Other adults can continue quiet, natural activity without cueing the child. For D02 name the stationary object INCLUDING its exact side on the shelf/bookcase (for example "green toy ball on the right corner of the bookcase") as the target so the child turns unambiguously toward that side rather than toward the speaker. For D01 dialogue is exactly one fictional given name. For D02 it is exactly Bak. For D08 dialogue is a short natural Turkish spoken request (such as "Arabayı bana ver" or "Küpü ver") while the speaker keeps both hands still until the child picks up the object. For ALL OTHER cards (D03, D04, D05, D06, D07, D08, D09, D10), NEVER write "orient", "remain", or "unclear" in response — put only the trigger or initial setup in action, write a full concrete English sentence in response describing the child\'s visible completion and immediate return to handling a foreground toy, and use empty dialogue where the card does not prescribe speech.',
     ].join('\n');
     const userText = JSON.stringify({
       scenario: request.sceneContext, additionalInstructions: request.additionalInstructions,
@@ -742,7 +779,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
             break;
           } catch (err) {
             lastError = err;
-            if (err?.code !== 'guided_gemini_http_503') throw err;
+            if (!retryableGeminiError(err)) throw err;
           }
         }
         if (lastError) throw lastError;
@@ -767,8 +804,9 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       const basePrompt = plan.source !== 'template' && plan.characters && plan.environment && openingLine
         ? buildImagePrompt({ ...plan, opening: openingLine })
         : plan.imagePrompt;
-      const effectivePrompt = revisionNote
-        ? `${basePrompt}\nVisual framing refinement for this opening photograph (keep the same identities, room, and static time-zero state without adding any cue or speech): ${revisionNote}`
+      const effectiveRevision = revisionNote ? await translateVisualNote(revisionNote, req, 500) : null;
+      const effectivePrompt = effectiveRevision
+        ? `${basePrompt}\nApply this visual framing refinement while keeping all scene targets and static time-zero state: ${effectiveRevision}`
         : basePrompt;
       let bytes, usage, origin;
       if (imageProvider === 'openai') {
@@ -1018,13 +1056,14 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       fs.mkdirSync(path.dirname(framePath), { recursive: true });
       const frameBytes = await extractLastFrame(claimed.sourcePath, framePath, ffmpeg);
       const childId = randomUUID();
+      const englishContinuation = await translateVisualNote(continuationPrompt, req, 2000);
       const fullPrompt = [
         `Continue seamlessly for ${seconds} seconds from the supplied opening image (the exact final frame of the preceding continuous shot).`,
         `Characters: ${claimed.characters}`,
         `Room background: ${claimed.roomBackground || claimed.environment}`,
         WIDE_FRAMING,
         'Real-time 24fps documentary motion at brisk, ordinary everyday speed — never slow motion, never frozen poses. Keep all visible participants naturally alive with subtle blinking, gaze, posture and hand movements. Start from the exact object positions, counts, and open/closed states in the supplied final frame without erasing, cloning, or flipping any prop.',
-        `Next scene action: ${continuationPrompt}`,
+        `Next scene action: ${englishContinuation}`,
         SOUND_RULE,
       ].join('\n');
       const child = service.create(req.videoOwner, {
