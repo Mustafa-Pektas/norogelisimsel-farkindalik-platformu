@@ -368,7 +368,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     requireValue(bytes.length > 0 && bytes.length <= 8 * 1024 * 1024, 'guided_image_missing');
     return { bytes, usage: null };
   }
-  const TURKISH_NOTE_RE = /[çğıöşüÇĞİÖŞÜİ]|\b(ve|ile|bir|daha|olsun|kalsın|koy|al|çek|çocuk|anne|baba|anneanne|teyze|dede|masa|halı|oyuncak|yakın|uzak|sağ|sol|önünde|arkasında|kenar|kadraj|gülümse|bırak|ver)\b/i;
+  const TURKISH_NOTE_RE = /[çğıöşüÇĞİÖŞÜİ]|\b(ve|ile|bir|daha|olsun|kalsın|koy|çek|çocuk|anne|baba|anneanne|teyze|dede|masa|halı|oyuncak|kova|bardak|yakın|uzak|geri|sağ|sol|önünde|arkasında|kenar|kadraj|kamera|gülümse|bırak|ver)\b/i;
   const retryableGeminiError = err => {
     const code = err?.code || '';
     return ['guided_gemini_http_429', 'guided_gemini_http_500', 'guided_gemini_http_502',
@@ -387,16 +387,24 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
           headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: promptModel, messages: [
             { role: 'system', content: instruction }, { role: 'user', content: note },
-          ], max_tokens: 180 }),
+          ], max_tokens: 450 }),
         });
         if (res.ok) translated = (await res.json()).choices?.[0]?.message?.content;
       } else if (promptProvider === 'gemini') {
-        const res = await google(promptModel, {
-          systemInstruction: { parts: [{ text: instruction }] },
-          contents: [{ parts: [{ text: note }] }],
-          generationConfig: { maxOutputTokens: 220, thinkingConfig: { thinkingBudget: 0 } },
-        }, req);
-        translated = res.parts.map(part => part.text ?? '').join('');
+        const candidates = [promptModel, ...promptFallbackModels.filter(m => m !== promptModel)];
+        for (const candidateModel of candidates) {
+          try {
+            const res = await google(candidateModel, {
+              systemInstruction: { parts: [{ text: instruction }] },
+              contents: [{ parts: [{ text: note }] }],
+              generationConfig: { maxOutputTokens: 450, thinkingConfig: { thinkingBudget: 0 } },
+            }, req);
+            translated = res.parts.map(part => part.text ?? '').join('');
+            break;
+          } catch (err) {
+            if (!retryableGeminiError(err)) break;
+          }
+        }
       }
       const clean = sanitizeNote(translated, maxOut);
       return clean || note;
@@ -674,7 +682,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       const completedAt = lastOp?.data?.completedAt || lastOp?.data?.inspection?.checkedAt || null;
       const opElapsedMs = lastOp?.data?.elapsedMs ?? (startedAt && completedAt ? Math.max(0, completedAt - startedAt) : null);
       const totalElapsedMs = guided.autoChain?.totalElapsedMs
-        ? guided.autoChain.totalElapsedMs + (guided.autoChain.status === 'running' ? 0 : 0)
+        ? guided.autoChain.totalElapsedMs + (guided.autoChain.status === 'running' && opElapsedMs ? opElapsedMs : 0)
         : opElapsedMs;
       items.push({
         id: latestSnap.id,
@@ -904,7 +912,25 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       service.approve(req.videoOwner, quote.id, quote.fingerprint);
       opId = quote.id;
     }
-    await service.submit(req.videoOwner, opId);
+    const submitted = await service.submit(req.videoOwner, opId);
+    // If a failed segment in an auto-chain is explicitly retried and accepted by the provider,
+    // resume the stopped chain so subsequent segments continue seamlessly after this segment finishes.
+    const existingChain = p.context.guided.autoChain;
+    if (retry && submitted.state === 'RUNNING' &&
+        existingChain?.status === 'stopped' && existingChain?.stopReason === 'segment_provider_failed') {
+      const rootId = existingChain.rootProjectId || p.id;
+      service.tx(() => {
+        for (const pid of new Set([rootId, p.id])) {
+          const target = service.project(pid, req.videoOwner);
+          if (target.context?.guided?.autoChain?.status === 'stopped' &&
+              target.context.guided.autoChain.stopReason === 'segment_provider_failed') {
+            target.context.guided.autoChain.status = 'running';
+            delete target.context.guided.autoChain.stopReason;
+            service.save(target);
+          }
+        }
+      });
+    }
     return service.snapshot(req.videoOwner, p.id);
   }));
   app.post(`${prefix}/guided/projects/:id/segment-review`, route(async req => {

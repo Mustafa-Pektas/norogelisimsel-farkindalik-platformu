@@ -969,6 +969,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                       final st = item['state'] as String? ?? '';
                       final statusLabel = item['chainStatus'] == 'reviewing'
                           ? 'Parça onayı bekliyor'
+                          : item['chainStatus'] == 'running'
+                          ? 'Üretiliyor'
                           : switch (st) {
                               'ACCEPTED' || 'COMPLETED' => 'Onaylandı',
                               'REVIEW_REQUIRED' => 'Hazır',
@@ -981,6 +983,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                             };
                       final statusColor = item['chainStatus'] == 'reviewing'
                           ? AppColors.amber
+                          : item['chainStatus'] == 'running'
+                          ? AppColors.primary
                           : switch (st) {
                               'ACCEPTED' ||
                               'COMPLETED' ||
@@ -1646,12 +1650,19 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                         TextButton.icon(
                           onPressed: busy
                               ? null
-                              : () => setState(() {
-                                  _id = null;
-                                  _project = null;
-                                  _error = null;
-                                  _revisionNote.clear();
-                                }),
+                              : () {
+                                  _timer?.cancel();
+                                  _elapsedTicker?.cancel();
+                                  _elapsedTicker = null;
+                                  setState(() {
+                                    _id = null;
+                                    _project = null;
+                                    _error = null;
+                                    _cachedImageKey = null;
+                                    _cachedImageFuture = null;
+                                    _revisionNote.clear();
+                                  });
+                                },
                           icon: const Icon(Icons.add_rounded, size: 18),
                           label: const Text('Yeni çalışma başlat'),
                         ),

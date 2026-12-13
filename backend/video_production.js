@@ -432,7 +432,17 @@ class VideoProduction {
       if (op.quote.context?.guided?.plan?.contractVersion === 2) {
         const targets = op.quote.context.guided.plan.cues;
         const findings = Array.isArray(evidence.behaviorFindings) ? evidence.behaviorFindings : [];
-        const ordered = targets.map(target => findings.find(f => f?.behaviorId === target.behaviorId));
+        const usedIndices = new Set();
+        const ordered = targets.map((target, idx) => {
+          if (!usedIndices.has(idx) && findings[idx]?.behaviorId === target.behaviorId) {
+            usedIndices.add(idx);
+            return findings[idx];
+          }
+          const foundIdx = findings.findIndex((f, j) => !usedIndices.has(j) && f?.behaviorId === target.behaviorId);
+          if (foundIdx < 0) return undefined;
+          usedIndices.add(foundIdx);
+          return findings[foundIdx];
+        });
         check(findings.length === targets.length && targets.every((target, i) => {
           const f = ordered[i];
           return f?.decision === 'matches' && Number.isFinite(f.start) && Number.isFinite(f.end) &&

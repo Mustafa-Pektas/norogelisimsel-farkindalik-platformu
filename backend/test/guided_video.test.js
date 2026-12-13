@@ -1211,15 +1211,16 @@ test('guided /plan falls back on transient Gemini 429 and /image auto-translates
       const body = JSON.parse(options.body);
       if (url.includes('gemini-primary-test:')) {
         const sysText = body.systemInstruction?.parts?.[0]?.text || '';
+        if (sysText.includes('Translate this short Turkish')) translateCalls++;
+        return new Response('rate limited', { status: 429 });
+      }
+      if (url.includes('gemini-fallback-test:')) {
+        const sysText = body.systemInstruction?.parts?.[0]?.text || '';
         if (sysText.includes('Translate this short Turkish')) {
-          translateCalls++;
           return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [
             { text: 'Pull camera back and move the blue bucket in front of the child.' },
           ] } }] });
         }
-        return new Response('rate limited', { status: 429 });
-      }
-      if (url.includes('gemini-fallback-test:')) {
         return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(plan) }] } }] });
       }
       falImagePrompts.push(body.contents[0].parts[0].text);
@@ -1247,7 +1248,7 @@ test('guided /plan falls back on transient Gemini 429 and /image auto-translates
   await call(`/guided/projects/${proj.id}/image`, {});
   assert.equal(translateCalls, 0);
 
-  // Turkish revision note triggers translation cleanly and stores user note.
+  // Turkish revision note falls back from 429 primary to fallback model cleanly and stores user note.
   const trImg = await call(`/guided/projects/${proj.id}/image`, {
     regenerate: true, revisionNote: 'Kamerayı biraz geri çek, mavi kova çocuğun önünde olsun.',
   });
@@ -1255,10 +1256,144 @@ test('guided /plan falls back on transient Gemini 429 and /image auto-translates
   assert.match(falImagePrompts[1], /Pull camera back and move the blue bucket in front of the child/);
   assert.equal(trImg.context.guided.imageRevisions[0], 'Kamerayı biraz geri çek, mavi kova çocuğun önünde olsun.');
 
-  // English revision note skips translation (zero extra LLM call).
+  // English revision note (including name "Al") skips translation (zero extra LLM call).
   await call(`/guided/projects/${proj.id}/image`, {
-    regenerate: true, revisionNote: 'Step camera slightly wider on the right edge.',
+    regenerate: true, revisionNote: 'Step camera slightly wider so Al stays inside the right edge.',
   });
   assert.equal(translateCalls, 1);
-  assert.match(falImagePrompts[2], /Step camera slightly wider on the right edge/);
+  assert.match(falImagePrompts[2], /Step camera slightly wider so Al stays inside/);
+});
+
+test('retrying a provider-failed segment resumes multi-segment autoChain and repeated behaviorIds pass researcher review', { skip: !tools }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guided-chain-retry-'));
+  const frame = path.join(dir, 'frame.png');
+  const segA = path.join(dir, 'segA.mp4');
+  const segB = path.join(dir, 'segB.mp4');
+  const ff = (...args) => execFileSync(tools.ffmpeg, ['-nostdin', '-v', 'error', '-y', ...args], { windowsHide: true });
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24:d=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-t', '25', segA);
+  ff('-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24:d=25', '-f', 'lavfi', '-i', 'sine=frequency=520:sample_rate=48000',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-t', '25', segB);
+  ff('-i', segA, '-frames:v', '1', frame);
+  const manifest = path.join(dir, 'manifest.json');
+  const now = Date.now();
+  fs.writeFileSync(manifest, JSON.stringify({ generate: {
+    endpoint: 'alibaba/happy-wan/image-to-video', schemaVerifiedAt: now, fallbackVerifiedAt: now,
+    outputMode: 'full', imageParameter: 'start_image_url', minSeconds: 2, maxSeconds: 45,
+    durationParameter: 'duration', resultPath: 'video.url', parameters: {},
+    schema: { type: 'object', required: ['duration', 'prompt', 'start_image_url'], properties: {
+      duration: { type: 'integer', minimum: 2, maximum: 45 }, prompt: { type: 'string' }, start_image_url: { type: 'string' },
+    } }, price: { bounded: true, currency: 'USD', basis: 'addedSeconds', estimateMinorPerUnit: 2,
+      ceilingMinorPerUnit: 2, pricedAt: now, expiresAt: now + 180000 },
+  } }));
+  const plan50 = {
+    duration: 50,
+    characters: 'Child at center, mother on right.',
+    roomBackground: 'Bright living room with rug.',
+    environment: 'Wooden blocks in front of child.',
+    opening: 'Child sits upright looking at blocks.',
+    cues: [
+      { behaviorId: 'D01', start: 4, end: 5, observeUntil: 16, target: 'mother', action: '', dialogue: 'Deniz', response: 'orient' },
+      { behaviorId: 'D02', start: 30, end: 31, observeUntil: 43, target: 'red ball', action: '', dialogue: 'Bak', response: 'orient' },
+    ],
+  };
+  const token = 'fixture-chain-retry-token-888';
+  let postCount = 0;
+  const app = express(); app.use(express.json());
+  const service = installVideoProduction(app, {
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ fixture: token }), VIDEO_PRODUCTION_DIR: dir, VIDEO_FAL_MANIFEST: manifest,
+    VIDEO_FFMPEG: tools.ffmpeg, VIDEO_FFPROBE: tools.ffprobe, VIDEO_GUIDED_GEMINI_ENABLED: 'true',
+    VIDEO_PROVIDER: 'fal', VIDEO_SOURCE_TRANSPORT: 'inline', VIDEO_EXTERNAL_NETWORK: 'true', VIDEO_GUIDED_LIVE: 'true',
+    VIDEO_FAL_ACCOUNT_ID: 'live-retry-chain', VIDEO_TOTAL_BUDGET_MINOR: '1000', VIDEO_IMAGE_COST_MINOR: '5',
+    VIDEO_IMAGE_PROVIDER: 'fal', VIDEO_IMAGE_MODEL: 'fal-ai/flux-2-pro',
+    GEMINI_API_KEY: 'gemini-test-fixture-key-123456', FAL_KEY: 'fal-test-fixture-key-123456',
+  }, {
+    geminiFetch: async (url) => {
+      const target = new URL(url);
+      if (target.host === 'fal.run') return Response.json({ images: [{ url: 'https://v3.fal.media/files/opening.png' }] });
+      if (target.host === 'v3.fal.media') return new Response(fs.readFileSync(frame), { headers: { 'content-type': 'image/png' } });
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(plan50) }] } }] });
+    },
+    falFetch: async (url, options = {}) => {
+      const target = new URL(url);
+      if (options.method === 'POST') {
+        postCount++;
+        return Response.json({ request_id: 'cr-' + postCount,
+          status_url: `https://queue.fal.run/cr-${postCount}/status`,
+          response_url: `https://queue.fal.run/cr-${postCount}/result` });
+      }
+      if (target.pathname.endsWith('/status')) {
+        // First attempt of segment 1 fails definitively; retry (cr-2) and segment 2 (cr-3) succeed.
+        return Response.json(target.pathname.includes('cr-1')
+          ? { status: 'COMPLETED', error: 'transient_runner_fail' }
+          : { status: 'COMPLETED' });
+      }
+      if (target.pathname.endsWith('/result')) {
+        const clip = target.pathname.includes('cr-3') ? 'segB.mp4' : 'segA.mp4';
+        return Response.json({ video: { url: `https://fixture.fal.media/${clip}` } });
+      }
+      return new Response(fs.readFileSync(target.pathname.endsWith('segB.mp4') ? segB : segA));
+    },
+  });
+  const srv = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => srv.once('listening', resolve));
+  t.after(() => { srv.close(); service.close(); });
+  const base = `http://127.0.0.1:${srv.address().port}/api/video-production`;
+  const call = async (route, body) => {
+    const r = await fetch(base + route, { method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(r.status, 200, `Expected 200 for ${route}, got ${r.status}`);
+    return r.json();
+  };
+  const proj = await call('/guided/projects', { request, seconds: 50, budgetMinor: 500 });
+  await call(`/guided/projects/${proj.id}/plan`, {});
+  await call(`/guided/projects/${proj.id}/image`, {});
+  await call(`/guided/projects/${proj.id}/produce`, {});
+  let snap = await call(`/projects/${proj.id}`);
+  const d1 = Date.now() + 20000;
+  while (snap.context.guided.autoChain.status === 'running' && Date.now() < d1) {
+    await new Promise(r => setTimeout(r, 300));
+    snap = await call(`/projects/${proj.id}`);
+  }
+  assert.equal(snap.context.guided.autoChain.status, 'stopped');
+  assert.equal(snap.context.guided.autoChain.stopReason, 'segment_provider_failed');
+
+  // Explicit retry reactivates autoChain so BOTH segment 1 and segment 2 complete cleanly.
+  await call(`/guided/projects/${proj.id}/produce`, { retry: true });
+  const d2 = Date.now() + 25000;
+  while (Date.now() < d2) {
+    snap = await call(`/projects/${proj.id}`);
+    if (snap.context.guided.autoChain.status === 'completed') break;
+    await new Promise(r => setTimeout(r, 300));
+  }
+  assert.equal(snap.context.guided.autoChain.status, 'completed');
+  assert.equal(snap.context.guided.autoChain.segmentIds.length, 2);
+  assert.equal(postCount, 3);
+
+  // Repeated behaviorIds (as in 3x45 template mode) accept two distinct ordered behaviorFindings in researcher review.
+  const finalId = snap.context.guided.autoChain.latestProjectId;
+  const finalSnap = await call(`/projects/${finalId}`);
+  const finalOp = finalSnap.operations.at(-1);
+  // Simulate repeated D01 targets on the quote (as in template mode's two D01 trials).
+  const row = service.db.prepare('SELECT quote FROM operations WHERE id=?').get(finalOp.id);
+  const patchedQuote = JSON.parse(row.quote);
+  patchedQuote.context.guided.plan.cues = [
+    { behaviorId: 'D01', start: 4, end: 5, observeUntil: 16, target: 'mother', dialogue: 'Deniz' },
+    { behaviorId: 'D01', start: 30, end: 31, observeUntil: 43, target: 'mother', dialogue: 'Deniz' },
+  ];
+  service.db.exec('DROP TRIGGER IF EXISTS immutable_quote');
+  service.db.prepare('UPDATE operations SET quote=? WHERE id=?').run(JSON.stringify(patchedQuote), finalOp.id);
+  const reviewed = await call(`/operations/${finalOp.id}/review`, {
+    accept: true, inspectionId: finalOp.data.inspection.id, note: 'Repeated D01 verified',
+    confidence: 0.9, behaviorMatches: true, orderMatches: true, charactersMatch: true,
+    environmentMatches: true, audioRelationMatches: true,
+    technicalReview: { noRepetition: true, continuousTimeline: true, transitionMatches: true },
+    observed: { positions: { description: 'ok' }, continuity: 'ok', completedEvents: [finalOp.quote.eventId] },
+    timestamps: [{ eventId: finalOp.quote.eventId, start: 25, end: 49, finding: 'ok' }],
+    behaviorFindings: [
+      { behaviorId: 'D01', decision: 'matches', start: 5, end: 10, note: 'First call orient' },
+      { behaviorId: 'D01', decision: 'matches', start: 31, end: 36, note: 'Second call orient' },
+    ],
+  });
+  assert.equal(reviewed.state, 'COMPLETED');
 });

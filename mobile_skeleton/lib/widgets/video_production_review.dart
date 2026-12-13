@@ -129,16 +129,19 @@ class _VideoProductionReviewState extends State<VideoProductionReview> {
   void initState() {
     super.initState();
     final draft = widget.initialReview;
-    final savedFindings = {
-      for (final finding in draft?['behaviorFindings'] as List? ?? [])
-        if (finding is Map) finding['behaviorId']: finding,
-    };
-    _behaviorFindings = widget.behaviorTargets
-        .map(
-          (target) =>
-              _BehaviorFinding(target, savedFindings[target['behaviorId']]),
-        )
-        .toList();
+    final savedQueues = <String, List<Map>>{};
+    for (final finding in draft?['behaviorFindings'] as List? ?? []) {
+      if (finding is Map && finding['behaviorId'] is String) {
+        savedQueues
+            .putIfAbsent(finding['behaviorId'] as String, () => [])
+            .add(finding);
+      }
+    }
+    _behaviorFindings = widget.behaviorTargets.map((target) {
+      final queue = savedQueues[target['behaviorId']];
+      final saved = queue != null && queue.isNotEmpty ? queue.removeAt(0) : null;
+      return _BehaviorFinding(target, saved);
+    }).toList();
     if (draft != null) {
       _positions.text =
           '${draft['observed']?['positions']?['description'] ?? ''}';
