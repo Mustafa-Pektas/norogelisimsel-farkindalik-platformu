@@ -134,11 +134,16 @@ test('compilePlan separates roomBackground in continuations, rejects frozen pose
   assert.ok(compiled.segments[1].videoPrompt.split(/\s+/).length <= 580, `seg1 too long: ${compiled.segments[1].videoPrompt.split(/\s+/).length} words`);
   assert.match(compiled.segments[0].videoPrompt, /Quiet play at 22–25 s: Father turns one page/);
   assert.match(compiled.segments[1].videoPrompt, /Quiet play at 23–26 s: Father closes the book/);
-  // Frozen/robotic pose wording is rejected at plan compile time.
+  // Frozen/robotic pose wording and opposite-table 90-degree side-profile seating are rejected at plan compile time.
   assert.throws(
     () => compilePlan({ ...twoAdultPlan, opening: 'Father sits motionless like a statue on the left.' }, request, 90),
     /guided_plan_invalid/,
   );
+  assert.throws(
+    () => compilePlan({ ...twoAdultPlan, characters: 'Father sits opposite his toddler son across the oak table.' }, request, 90),
+    /guided_plan_invalid/,
+  );
+  assert.match(compiled.imagePrompt, /open-V three-quarter seating angled forward toward the camera/i);
   // Non-D01/D02 cards cannot leak shorthand response codes ('orient'/'remain'/'unclear').
   assert.throws(
     () => compilePlan({
