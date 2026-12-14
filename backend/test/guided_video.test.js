@@ -106,8 +106,13 @@ test('compilePlan separates roomBackground in continuations, rejects frozen pose
   // Segment 1 & opening still include initial prop placements + unobstructed reachability + matte non-backlit framing.
   assert.match(compiled.imagePrompt, /closed clear box on the low shelf/);
   assert.match(compiled.imagePrompt, /unobstructed foreground right in front of the child/);
-  assert.match(compiled.imagePrompt, /palm-sized \(5–6 cm\)/);
-  assert.match(compiled.imagePrompt, /never place a bright window/);
+  assert.match(compiled.imagePrompt, /palm-sized \(5–6 cm\) pieces smaller than the child's hand/);
+  assert.match(compiled.imagePrompt, /solid matte rear wall/);
+  assert.doesNotMatch(compiled.imagePrompt, /\bwindow\b/i);
+  assert.match(compiled.segments[0].videoPrompt, /stays firmly resting in its fixed spot under gravity/i);
+  assert.match(compiled.segments[0].videoPrompt, /never flip any prop upside down/i);
+  assert.match(compiled.segments[0].videoPrompt, /0–6 s: Natural everyday play begins right from the opening frame/);
+  assert.match(compiled.segments[0].videoPrompt, /25–45 s: Calm, steady natural play continues/);
   assert.match(compiled.segments[0].videoPrompt, /never freezing hands motionless on knees/i);
   assert.match(compiled.segments[0].videoPrompt, /never picking up a different cue's untouched prop ahead of schedule/i);
   assert.match(compiled.segments[0].videoPrompt, /Never clone, duplicate, split, merge, warp, or erase any prop/i);
@@ -1181,6 +1186,7 @@ test('compilePlan requires spoken Turkish dialogue for D08, enforces stepped-bac
     { text: 'Bak', start: 23.2, end: 23.6, confidence: 0.82 },
     { text: 'hayır', start: 30.0, end: 30.5, confidence: 0.88 },
     { text: 'kek,', start: 89.78, end: 89.78, confidence: 0.96 },
+    { text: 'kek.', start: 89.78, end: 89.82, confidence: 0.97 },
     { text: '-5 adet', start: 130.66, end: 130.66, confidence: 0.91 },
   ], [
     { behaviorId: 'D01', start: 5, end: 6, dialogue: 'Zeynep' },
@@ -1237,8 +1243,9 @@ test('compilePlan requires spoken Turkish dialogue for D08, enforces stepped-bac
   assert.match(lively180.segments[1].videoPrompt, /firmly resting, immovable yellow duck on the right corner of the kitchen shelf/);
   assert.match(lively180.segments[1].videoPrompt, /never rolls, wobbles, or shifts on its own/i);
   assert.match(lively180.segments[0].videoPrompt, /genuinely alive and expressive/i);
-  assert.match(lively180.segments[0].videoPrompt, /natural everyday playroom ambience/i);
-  assert.match(lively180.segments[0].videoPrompt, /imaginary water\/pouring sounds/i);
+  assert.match(lively180.segments[0].videoPrompt, /natural everyday room acoustics/i);
+  assert.match(lively180.segments[0].videoPrompt, /One continuous static camera shot: no cuts/i);
+  assert.doesNotMatch(lively180.segments[0].videoPrompt, /water|pouring/i);
   assert.match(lively180.segments[0].videoPrompt, /warm, clear everyday Turkish/i);
   assert.match(lively180.segments[3].videoPrompt, /Beat 14:/);
 });
@@ -1323,11 +1330,12 @@ test('guided /plan falls back on transient Gemini 429 and /image auto-translates
   await call(`/guided/projects/${proj.id}/image`, {});
   assert.equal(translateCalls, 0);
 
-  // Turkish revision note falls back from 429 primary to fallback model cleanly and stores user note.
+  // Turkish revision note falls back from 429 primary to fallback model cleanly, front-loads in FLUX prompt, and stores user note.
   const trImg = await call(`/guided/projects/${proj.id}/image`, {
     regenerate: true, revisionNote: 'Kamerayı biraz geri çek, mavi kova çocuğun önünde olsun.',
   });
   assert.equal(translateCalls, 1);
+  assert.ok(falImagePrompts[1].startsWith('Visual framing refinement'), falImagePrompts[1].slice(0, 80));
   assert.match(falImagePrompts[1], /Pull camera back and move the blue bucket in front of the child/);
   assert.equal(trImg.context.guided.imageRevisions[0], 'Kamerayı biraz geri çek, mavi kova çocuğun önünde olsun.');
 

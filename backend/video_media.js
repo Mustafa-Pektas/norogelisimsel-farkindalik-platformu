@@ -42,7 +42,7 @@ async function inspectMedia(file, { ffmpeg, ffprobe }) {
 
 const TRANSCRIPT_MIN_CONFIDENCE = 0.20;
 const UNEXPECTED_MIN_CONFIDENCE = 0.25;
-const MIN_WORD_DURATION_SECONDS = 0.04;
+const MIN_WORD_DURATION_SECONDS = 0.05;
 
 function summarizeTranscriptWords(words, spoken) {
   const normalize = value => value.toLocaleLowerCase('tr').normalize('NFC').match(/[\p{L}\p{N}]+/gu) || [];
