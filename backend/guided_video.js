@@ -321,12 +321,12 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     service.save(current);
     return current;
   });
-  async function google(model, data, req) {
+  async function google(model, data, req, timeoutMs = 85000) {
     const key = providerKeyFor('gemini', req);
     requireValue(env.VIDEO_GUIDED_GEMINI_ENABLED === 'true' && key, 'guided_gemini_disabled');
     requireValue(/^[a-zA-Z0-9.-]+$/.test(model), 'guided_model_invalid');
     const response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(85000),
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
       headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(data),
     });
     requireValue(response.ok, `guided_gemini_http_${response.status}`);
@@ -434,7 +434,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
               systemInstruction: { parts: [{ text: instruction }] },
               contents: [{ parts: [{ text: note }] }],
               generationConfig: { maxOutputTokens: 450, thinkingConfig: { thinkingBudget: 0 } },
-            }, req);
+            }, req, 15000);
             translated = res.parts.map(part => part.text ?? '').join('');
             break;
           } catch (err) {
@@ -809,6 +809,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
         ({ text, usage } = await openaiPrompt(promptModel, systemText, userText, req));
       } else {
         const candidates = [promptModel, ...promptFallbackModels.filter(m => m !== promptModel)];
+        const perModelTimeoutMs = candidates.length > 1 ? 28000 : 85000;
         let response, lastError;
         for (const candidateModel of candidates) {
           try {
@@ -817,7 +818,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
               contents: [{ parts: [{ text: userText }] }],
               generationConfig: { responseMimeType: 'application/json', responseJsonSchema: geminiSchema,
                 maxOutputTokens: 5500, thinkingConfig: { thinkingBudget: 512 } },
-            }, req);
+            }, req, perModelTimeoutMs);
             usedModel = candidateModel;
             lastError = null;
             break;

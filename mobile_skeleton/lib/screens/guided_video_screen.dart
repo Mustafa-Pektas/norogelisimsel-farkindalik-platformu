@@ -558,7 +558,11 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   void _schedulePoll() {
     final op = _operation;
     final chainRunning = _autoChain?['status'] == 'running';
+    final guided = _project?['context']?['guided'] as Map?;
+    final stageRunning =
+        guided?['planState'] == 'running' || guided?['image'] == 'running';
     if (!chainRunning &&
+        !stageRunning &&
         (op == null || !['RUNNING', 'CHECKING'].contains(op['state']))) {
       return;
     }
@@ -573,7 +577,11 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     }
     final op = _operation;
     final chainRunning = _autoChain?['status'] == 'running';
+    final guided = _project?['context']?['guided'] as Map?;
+    final stageRunning =
+        guided?['planState'] == 'running' || guided?['image'] == 'running';
     if (!chainRunning &&
+        !stageRunning &&
         (op == null || !['RUNNING', 'CHECKING'].contains(op['state']))) {
       return;
     }
@@ -1637,6 +1645,12 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                                     _preparePlan,
                                   ),
                             child: const Text('Sahne Planını Hazırla'),
+                          ),
+                        if (_project != null && guided?['planState'] == 'running' && !busy)
+                          OutlinedButton.icon(
+                            onPressed: () => _work('Durum yenileniyor…', _readProject),
+                            icon: const Icon(Icons.sync_rounded, size: 18),
+                            label: const Text('Plan durumunu yenile'),
                           ),
                         if (_canRetryStage(guided, 'planState'))
                           OutlinedButton.icon(
