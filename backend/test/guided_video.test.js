@@ -1172,7 +1172,7 @@ test('compilePlan requires spoken Turkish dialogue for D08, enforces stepped-bac
     /guided_instruction_call_invalid/,
   );
 
-  // Whisper silence-hallucination filter: keep soft expected cues, drop ultra-low-confidence noise, keep real unexpected speech.
+  // Whisper silence-hallucination filter: keep soft expected cues, drop ultra-low-confidence noise and zero-duration silence tails, keep real unexpected speech.
   const audio = summarizeTranscriptWords([
     { text: '1 .5', start: 1.0, end: 1.4, confidence: 0.037 },
     { text: 'cm', start: 1.4, end: 1.6, confidence: 0.04 },
@@ -1180,6 +1180,8 @@ test('compilePlan requires spoken Turkish dialogue for D08, enforces stepped-bac
     { text: 'abone', start: 12.0, end: 12.5, confidence: 0.14 },
     { text: 'Bak', start: 23.2, end: 23.6, confidence: 0.82 },
     { text: 'hayır', start: 30.0, end: 30.5, confidence: 0.88 },
+    { text: 'kek,', start: 89.78, end: 89.78, confidence: 0.96 },
+    { text: '-5 adet', start: 130.66, end: 130.66, confidence: 0.91 },
   ], [
     { behaviorId: 'D01', start: 5, end: 6, dialogue: 'Zeynep' },
     { behaviorId: 'D02', start: 23, end: 25, dialogue: 'Bak' },
@@ -1213,6 +1215,32 @@ test('compilePlan requires spoken Turkish dialogue for D08, enforces stepped-bac
   assert.equal(boundarySegs.length, 2);
   assert.doesNotMatch(boundarySegs[0].videoPrompt, /calm sip of tea/);
   assert.match(boundarySegs[1].videoPrompt, /Quiet play at 0–2 s: Aunt takes a calm sip of tea\./);
+
+  // D02 immovable-target lock, lively everyday ambience (no imaginary water sounds), and >12 ambientBeats across 180s.
+  const lively180 = compilePlan({
+    duration: 180,
+    characters: 'Toddler at center-front, father on left, mother on right.',
+    roomBackground: 'Warm kitchen nook with wooden shelf on far wall.',
+    environment: 'Red toy car in front of child; yellow duck on right corner of kitchen shelf.',
+    opening: 'Child sits upright playing with the red toy car while father and mother watch warmly.',
+    cues: [
+      { behaviorId: 'D01', start: 5, end: 6, observeUntil: 16, target: 'father', action: '', dialogue: 'Kaan', response: 'orient' },
+      { behaviorId: 'D02', start: 50, end: 52, observeUntil: 63, target: 'yellow duck on the right corner of the kitchen shelf', action: '', dialogue: 'Bak', response: 'orient' },
+    ],
+    ambientBeats: Array.from({ length: 14 }, (_, i) => {
+      const start = i < 2 ? 20 + i * 8 : 70 + (i - 2) * 8;
+      return { start, end: start + 3, action: `Beat ${i + 1}: parent shifts posture and follows play warmly.` };
+    }),
+  }, request, 180);
+  assert.equal(lively180.segments.length, 4);
+  assert.equal(lively180.ambientBeats.length, 14);
+  assert.match(lively180.segments[1].videoPrompt, /firmly resting, immovable yellow duck on the right corner of the kitchen shelf/);
+  assert.match(lively180.segments[1].videoPrompt, /never rolls, wobbles, or shifts on its own/i);
+  assert.match(lively180.segments[0].videoPrompt, /genuinely alive and expressive/i);
+  assert.match(lively180.segments[0].videoPrompt, /natural everyday playroom ambience/i);
+  assert.match(lively180.segments[0].videoPrompt, /imaginary water\/pouring sounds/i);
+  assert.match(lively180.segments[0].videoPrompt, /warm, clear everyday Turkish/i);
+  assert.match(lively180.segments[3].videoPrompt, /Beat 14:/);
 });
 
 test('downloadMedia removes partial temp file when stream fails mid-download', async () => {

@@ -42,18 +42,21 @@ async function inspectMedia(file, { ffmpeg, ffprobe }) {
 
 const TRANSCRIPT_MIN_CONFIDENCE = 0.20;
 const UNEXPECTED_MIN_CONFIDENCE = 0.25;
+const MIN_WORD_DURATION_SECONDS = 0.04;
 
 function summarizeTranscriptWords(words, spoken) {
   const normalize = value => value.toLocaleLowerCase('tr').normalize('NFC').match(/[\p{L}\p{N}]+/gu) || [];
+  const hasRealSpan = w => Number.isFinite(w.start) && Number.isFinite(w.end) && (w.end - w.start) >= MIN_WORD_DURATION_SECONDS;
   const tokens = words.flatMap(w => normalize(w.text).map(token => ({ ...w, token })));
   const expectedTokens = new Set(spoken.flatMap(c => normalize(c.dialogue)));
   const displayWords = words.filter(w => {
     const parts = normalize(w.text);
     if (!parts.length) return false;
-    return w.confidence >= TRANSCRIPT_MIN_CONFIDENCE || parts.some(token => expectedTokens.has(token));
+    if (parts.some(token => expectedTokens.has(token))) return true;
+    return hasRealSpan(w) && w.confidence >= TRANSCRIPT_MIN_CONFIDENCE;
   });
   const unexpectedWords = words
-    .filter(w => w.confidence >= UNEXPECTED_MIN_CONFIDENCE && normalize(w.text).some(token => !expectedTokens.has(token)))
+    .filter(w => hasRealSpan(w) && w.confidence >= UNEXPECTED_MIN_CONFIDENCE && normalize(w.text).some(token => !expectedTokens.has(token)))
     .slice(0, 20);
   return {
     transcript: displayWords.map(w => w.text).join(' '),
