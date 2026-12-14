@@ -70,6 +70,8 @@ class GuidedVideoScreen extends StatefulWidget {
         'Başlangıç görseli alınamadı. Tekrar üretebilir veya galeriden yükleyebilirsiniz.',
       'guided_gemini_incomplete' =>
         'Sahne planı yarıda kaldı. Planı yeniden hazırlayabilirsiniz.',
+      'guided_gemini_timeout' =>
+        'Sahne planlayıcı yapay zekâ sunucusu yoğunluk nedeniyle zaman aşımına uğradı. Kısa süre sonra yeniden deneyin.',
       'guided_model_invalid' => 'Sunucudaki yapay zekâ model ayarı geçersiz.',
       'guided_project_required' =>
         'Bu işlem yalnızca aktif bir senaryo video çalışmasında kullanılabilir.',
@@ -467,7 +469,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
             headers: {...headers, 'Content-Type': 'application/json'},
             body: jsonEncode(body),
           );
-    return _decode(await request.timeout(const Duration(seconds: 100)));
+    return _decode(await request.timeout(const Duration(seconds: 150)));
   }
 
   Future<String> _storageKey() async =>

@@ -325,10 +325,16 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     const key = providerKeyFor('gemini', req);
     requireValue(env.VIDEO_GUIDED_GEMINI_ENABLED === 'true' && key, 'guided_gemini_disabled');
     requireValue(/^[a-zA-Z0-9.-]+$/.test(model), 'guided_model_invalid');
-    const response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-      headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(data),
-    });
+    let response;
+    try {
+      response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+        headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError' || err?.name === 'TimeoutError') requireValue(false, 'guided_gemini_timeout');
+      throw err;
+    }
     requireValue(response.ok, `guided_gemini_http_${response.status}`);
     const result = await response.json();
     const candidate = result.candidates?.[0];
@@ -405,11 +411,22 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     return { bytes, usage: null };
   }
   const TURKISH_NOTE_RE = /[çğıöşüÇĞİÖŞÜİ]|\b(ve|ile|bir|daha|olsun|kalsın|koy|çek|çocuk|anne|baba|anneanne|teyze|dede|masa|halı|oyuncak|kova|bardak|yakın|uzak|geri|sağ|sol|önünde|arkasında|kenar|kadraj|kamera|gülümse|bırak|ver)\b/i;
+  const geminiCooldownUntil = new Map();
+  const GEMINI_COOLDOWN_MS = 3 * 60 * 1000;
   const retryableGeminiError = err => {
     const code = err?.code || '';
     return ['guided_gemini_http_429', 'guided_gemini_http_500', 'guided_gemini_http_502',
-      'guided_gemini_http_503', 'guided_gemini_http_504', 'guided_gemini_incomplete'].includes(code) ||
+      'guided_gemini_http_503', 'guided_gemini_http_504', 'guided_gemini_incomplete',
+      'guided_gemini_timeout'].includes(code) ||
       err?.name === 'AbortError' || err?.name === 'TimeoutError';
+  };
+  const shouldCooldownGemini = err => ['guided_gemini_timeout', 'guided_gemini_http_503', 'guided_gemini_http_504'].includes(err?.code || '');
+  const orderGeminiCandidates = models => {
+    const now = Date.now();
+    return [
+      ...models.filter(m => (geminiCooldownUntil.get(m) || 0) <= now),
+      ...models.filter(m => (geminiCooldownUntil.get(m) || 0) > now),
+    ];
   };
   async function translateVisualNote(note, req, maxOut = 500) {
     if (!note || !TURKISH_NOTE_RE.test(note) || !aiStageEnabled(promptProvider, req)) return note;
@@ -427,7 +444,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
         });
         if (res.ok) translated = (await res.json()).choices?.[0]?.message?.content;
       } else if (promptProvider === 'gemini') {
-        const candidates = [promptModel, ...promptFallbackModels.filter(m => m !== promptModel)];
+        const candidates = orderGeminiCandidates([promptModel, ...promptFallbackModels.filter(m => m !== promptModel)]);
         for (const candidateModel of candidates) {
           try {
             const res = await google(candidateModel, {
@@ -435,9 +452,11 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
               contents: [{ parts: [{ text: note }] }],
               generationConfig: { maxOutputTokens: 450, thinkingConfig: { thinkingBudget: 0 } },
             }, req, 15000);
+            geminiCooldownUntil.delete(candidateModel);
             translated = res.parts.map(part => part.text ?? '').join('');
             break;
           } catch (err) {
+            if (shouldCooldownGemini(err)) geminiCooldownUntil.set(candidateModel, Date.now() + GEMINI_COOLDOWN_MS);
             if (!retryableGeminiError(err)) break;
           }
         }
@@ -808,22 +827,27 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       if (promptProvider === 'openai') {
         ({ text, usage } = await openaiPrompt(promptModel, systemText, userText, req));
       } else {
-        const candidates = [promptModel, ...promptFallbackModels.filter(m => m !== promptModel)];
-        const perModelTimeoutMs = candidates.length > 1 ? 28000 : 85000;
+        const candidates = orderGeminiCandidates([promptModel, ...promptFallbackModels.filter(m => m !== promptModel)]);
         let response, lastError;
-        for (const candidateModel of candidates) {
+        for (let i = 0; i < candidates.length; i++) {
+          const candidateModel = candidates[i];
+          const isLast = i === candidates.length - 1;
+          // Fast failover (20s) on earlier models while giving the final fallback a full 65s for JSON completion.
+          const timeoutMs = candidates.length === 1 ? 85000 : (isLast ? 65000 : 20000);
           try {
             response = await google(candidateModel, {
               systemInstruction: { parts: [{ text: systemText }] },
               contents: [{ parts: [{ text: userText }] }],
               generationConfig: { responseMimeType: 'application/json', responseJsonSchema: geminiSchema,
                 maxOutputTokens: 5500, thinkingConfig: { thinkingBudget: 512 } },
-            }, req, perModelTimeoutMs);
+            }, req, timeoutMs);
+            geminiCooldownUntil.delete(candidateModel);
             usedModel = candidateModel;
             lastError = null;
             break;
           } catch (err) {
             lastError = err;
+            if (shouldCooldownGemini(err)) geminiCooldownUntil.set(candidateModel, Date.now() + GEMINI_COOLDOWN_MS);
             if (!retryableGeminiError(err)) throw err;
           }
         }
