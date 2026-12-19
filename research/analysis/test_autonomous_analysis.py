@@ -5,6 +5,7 @@ import unittest
 
 import numpy as np
 
+from research.analysis.annotated_video import render_annotated_video
 from research.analysis.audio_events import (
     SpeechStimulus,
     WordToken,
@@ -652,6 +653,30 @@ class TestPaGEGazeVerification(unittest.TestCase):
         res_f = child_gaze_d02_targets(g_finger, pt, adult_index=0, arm="sol", trigger_s=1.0, window_s=5.0)
         self.assertIsNone(res_f["hedefe_ilk_bakis_s"])
         self.assertTrue(res_f["yalniz_parmaga_bakti"])
+
+    def test_render_annotated_video_produces_h264_mp4(self):
+        import os, tempfile, av, cv2
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, "src.mp4")
+            out = os.path.join(td, "annotated.mp4")
+            vw = cv2.VideoWriter(src, cv2.VideoWriter_fourcc(*"mp4v"), 12.0, (480, 270))
+            for _ in range(24):
+                vw.write(np.full((270, 480, 3), 90, dtype=np.uint8))
+            vw.release()
+            c_obs = [FaceObservation(i, i / 12.0, (0.35, 0.35, 0.50, 0.55), 55.0, yaw_deg=20.0, pitch_deg=-5.0) for i in range(24)]
+            child = PersonTrack("child", "child", (0.35, 0.35, 0.50, 0.55), c_obs, 24)
+            tr = SceneTrackingResult("ok", "test", 480, 270, 12.0, 2.0, 4.0, 24, child, [], [child])
+            gaze = self._make_gaze(8, 4.0, [(320, 120)] * 8)
+            fake_res = {
+                "speech": {"stimuli": [{"card_id": "D01", "text": "Mert", "start_s": 0.4, "end_s": 0.8, "onset_status": "refined", "onset_shift_ms": 200}]},
+                "findings": [{"code": "D01", "name": "İsme Tepki Verme", "status": "observed", "start_s": 0.4, "end_s": 1.8, "latency_s": 0.6, "metrics": {}}],
+            }
+            p = render_annotated_video(src, tr, fake_res, out, gaze_tracks=gaze)
+            self.assertTrue(p.is_file())
+            self.assertGreater(p.stat().st_size, 1000)
+            with av.open(str(p)) as c:
+                self.assertEqual(len(c.streams.video), 1)
+                self.assertEqual(c.streams.video[0].codec_context.name, "h264")
 
 
 if __name__ == "__main__":

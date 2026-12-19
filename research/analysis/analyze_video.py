@@ -25,6 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from research.analysis.annotated_video import render_annotated_video
 from research.analysis.audio_events import SpeechStimulus, detect_call_speaker, extract_speech_events
 from research.analysis.evaluators import (
     CardFinding,
@@ -66,6 +67,7 @@ def run_autonomous_analysis(
     gaze_device: str = "auto",
     max_duration_s: float = DEFAULT_MAX_DURATION_S,
     review_sheet_path: Optional[str | Path] = None,
+    annotated_video_path: Optional[str | Path] = None,
 ) -> dict[str, Any]:
     """Tam otonom analiz hattını (ön doğrulama + kişi/yüz takibi + ASR + kart değerlendirme) çalıştırır."""
     t0 = time.perf_counter()
@@ -309,6 +311,20 @@ def run_autonomous_analysis(
         sheet = build_review_contact_sheet(video_path, tracking, result, review_sheet_path)
         result["review_sheet"] = str(sheet)
 
+    if annotated_video_path:
+        t_ann0 = time.perf_counter()
+        ann_out = render_annotated_video(
+            video_path,
+            tracking,
+            result,
+            annotated_video_path,
+            pose_tracks=pose_tracks,
+            gaze_tracks=gaze_tracks,
+        )
+        result["annotated_video"] = str(ann_out)
+        result["timings_s"]["annotated_video_s"] = round(time.perf_counter() - t_ann0, 2)
+        result["timings_s"]["total_s"] = round(time.perf_counter() - t0, 2)
+
     return result
 
 
@@ -342,6 +358,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--gaze-device", choices=("auto", "cuda", "cpu", "off"), default="auto", help="PaGE bakış hedefi cihazı")
     parser.add_argument("--output", default=None, help="Çıktı JSON dosya yolu")
     parser.add_argument("--review-sheet", default=None, help="Görsel doğrulama contact-sheet PNG çıktı yolu")
+    parser.add_argument("--annotated-video", default=None, help="Sesli işaretli analiz videosu MP4 çıktı yolu")
     parser.add_argument("--json-stdout", action="store_true", help="Tam JSON çıktısını stdout'a yaz")
     args = parser.parse_args(argv)
 
@@ -360,6 +377,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         gaze_device=args.gaze_device,
         max_duration_s=args.max_duration_s,
         review_sheet_path=args.review_sheet,
+        annotated_video_path=args.annotated_video,
     )
 
     if args.output:
