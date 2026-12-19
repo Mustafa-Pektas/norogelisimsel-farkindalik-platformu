@@ -8,7 +8,7 @@ import mediapipe as mp
 import numpy as np
 
 from .isaret import HANDS, Sample, observe_hand
-from .nesne import center, object_boxes
+from .nesne import BLUE, center, object_boxes, same_blue_position
 
 
 @dataclass(frozen=True)
@@ -71,10 +71,13 @@ def find_layout(capture, fps):
 
 
 class Observer:
-    def __init__(self, layout):
+    def __init__(self, layout, *, actor_id='adult'):
         self.layout = layout
+        self.actor_id = actor_id
         self.pose = self.hands = None
         self.models = ExitStack()
+        self.blue_reference = None
+        self.previous_blue = None
 
     def __enter__(self):
         with ExitStack() as stack:
@@ -88,19 +91,30 @@ class Observer:
     def __exit__(self, *error):
         return self.models.__exit__(*error)
 
-    def adult_pose(self, rgb):
+    def actor_pose(self, rgb, *, actor_id=None):
         height, width = rgb.shape[:2]
         split = self.layout.split_x
-        for left in (0, round(max(0, split - .04) * width)):
-            landmarks = self.pose.process(rgb[:, left:]).pose_landmarks
+        if (actor_id or self.actor_id) == 'child':
+            face_x, face_y = center(self.layout.child_face)
+            left_bound = max(0, face_x - .17)
+            right_bound = min(face_x + .15, split + .025)
+            crops = ((0, round(min(1, split + .13) * width)), (0, width))
+        else:
+            face_x, face_y = center(self.layout.adult_face)
+            left_bound = max(face_x - .15, split - .025)
+            right_bound = face_x + .17
+            crops = ((0, width), (round(max(0, split - .04) * width), width))
+
+        for left, right in crops:
+            landmarks = self.pose.process(rgb[:, left:right]).pose_landmarks
             if landmarks is None:
                 continue
-            points = np.array([(left + (width - left) * p.x, height * p.y, p.visibility)
+            points = np.array([(left + (right - left) * p.x, height * p.y, p.visibility)
                                for p in landmarks.landmark])
             x, y, visible = points[0]
             if (visible >= .45 and min(points[11, 2], points[12, 2]) >= .45
-                    and max(self.layout.adult_x - .15, split - .025) <= x / width <= self.layout.adult_x + .17
-                    and abs(y / height - self.layout.adult_y) <= .18):
+                    and left_bound <= x / width <= right_bound
+                    and abs(y / height - face_y) <= .18):
                 return points
         return None
 
@@ -135,9 +149,12 @@ class Observer:
 
     def observe(self, frame, frame_index, time_s):
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        points = self.adult_pose(rgb)
+        points = self.actor_pose(rgb)
+        adult_points = self.actor_pose(rgb, actor_id='adult') if self.actor_id == 'child' else points
         if points is None:
-            return Sample(frame_index, time_s, False, {})
+            objects = (self.observe_objects(frame, adult_points)
+                       if adult_points is not None or self.blue_reference is not None else {})
+            return Sample(frame_index, time_s, False, {}, objects)
         shoulder_span = np.linalg.norm(points[11, :2] - points[12, :2])
         hands = {hand: self.associated_hand(rgb, points[elbow], points[wrist], shoulder_span)
                  for hand, elbow, wrist in zip(HANDS, (13, 14), (15, 16))}
@@ -147,5 +164,19 @@ class Observer:
         ) < max(6, .08 * shoulder_span):
             # The same visible hand can fall in both wrist crops.
             hands = {}
-        objects = object_boxes(frame, points, self.layout.split_x, self.layout.adult_y + .10)
+        objects = self.observe_objects(frame, adult_points)
         return Sample(frame_index, time_s, True, hands, objects)
+
+    def observe_objects(self, frame, adult_points):
+        objects = object_boxes(frame, adult_points, self.layout.split_x, self.layout.adult_y + .10,
+                               self.blue_reference)
+        blue = objects.get(BLUE)
+        # Two nearby observations initialize the fixed object's identity. Every
+        # subsequent box still requires a matching visible blue component.
+        if blue is not None and (self.blue_reference is not None or (
+                self.previous_blue is not None and same_blue_position(self.previous_blue, blue))):
+            self.blue_reference = blue
+        self.previous_blue = blue
+        if self.actor_id == 'child':
+            return {BLUE: blue} if blue is not None else {}
+        return objects

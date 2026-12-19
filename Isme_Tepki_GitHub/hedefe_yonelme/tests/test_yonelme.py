@@ -4,10 +4,11 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
+from hedefe_yonelme.__main__ import summarize
 from hedefe_yonelme.bakis import (ADULT_FACE, analyze_gaze, evaluate_orientation, gaze_target,
-                                 observation_window)
+                                 observation_window, observe_face)
 from hedefe_yonelme.isaret import HandObservation, Sample
-from hedefe_yonelme.nesne import BLUE, RED, object_boxes, pointing_target, stable_objects
+from hedefe_yonelme.nesne import BLUE, RED, center, object_boxes, pointing_target, stable_objects
 
 
 POINT = HandObservation((2, 50), (5, 50), (10, 50), (1, 0))
@@ -48,6 +49,15 @@ class PointingTargetTest(unittest.TestCase):
         rows = sample_objects({})
         rows[1] = Sample(1, 1 / 12, True, {}, {BLUE: BLUE_BOX})
         self.assertTrue(all(not sample.objects for sample in stable_objects(rows)))
+
+    def test_fixed_blue_target_stays_attached_to_a_visible_component(self):
+        frame = np.full((320, 640, 3), 128, dtype=np.uint8)
+        cv2.rectangle(frame, (460, 203), (515, 249), (255, 0, 0), -1)
+        reference = object_boxes(frame, None, .21, .25)[BLUE]
+        cv2.rectangle(frame, (290, 203), (345, 249), (255, 0, 0), -1)
+        self.assertEqual(object_boxes(frame, None, .21, .25, reference)[BLUE], reference)
+        frame[203:250, 460:516] = 128
+        self.assertNotIn(BLUE, object_boxes(frame, None, .21, .25, reference))
 
     def test_forward_direction_matches_only_the_supported_object(self):
         event = dict(hand='right', first_evidence_s=0, last_evidence_s=.25)
@@ -105,6 +115,14 @@ class OrientationTest(unittest.TestCase):
         result = self.assess(gesture(), rows)
         self.assertEqual(result['reason'], 'insufficient_usable_gaze')
 
+    def test_invisible_pointed_object_does_not_count_as_away_gaze(self):
+        rows = gaze_rows(initial=RED, later=RED)
+        for row in rows[6:]:
+            row['visible_target_ids'] = [RED, ADULT_FACE]
+        result = self.assess(gesture(), rows)
+        self.assertEqual(result['reason'], 'insufficient_usable_gaze')
+        self.assertEqual(result['usable_samples'], 0)
+
     def test_child_gaze_prediction_receives_every_candidate(self):
         face = Mock()
         face.update.return_value = dict(bbox=[.2, .2, .3, .3], source='landmarks')
@@ -117,6 +135,26 @@ class OrientationTest(unittest.TestCase):
         self.assertEqual({target['id'] for target in targets}, {BLUE, RED, ADULT_FACE})
         self.assertEqual(result['target'], RED)
 
+    def test_missing_adult_face_does_not_stop_measuring_gaze(self):
+        child = Mock()
+        child.update.return_value = dict(bbox=[.2, .2, .3, .3], source='landmarks')
+        adult = Mock()
+        adult.update.return_value = dict(bbox=[.6, .2, .7, .3], source='lost')
+        model = Mock()
+        model.predict.return_value = (dict(target=RED, gaze_point=[.7, .16]), None)
+        sample = sample_objects({BLUE: BLUE_BOX, RED: RED_BOX})[0]
+        result = gaze_target(np.zeros((100, 100, 3), dtype=np.uint8), (child, adult), sample, model, {})
+        self.assertEqual(set(result['visible_target_ids']), {BLUE, RED})
+        self.assertEqual(result['target'], RED)
+
+    @patch('hedefe_yonelme.bakis.face_boxes', return_value=[(.30, .30, .65, .65)])
+    def test_face_detection_recovers_a_lost_child_face_without_head_pose(self, _boxes):
+        tracker = Mock(search=(.1, .1, .4, .4))
+        tracker.update.return_value = dict(bbox=[.2, .2, .3, .3], source='lost')
+        result = observe_face(tracker, Mock(), np.zeros((100, 100, 3), dtype=np.uint8), .5)
+        self.assertEqual(result['source'], 'face_detection')
+        self.assertIsNone(result['landmarks'])
+
     @patch('hedefe_yonelme.bakis.measure_gaze', return_value=([], GAZE_PERIOD))
     @patch('hedefe_yonelme.bakis.load_estimator', side_effect=OSError('offline'))
     def test_model_load_failure_retains_the_pointing_result(self, _estimator, measure):
@@ -126,3 +164,23 @@ class OrientationTest(unittest.TestCase):
         self.assertEqual(result['events'][0]['target_id'], BLUE)
         self.assertEqual(result['events'][0]['orientation']['reason'], 'model_unavailable')
         self.assertIsNone(measure.call_args.args[-1])
+
+    def test_same_gesture_yields_different_results_for_a_complete_paired_observation(self):
+        boxes = {BLUE: BLUE_BOX, RED: RED_BOX}
+        rest = HandObservation((2, 50), (5, 50), (10, 50))
+        samples = [Sample(index * 2, index / 12, True, {'right': POINT if 12 <= index < 24 else rest}, boxes)
+                   for index in range(13 * 12)]
+        video = dict(width=100, height=100, duration_s=13.0)
+
+        for child_target, expected in ((BLUE, 'orientation_candidate'), (RED, 'not_observed')):
+            with self.subTest(target=child_target):
+                result = summarize(video, samples, 1 / 12, object())
+                rows = [dict(row, visible_target_ids=tuple(boxes), gaze_point=center(boxes[row['target']]))
+                        for row in gaze_rows(initial=child_target, later=child_target, duration=13)]
+                with patch('hedefe_yonelme.bakis.load_estimator', return_value=Mock(device='cpu')):
+                    with patch('hedefe_yonelme.bakis.measure_gaze', return_value=(rows, GAZE_PERIOD)):
+                        analyze_gaze(None, result, samples, object(), 1 / 12)
+                event, = result['events']
+                self.assertEqual(event['target_id'], BLUE)
+                self.assertTrue(event['orientation']['observation_window']['complete'])
+                self.assertEqual(event['orientation']['status'], expected)

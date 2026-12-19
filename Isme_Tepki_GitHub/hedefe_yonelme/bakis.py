@@ -5,11 +5,13 @@ import json
 from pathlib import Path
 
 import cv2
+import mediapipe as mp
 
 from ses_yonelme.sesyon.gaze import GazeEstimator
-from ses_yonelme.sesyon.vision import FaceTrack, clamp_box, head_pose
+from ses_yonelme.sesyon.vision import FaceTrack, clamp_box, head_pose, pixels
 
-from .nesne import OBJECT_IDS
+from .goruntu import face_boxes
+from .nesne import OBJECT_IDS, center
 
 
 ADULT_FACE = 'yuz_yetiskin'
@@ -64,8 +66,12 @@ def evaluate_orientation(event, rows, period_s, window, gaze_status):
         result['reason'] = gaze_status
         return result
 
-    before = [row for row in rows if window['baseline_start_s'] <= row['time_s'] < window['start_s']]
-    after = [row for row in rows if window['start_s'] <= row['time_s'] < window['end_s']]
+    # A measured look can rule in or rule out this target only while its
+    # object region is visible. Keep the raw observation in the report.
+    comparable = [row if target in row.get('visible_target_ids', OBJECT_IDS)
+                  else dict(row, target='unavailable') for row in rows]
+    before = [row for row in comparable if window['baseline_start_s'] <= row['time_s'] < window['start_s']]
+    after = [row for row in comparable if window['start_s'] <= row['time_s'] < window['end_s']]
     baseline = gaze_runs(before, period_s)
     if baseline and window['start_s'] - baseline[-1]['last_s'] <= 1.6 * period_s:
         result['baseline_target_id'] = baseline[-1]['target_id']
@@ -134,8 +140,34 @@ def face_search(anchor, left, right):
                       min(right, x2 + 2 * width), y2 + 1.25 * height))
 
 
-def gaze_target(frame, tracks, sample, estimator, settings):
-    child, adult = (tracker.update(frame, sample.time_s) for tracker in tracks)
+def observe_face(tracker, detector, frame, time_s):
+    result = tracker.update(frame, time_s)
+    if result['source'] != 'lost' or detector is None:
+        return result
+
+    height, width = frame.shape[:2]
+    x1, y1, x2, y2 = pixels(tracker.search, width, height)
+    if min(x2 - x1, y2 - y1) < 8:
+        return result
+    crop = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2RGB)
+    reference_x, reference_y = center(result['bbox'])
+    candidates = []
+    for left, top, right, bottom in face_boxes(detector, crop):
+        box = ((x1 + left * (x2 - x1)) / width, (y1 + top * (y2 - y1)) / height,
+               (x1 + right * (x2 - x1)) / width, (y1 + bottom * (y2 - y1)) / height)
+        x, y = center(box)
+        if abs(x - reference_x) <= .09 and abs(y - reference_y) <= .13:
+            candidates.append(box)
+    if len(candidates) != 1:
+        return result
+    left, top, right, bottom = candidates[0]
+    w, h = right - left, bottom - top
+    return dict(bbox=clamp_box((left - .12 * w, top - .26 * h, right + .12 * w, bottom + .06 * h)),
+                source='face_detection', landmarks=None)
+
+
+def gaze_target(frame, tracks, sample, estimator, settings, detector=None):
+    child, adult = (observe_face(tracker, detector, frame, sample.time_s) for tracker in tracks)
     targets = [dict(id=key, bbox=box) for key, box in sample.objects.items()]
     if adult['source'] != 'lost':
         targets.append(dict(id=ADULT_FACE, bbox=adult['bbox']))
@@ -144,8 +176,9 @@ def gaze_target(frame, tracks, sample, estimator, settings):
     angles = {key: pose[key] for key in ('yaw_deg', 'pitch_deg', 'roll_deg') if key in pose}
     row = dict(frame_index=sample.frame_index, time_s=sample.time_s, target='unavailable',
                child_box=child['bbox'] if child['source'] != 'lost' else None, gaze_point=None,
-               head_pose_deg=angles or None)
-    if estimator is None or row['child_box'] is None or len(targets) != 3:
+               head_pose_deg=angles or None, child_head_source=child['source'],
+               visible_target_ids=[target['id'] for target in targets])
+    if estimator is None or row['child_box'] is None or not targets:
         return row
 
     prediction, _ = estimator.predict(frame, row['child_box'], targets)
@@ -170,6 +203,9 @@ def measure_gaze(source, samples, layout, windows, period_s, settings, estimator
     try:
         with ExitStack() as stack:
             tracks = tracked_faces(layout, stack)
+            detector = stack.enter_context(mp.solutions.face_detection.FaceDetection(
+                model_selection=1, min_detection_confidence=.38,
+            ))
             frame_index = 0
             while sample is not None and sample.time_s < finish:
                 ok, frame = capture.read()
@@ -177,7 +213,7 @@ def measure_gaze(source, samples, layout, windows, period_s, settings, estimator
                     raise RuntimeError('Bakış ölçümünde kaynak kare okunamadı.')
                 if frame_index == sample.frame_index:
                     if any(window['baseline_start_s'] <= sample.time_s < window['end_s'] for window in windows):
-                        rows.append(gaze_target(frame, tracks, sample, estimator, settings))
+                        rows.append(gaze_target(frame, tracks, sample, estimator, settings, detector))
                     else:
                         for tracker in tracks:
                             tracker.update(frame, sample.time_s)

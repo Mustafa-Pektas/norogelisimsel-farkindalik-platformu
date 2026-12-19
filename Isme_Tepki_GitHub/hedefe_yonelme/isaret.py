@@ -25,7 +25,7 @@ class HandObservation:
 class Sample:
     frame_index: int
     time_s: float
-    adult_tracked: bool
+    actor_tracked: bool
     hands: dict
     objects: dict = field(default_factory=dict)
 
@@ -52,7 +52,8 @@ def observe_hand(landmarks, forearm):
     return HandObservation(wrist, knuckle, fingertip)
 
 
-def hand_events(samples, hand, sample_period_s, start_hold_s=.16, stop_hold_s=.16, max_gap_s=.30):
+def hand_events(samples, hand, sample_period_s, start_hold_s=.16, stop_hold_s=.16, max_gap_s=.30,
+                *, actor_id='adult'):
     """Confirm sustained gestures, keeping evidence time separate from confirmation."""
     events = []
     active = None
@@ -81,7 +82,7 @@ def hand_events(samples, hand, sample_period_s, start_hold_s=.16, stop_hold_s=.1
                 first_point_has_baseline = last_rest is not None and time - last_rest <= adjacent_s
             if time - first_point.time_s + 1e-6 >= start_hold_s:
                 active = {
-                    'type': 'pointing', 'actor_id': 'adult', 'hand': hand, 'target_id': None,
+                    'type': 'pointing', 'actor_id': actor_id, 'hand': hand, 'target_id': None,
                     'start_s': first_point.time_s if first_point_has_baseline else None,
                     'start_status': 'observed' if first_point_has_baseline else 'baseline_unavailable',
                     'first_evidence_s': first_point.time_s, 'start_confirmed_s': time,
@@ -115,8 +116,9 @@ def hand_events(samples, hand, sample_period_s, start_hold_s=.16, stop_hold_s=.1
     return events
 
 
-def pointing_events(samples, sample_period_s):
-    events = [event for hand in HANDS for event in hand_events(samples, hand, sample_period_s)]
+def pointing_events(samples, sample_period_s, *, actor_id='adult'):
+    events = [event for hand in HANDS
+              for event in hand_events(samples, hand, sample_period_s, actor_id=actor_id)]
     events.sort(key=lambda event: event['first_evidence_s'])
     for index, event in enumerate(events, 1):
         event['id'] = f'pointing_{index:03d}'

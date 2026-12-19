@@ -26,14 +26,14 @@ def adult_mask(shape, points):
     return mask
 
 
-def object_boxes(frame, points, blue_min_x, min_y):
+def object_boxes(frame, points, blue_min_x, min_y, blue_reference=None):
     """Return a box only when the controlled scene provides a unique color region."""
     height, width = frame.shape[:2]
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     blue = cv2.inRange(hsv, (96, 105, 60), (132, 255, 255))
     red = cv2.bitwise_or(cv2.inRange(hsv, (0, 165, 65), (6, 255, 255)),
                          cv2.inRange(hsv, (168, 165, 65), (179, 255, 255)))
-    person = adult_mask((height, width), points)
+    person = adult_mask((height, width), points) if points is not None else None
     found = {}
     for object_id, mask in ((BLUE, blue), (RED, red)):
         candidates = []
@@ -54,9 +54,13 @@ def object_boxes(frame, points, blue_min_x, min_y):
                 continue
             if (y + h / 2) / height < min_y or (object_id == BLUE and (x + w / 2) / width < blue_min_x):
                 continue
-            if np.count_nonzero(mask[y:y + h, x:x + w] & person[y:y + h, x:x + w]) > .23 * area:
+            if person is not None and np.count_nonzero(
+                mask[y:y + h, x:x + w] & person[y:y + h, x:x + w]
+            ) > .23 * area:
                 continue
-            candidates.append((x / width, y / height, (x + w) / width, (y + h) / height))
+            box = (x / width, y / height, (x + w) / width, (y + h) / height)
+            if object_id != BLUE or blue_reference is None or same_blue_position(blue_reference, box):
+                candidates.append(box)
         if len(candidates) == 1:
             found[object_id] = candidates[0]
     return found
@@ -64,6 +68,14 @@ def object_boxes(frame, points, blue_min_x, min_y):
 
 def center(box):
     return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+
+
+def same_blue_position(reference, box):
+    x, y = center(reference)
+    next_x, next_y = center(box)
+    reference_area = (reference[2] - reference[0]) * (reference[3] - reference[1])
+    area = (box[2] - box[0]) * (box[3] - box[1])
+    return hypot(next_x - x, next_y - y) <= .025 and .5 * reference_area <= area <= 2 * reference_area
 
 
 def stable_objects(samples):
@@ -102,23 +114,23 @@ def direction_matches_box(hand, box, size):
     return min(angles) <= tolerance and max(angles) >= -tolerance
 
 
-def pointing_target(event, samples, size, period_s):
+def pointing_target(event, samples, size, period_s, *, target_ids=OBJECT_IDS):
     evidence = []
     for sample in samples:
         if not event['first_evidence_s'] <= sample.time_s <= event['last_evidence_s']:
             continue
         hand = sample.hands.get(event['hand'])
         matches = None
-        if hand is not None and hand.direction is not None and all(key in sample.objects for key in OBJECT_IDS):
-            matches = tuple(key for key in OBJECT_IDS if direction_matches_box(hand, sample.objects[key], size))
+        if hand is not None and hand.direction is not None and all(key in sample.objects for key in target_ids):
+            matches = tuple(key for key in target_ids if direction_matches_box(hand, sample.objects[key], size))
         evidence.append(dict(time_s=sample.time_s, matches=matches))
 
     def run(predicate):
         return sustained(evidence, predicate, .16, period_s * 1.5)
 
-    candidates = {key: run(lambda row: row['matches'] == (key,)) for key in OBJECT_IDS}
+    candidates = {key: run(lambda row: row['matches'] == (key,)) for key in target_ids}
     candidates = {key: value for key, value in candidates.items() if value is not None}
-    both = run(lambda row: row['matches'] == OBJECT_IDS)
+    both = run(lambda row: row['matches'] is not None and len(row['matches']) > 1)
     usable = sum(row['matches'] is not None for row in evidence)
     if len(candidates) > 1 or both is not None:
         return dict(status='ambiguous', target_id=None, usable_samples=usable)

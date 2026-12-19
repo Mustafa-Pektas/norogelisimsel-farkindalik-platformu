@@ -1,4 +1,4 @@
-"""MP4'ten D02 işaret ve yönelme olaylarını çıkar."""
+"""MP4'ten D02 yönelme ve D03 işaret adaylarını çıkar."""
 
 import argparse
 from contextlib import nullcontext
@@ -18,7 +18,7 @@ from .isaret import HANDS, Sample, pointing_events
 from .nesne import BLUE, RED, direction_matches_box, pointing_target, stable_objects
 
 
-def measure(source):
+def measure(source, *, actor_id='adult'):
     capture = cv2.VideoCapture(str(source))
     try:
         fps = float(capture.get(cv2.CAP_PROP_FPS))
@@ -35,7 +35,7 @@ def measure(source):
         samples = []
         frame_index = 0
         first_pts = None
-        with Observer(layout) if layout is not None else nullcontext() as observer:
+        with Observer(layout, actor_id=actor_id) if layout is not None else nullcontext() as observer:
             while True:
                 ok, frame = capture.read()
                 if not ok:
@@ -60,11 +60,12 @@ def measure(source):
         capture.release()
 
 
-def summarize(video, samples, sample_period_s, layout):
-    events = pointing_events(samples, sample_period_s)
+def summarize(video, samples, sample_period_s, layout, *, actor_id='adult'):
+    events = pointing_events(samples, sample_period_s, actor_id=actor_id)
     size = video['width'], video['height']
+    object_ids = (BLUE,) if actor_id == 'child' else (BLUE, RED)
     for event in events:
-        measure_target = pointing_target(event, samples, size, sample_period_s)
+        measure_target = pointing_target(event, samples, size, sample_period_s, target_ids=object_ids)
         event.update(target_id=measure_target['target_id'], target_measurement=measure_target)
     observed = {hand: sum(sample.hands.get(hand) is not None for sample in samples) for hand in HANDS}
     observed_either = sum(any(observation is not None for observation in sample.hands.values())
@@ -75,16 +76,18 @@ def summarize(video, samples, sample_period_s, layout):
         status = 'no_pointing_detected'
     else:
         status = 'insufficient_observation'
-    return dict(schema_version=1, video=video, status=status, events=events,
-                observation=dict(layout_found=layout is not None, sampled_frames=len(samples),
-                                 sample_period_s=sample_period_s,
-                                 adult_tracked_frames=sum(sample.adult_tracked for sample in samples),
-                                 hand_observed_frames=observed,
-                                 object_observed_frames={key: sum(key in sample.objects for sample in samples)
-                                                         for key in (BLUE, RED)}))
+    observation = dict(layout_found=layout is not None, sampled_frames=len(samples),
+                       sample_period_s=sample_period_s, hand_observed_frames=observed,
+                       object_observed_frames={key: sum(key in sample.objects for sample in samples)
+                                               for key in object_ids})
+    observation[f'{actor_id}_tracked_frames'] = sum(sample.actor_tracked for sample in samples)
+    result = dict(schema_version=1, video=video, status=status, events=events, observation=observation)
+    if actor_id == 'child':
+        result.update(behavior_id='D03', request_context='not_assessed')
+    return result
 
 
-def overlay(frame, time_s, sample, events, gaze):
+def overlay(frame, time_s, sample, events, gaze, *, behavior_id='D02'):
     active = [event for event in events if event['first_evidence_s'] <= time_s <= (
         event['end_s'] if event['end_s'] is not None else event['last_evidence_s']
     )]
@@ -133,7 +136,7 @@ def overlay(frame, time_s, sample, events, gaze):
             cv2.arrowedLine(frame, base, tip, color, 3, cv2.LINE_AA, tipLength=.16)
     label, color = states[state]
     scale = max(.4, min(.66, frame.shape[1] / 1000))
-    text = f'D02   {time_s:.2f}s   {label}'
+    text = f'{behavior_id}   {time_s:.2f}s   {label}'
     if active:
         target = next(iter(identified)) if len(identified) == 1 else 'belirsiz'
         text += ' | Hedef: ' + target.replace('_', ' ')
@@ -149,8 +152,10 @@ def overlay(frame, time_s, sample, events, gaze):
 
 def render(source, output, result, samples):
     video = result['video']
-    gaze_rows = iter(result['gaze']['samples'])
-    with tempfile.TemporaryDirectory(prefix='d02_render_', dir=output) as temporary:
+    behavior_id = result.get('behavior_id', 'D02')
+    gaze_result = result.get('gaze', {})
+    gaze_rows = iter(gaze_result.get('samples', ()))
+    with tempfile.TemporaryDirectory(prefix='render_', dir=output) as temporary:
         raw = Path(temporary) / 'frames.mp4'
         capture = cv2.VideoCapture(str(source))
         writer = cv2.VideoWriter(str(raw), cv2.VideoWriter_fourcc(*'mp4v'), video['fps'],
@@ -172,8 +177,8 @@ def render(source, output, result, samples):
                     last_gaze = next_gaze
                     next_gaze = next(gaze_rows, None)
                 gaze = last_gaze if (last_gaze is not None
-                                    and time_s - last_gaze['time_s'] < result['gaze']['sample_period_s']) else None
-                overlay(frame, time_s, samples[sample_index], result['events'], gaze)
+                                    and time_s - last_gaze['time_s'] < gaze_result['sample_period_s']) else None
+                overlay(frame, time_s, samples[sample_index], result['events'], gaze, behavior_id=behavior_id)
                 writer.write(frame)
         finally:
             writer.release()
@@ -186,28 +191,32 @@ def render(source, output, result, samples):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='MP4 videodan D02 işaret ve yönelme adaylarını çıkarır.')
+    parser = argparse.ArgumentParser(description='MP4 videodan D02 yönelme veya D03 işaret adaylarını çıkarır.')
     parser.add_argument('--video', required=True, type=Path, help='Kaynak MP4')
     parser.add_argument('--out', type=Path, help='Yeni çıktı klasörü')
-    parser.add_argument('--no-gaze', action='store_true', help='Yalnızca işaret ve hedefini ölç')
+    parser.add_argument('--behavior', choices=('d02', 'd03'), default='d02', help='Analiz edilecek davranış')
+    parser.add_argument('--no-gaze', action='store_true', help='D02 bakış ölçümünü atla')
     args = parser.parse_args()
     source = args.video.resolve()
     if not source.is_file() or source.suffix.lower() != '.mp4':
         parser.error('Var olan bir MP4 dosyası gerekli.')
-    default_out = Path(__file__).resolve().parents[1] / 'outputs' / 'd02' / datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+    default_out = (Path(__file__).resolve().parents[1] / 'outputs' / args.behavior
+                   / datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
     output = (args.out or default_out).resolve()
     if output.exists():
         parser.error('Çıktı klasörü zaten var. Yeni bir klasör adı kullanın.')
 
     try:
-        video, samples, sample_period, layout = measure(source)
-        result = summarize(video, samples, sample_period, layout)
-        analyze_gaze(source, result, samples, layout, sample_period, enabled=not args.no_gaze)
+        actor_id = 'child' if args.behavior == 'd03' else 'adult'
+        video, samples, sample_period, layout = measure(source, actor_id=actor_id)
+        result = summarize(video, samples, sample_period, layout, actor_id=actor_id)
+        if args.behavior == 'd02':
+            analyze_gaze(source, result, samples, layout, sample_period, enabled=not args.no_gaze)
         output.mkdir(parents=True)
         render(source, output, result, samples)
         json_write(output / 'isaretler.json', result)
     except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
-        parser.exit(1, f'D02: {exc}\n')
+        parser.exit(1, f'{args.behavior.upper()}: {exc}\n')
     print(f"{len(result['events'])} işaret olayı | {result['status']} | {output}")
 
 
