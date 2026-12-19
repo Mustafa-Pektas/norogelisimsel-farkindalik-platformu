@@ -679,5 +679,118 @@ class TestPaGEGazeVerification(unittest.TestCase):
                 self.assertEqual(c.streams.video[0].codec_context.name, "h264")
 
 
+class TestAccuracyEvaluation(unittest.TestCase):
+    def test_unreviewed_or_nameless_ground_truth_rejected(self):
+        from evaluate_accuracy import evaluate_predictions, make_ground_truth_template
+
+        tpl = make_ground_truth_template(["v1.mp4"])
+        self.assertIs(tpl["reviewed"], False)
+        with self.assertRaises(ValueError):
+            evaluate_predictions(tpl, {"v1": {"scene": {"status": "ok"}, "findings": []}})
+
+        tpl["reviewed"] = True
+        tpl["reviewer"] = "   "
+        with self.assertRaises(ValueError):
+            evaluate_predictions(tpl, {"v1": {"scene": {"status": "ok"}, "findings": []}})
+
+    def test_template_never_prefills_expected_fields(self):
+        from evaluate_accuracy import make_ground_truth_template
+
+        fake_pred = {
+            "scene": {"status": "ok"},
+            "speech": {"stimuli": [{"card_id": "D01", "text": "Mert", "start_s": 4.0}]},
+            "findings": [{"code": "D01", "status": "observed", "start_s": 4.0, "end_s": 7.0, "latency_s": 1.0}],
+        }
+        tpl = make_ground_truth_template(["mert.mp4"], predictions_by_id={"mert": fake_pred})
+        self.assertIs(tpl["reviewed"], False)
+        self.assertIsNone(tpl["videos"][0]["expected_overall_level"])
+        self.assertEqual(tpl["videos"][0]["cards"], [])
+        self.assertEqual(tpl["videos"][0]["speech_stimuli"], [])
+        self.assertIn("auto_suggestions_do_not_trust_blindly", tpl["videos"][0])
+
+    def test_speech_timing_per_card_and_wp5_confusion_matrix(self):
+        from evaluate_accuracy import evaluate_predictions, render_markdown_report
+
+        gt = {
+            "schema_version": "accuracy-ground-truth-1.0",
+            "reviewed": True,
+            "reviewer": "Test Hakemi",
+            "reviewed_at": "2026-12-19",
+            "videos": [
+                {
+                    "id": "clip_green",
+                    "video_sha256": "aaa111",
+                    "expected_overall_level": "green",
+                    "speech_stimuli": [{"card": "D01", "text": "Mert", "start_s": 4.00}],
+                    "cards": [{"code": "D01", "expected_status": "observed", "expected_latency_s": 1.0}],
+                },
+                {
+                    "id": "clip_red",
+                    "video_sha256": "bbb222",
+                    "expected_overall_level": "red",
+                    "speech_stimuli": [{"card": "D01", "text": "Mert", "start_s": 2.50}],
+                    "cards": [{"code": "D01", "expected_status": "not_observed"}],
+                },
+            ],
+        }
+        preds = {
+            "clip_green": {
+                "video": {"sha256": "aaa111"},
+                "scene": {"status": "ok"},
+                "speech": {
+                    "stimuli": [
+                        {"card_id": "D01", "text": "Mert.", "start_s": 4.08, "asr_start_s": 3.40},
+                    ]
+                },
+                "findings": [
+                    {"code": "D01", "status": "observed", "start_s": 4.08, "end_s": 7.0, "latency_s": 1.15}
+                ],
+            },
+            "clip_red": {
+                "video": {"sha256": "bbb222"},
+                "scene": {"status": "ok"},
+                "speech": {
+                    "stimuli": [
+                        {"card_id": "D01", "text": "Mert.", "start_s": 2.42, "asr_start_s": 2.10},
+                    ]
+                },
+                "findings": [
+                    {"code": "D01", "status": "not_observed", "start_s": 2.42, "end_s": 7.0, "latency_s": None}
+                ],
+            },
+        }
+        rep = evaluate_predictions(gt, preds)
+        self.assertEqual(rep["overall_wp5"]["exact_match"], 2)
+        self.assertEqual(rep["overall_wp5"]["false_red_count"], 0)
+        self.assertEqual(rep["overall_wp5"]["missed_red_count"], 0)
+        self.assertEqual(rep["speech_timing"]["matched"], 2)
+        self.assertAlmostEqual(rep["speech_timing"]["mean_abs_error_ms"], 80.0, places=1)
+        self.assertAlmostEqual(rep["speech_timing"]["raw_asr_mean_abs_error_ms"], 500.0, places=1)
+        self.assertAlmostEqual(rep["speech_timing"]["onset_improvement_ms"], 420.0, places=1)
+        self.assertEqual(rep["per_card"]["D01"]["observed_precision"], 1.0)
+        self.assertEqual(rep["per_card"]["D01"]["observed_recall"], 1.0)
+        self.assertEqual(rep["per_card"]["D01"]["not_observed_recall"], 1.0)
+        self.assertAlmostEqual(rep["per_card"]["D01"]["latency_mae_ms"], 150.0, places=1)
+
+        md = render_markdown_report(rep)
+        self.assertIn("420.0 ms", md)
+        self.assertIn("Test Hakemi", md)
+
+    def test_sha256_mismatch_raises(self):
+        from evaluate_accuracy import evaluate_predictions
+
+        gt = {
+            "schema_version": "accuracy-ground-truth-1.0",
+            "reviewed": True,
+            "reviewer": "Test Hakemi",
+            "videos": [
+                {"id": "v1", "video_sha256": "deadbeef", "expected_overall_level": "green", "cards": []}
+            ],
+        }
+        preds = {"v1": {"video": {"sha256": "cafebabe"}, "scene": {"status": "ok"}, "findings": []}}
+        with self.assertRaises(ValueError):
+            evaluate_predictions(gt, preds)
+
+
 if __name__ == "__main__":
     unittest.main()
