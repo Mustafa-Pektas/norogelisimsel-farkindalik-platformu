@@ -199,20 +199,29 @@ def run_autonomous_analysis(
 
     t_eval0 = time.perf_counter()
     findings: list[CardFinding] = []
-    # Çok yetişkinli sahnede D01 çağrısının hangi yetişkinden geldiğini Mustafa dudak-ses korelasyonuyla kontrol et
+    # Çok yetişkinli sahnede her D01 çağrısının hangi yetişkinden geldiğini Mustafa dudak-ses korelasyonuyla kontrol et
     d01_speaker: Optional[dict[str, Any]] = None
-    d01_calls = [s for s in stimuli if s.card_id == "D01"]
+    d01_speaker_by_call: dict[int, dict[str, Any]] = {}
+    d01_raw = sorted((s for s in stimuli if s.card_id == "D01"), key=lambda s: s.start_s)
+    d01_calls: list[SpeechStimulus] = []
+    for c in d01_raw:
+        if not d01_calls or (c.start_s - d01_calls[-1].start_s) >= 1.2:
+            d01_calls.append(c)
     if d01_calls and len(tracking.adult_tracks) >= 2:
-        try:
-            d01_speaker = detect_call_speaker(
-                video_path,
-                tracking,
-                d01_calls[0].start_s,
-                d01_calls[0].end_s,
-                face_model_path,
-            )
-        except Exception:
-            d01_speaker = None
+        for ci, c_item in enumerate(d01_calls[:4]):
+            try:
+                sp = detect_call_speaker(
+                    video_path,
+                    tracking,
+                    c_item.start_s,
+                    c_item.end_s,
+                    face_model_path,
+                )
+                d01_speaker_by_call[ci] = sp
+                if ci == 0:
+                    d01_speaker = sp
+            except Exception:
+                pass
     d03_res = evaluate_d03(
         tracking,
         pose_tracks,
@@ -224,7 +233,14 @@ def run_autonomous_analysis(
     d08_res = evaluate_d08(video_path, tracking, stimuli, pose_tracks=pose_tracks)
     d10_res = evaluate_d10(video_path, tracking)
     for cand in (
-        evaluate_d01(tracking, stimuli, pose_tracks=pose_tracks, speaker_info=d01_speaker, gaze_tracks=gaze_tracks),
+        evaluate_d01(
+            tracking,
+            stimuli,
+            pose_tracks=pose_tracks,
+            speaker_info=d01_speaker,
+            speaker_by_call=d01_speaker_by_call,
+            gaze_tracks=gaze_tracks,
+        ),
         evaluate_d02(tracking, stimuli, pose_tracks=pose_tracks, gaze_tracks=gaze_tracks),
         d03_res,
         evaluate_d05(tracking, pose_tracks, stimuli, d03_finding=d03_res, gaze_tracks=gaze_tracks),

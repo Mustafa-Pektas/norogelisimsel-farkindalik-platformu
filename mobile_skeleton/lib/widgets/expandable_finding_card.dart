@@ -417,13 +417,23 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
     if (holdS is num && holdS > 0) {
       out.add(('Kalıcılık', '${holdS.toStringAsFixed(2)} sn'));
     }
+    final trialCount = m['trial_count'];
+    final respTrials = m['responded_trials'];
+    final respRate = m['response_rate'];
+    if (trialCount is num && trialCount > 1 && respTrials is num) {
+      final pctTxt = respRate is num ? ' (%${(respRate * 100).round()})' : '';
+      out.add(('Deneme Yanıtı', '${respTrials.round()}/${trialCount.round()}$pctTxt'));
+    }
+    if (m['settling_confirmed'] == true) {
+      out.add(('Dönüş Sabitlenmesi', 'Doğrulandı'));
+    }
     final expectedSide = m['expected_adult_side'];
     final turnDir = m['turn_direction'];
-    if (expectedSide != null && expectedSide.toString().isNotEmpty) {
+    if (expectedSide != null && expectedSide.toString().isNotEmpty && expectedSide != 'unknown') {
       final dirTr = switch (turnDir?.toString()) {
-        'yetiskine_dogru' => 'Doğru yöne',
-        'ters_yon' => 'Ters yöne',
-        'hareket_yok' => 'Yönelim yok',
+        'yetiskine_dogru' || 'toward_adult' => 'Doğru yöne',
+        'ters_yon' || 'opposite_away_from_adult' => 'Ters yöne',
+        'non_toward_motion' || 'hareket_yok' => 'Yönelim yok',
         _ => '',
       };
       final suffix = dirTr.isNotEmpty ? ' ($dirTr)' : '';

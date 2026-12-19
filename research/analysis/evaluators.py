@@ -154,26 +154,70 @@ def _is_opposite_horizontal_turn(
     return is_opposite, round(max_toward, 1), round(max_away, 1)
 
 
-def evaluate_d01(
+def _check_settling_stability(
+    baseline: FaceObservation,
+    turn_obs: list[FaceObservation],
+    *,
+    min_separation_deg: float = 12.0,
+    radius_deg: float = 9.0,
+) -> dict[str, Any]:
+    """Mustafa `settling_regions.py` yaklaşımı: baş dönüşünün hedef bölgede sabitlenip sabitlenmediğini ölçer."""
+    valid = [o for o in turn_obs if o.yaw_deg is not None and o.pitch_deg is not None]
+    if len(valid) < 2 or baseline.yaw_deg is None or baseline.pitch_deg is None:
+        return {"confirmed": False, "spread_deg": None, "medoid_sep_deg": None, "support_count": len(valid)}
+
+    pts = np.array([[float(o.yaw_deg), float(o.pitch_deg)] for o in valid], dtype=np.float64)
+    # Kayan 2+ örneklik alt bloklar içinde en dar yarıçaplı sabitlenme bölgesini ara
+    best_spread = float("inf")
+    best_sep = 0.0
+    best_support = 0
+    for i in range(len(valid)):
+        for j in range(i + 2, len(valid) + 1):
+            seg = pts[i:j]
+            med = np.median(seg, axis=0)
+            dists = np.linalg.norm(seg - med, axis=1)
+            spread = float(np.max(dists))
+            sep = float(math.hypot(med[0] - float(baseline.yaw_deg), med[1] - float(baseline.pitch_deg)))
+            # Mustafa settling disiplini: alt bloktaki ardışık örneklerin TAMAMI yarıçap içinde sabitlenmeli
+            if spread <= radius_deg and sep >= min_separation_deg:
+                support = len(seg)
+                if support > best_support or (support == best_support and spread < best_spread):
+                    best_spread = spread
+                    best_sep = sep
+                    best_support = support
+
+    if best_support >= 2:
+        return {
+            "confirmed": True,
+            "spread_deg": round(best_spread, 1),
+            "medoid_sep_deg": round(best_sep, 1),
+            "support_count": best_support,
+        }
+    med_all = np.median(pts, axis=0)
+    spread_all = float(np.max(np.linalg.norm(pts - med_all, axis=1)))
+    sep_all = float(math.hypot(med_all[0] - float(baseline.yaw_deg), med_all[1] - float(baseline.pitch_deg)))
+    return {
+        "confirmed": False,
+        "spread_deg": round(spread_all, 1),
+        "medoid_sep_deg": round(sep_all, 1),
+        "support_count": 0,
+    }
+
+
+def _evaluate_single_d01_trial(
     tracking: SceneTrackingResult,
-    stimuli: list[SpeechStimulus],
+    call: SpeechStimulus,
+    w_end: float,
     *,
     pose_tracks: Optional[PoseTrackResult] = None,
     speaker_info: Optional[dict[str, Any]] = None,
     gaze_tracks: Optional[GazeTrackResult] = None,
-    window_s: float = 10.0,
     min_turn_deg: float = 14.0,
     min_hold_s: float = 0.35,
     min_coverage: float = 0.30,
-) -> Optional[CardFinding]:
-    """D01 — İsme tepki verme (kalıcılık penceresi, yön doğrulaması ve görünürlük korumalı)."""
-    d01_calls = [s for s in stimuli if s.card_id == "D01"]
-    if not d01_calls:
-        return None
-
-    call = d01_calls[0]
+) -> CardFinding:
+    """Tek bir D01 çağrı penceresini [call.start_s, w_end] aralığında değerlendirir."""
     w_start = call.start_s
-    w_end = min(tracking.duration_s, call.start_s + window_s)
     if tracking.child_track is None:
         return CardFinding(
             code="D01",
@@ -202,6 +246,7 @@ def evaluate_d01(
             ),
             metrics={
                 "call_text": call.text,
+                "call_start_s": round(call.start_s, 3),
                 "window_coverage": round(coverage, 3),
                 "observed_samples": len(post_obs),
             },
@@ -211,8 +256,7 @@ def evaluate_d01(
     pre_obs = _window_obs(tracking.child_track, max(0.0, call.start_s - 2.0), call.start_s + 0.10)
     baseline = pre_obs[-1] if pre_obs else post_obs[0]
 
-    # Kalıcılık penceresi: dönüş başladıktan sonra min_hold_s boyunca (veya ardışık >=2 örnekte)
-    # açısal değişimin korunması aranır; tek karelik sıçrama elenir ama uzun dönüş kesilmez.
+    # Kalıcılık penceresi: dönüş başladıktan sonra min_hold_s boyunca açısal değişimin korunması
     run_start: Optional[FaceObservation] = None
     run_obs: list[FaceObservation] = []
     best_turn_obs: list[FaceObservation] = []
@@ -272,6 +316,7 @@ def evaluate_d01(
         and max_toward_dyaw < 6.0
     )
 
+    settling = _check_settling_stability(baseline, best_turn_obs, min_separation_deg=min_turn_deg * 0.85)
     gaze_check = child_gaze_at_adult_window(
         gaze_tracks,
         call.start_s,
@@ -288,6 +333,8 @@ def evaluate_d01(
         "window_coverage": round(coverage, 3),
         "peak_delta_deg": round(peak_delta, 1),
         "hold_s": round(best_hold, 2),
+        "settling_confirmed": settling["confirmed"],
+        "settling_spread_deg": settling["spread_deg"],
         "expected_adult_side": ("sag" if expected_sign == 1 else "sol") if expected_sign is not None else "unknown",
         "adult_side_source": speaker_source,
         "speaker_detection": speaker_info,
@@ -327,6 +374,26 @@ def evaluate_d01(
                 explanation=(
                     f"'{call.text}' seslenmesini izleyen pencerede yetişkin yönüne doğru yatay baş yönelimi "
                     f"gözlenmedi (oyuncak içi küçük hareket {peak_delta:.1f}°, hedef yön Δyaw {max_toward_dyaw:.1f}°)."
+                ),
+                metrics=metrics,
+            )
+        # Mustafa settling kontrolü: çok kısa ve geniş salınımlı (sabitlenmemiş) kafa sallamasında PaGE onayı da yoksa belirsiz bırak
+        if (
+            not settling["confirmed"]
+            and best_hold < 0.55
+            and (settling["spread_deg"] is not None and settling["spread_deg"] > 18.0)
+            and not (gaze_check and gaze_check.get("gaze_confirmed"))
+        ):
+            return CardFinding(
+                code="D01",
+                name="İsme Tepki Verme",
+                status=STATUS_UNCERTAIN,
+                start_s=w_start,
+                end_s=min(w_end, call.start_s + best_latency + 2.0),
+                confidence=0.45,
+                explanation=(
+                    f"'{call.text}' seslenmesinden sonra kısa bir baş hareketi gözlendi ancak hedef "
+                    f"yönde kararlı sabitlenme (settling) doğrulanamadı (dağılım {settling['spread_deg']:.1f}°)."
                 ),
                 metrics=metrics,
             )
@@ -378,6 +445,164 @@ def evaluate_d01(
             f"tespit edilmedi (en yüksek değişim {peak_delta:.1f}°)."
         ),
         metrics=metrics,
+    )
+
+
+def evaluate_d01(
+    tracking: SceneTrackingResult,
+    stimuli: list[SpeechStimulus],
+    *,
+    pose_tracks: Optional[PoseTrackResult] = None,
+    speaker_info: Optional[dict[str, Any]] = None,
+    speaker_by_call: Optional[dict[int, dict[str, Any]]] = None,
+    gaze_tracks: Optional[GazeTrackResult] = None,
+    window_s: float = 10.0,
+    min_turn_deg: float = 14.0,
+    min_hold_s: float = 0.35,
+    min_coverage: float = 0.30,
+) -> Optional[CardFinding]:
+    """D01 — İsme tepki verme (Celil d01_trials çoklu çağrı + Mustafa settling + PaGE bakış)."""
+    raw_calls = sorted((s for s in stimuli if s.card_id == "D01"), key=lambda s: s.start_s)
+    if not raw_calls:
+        return None
+
+    # Tek nefeste tekrarlanan bitişik çağrıları (<1.2 sn) tek deneme say
+    d01_calls: list[SpeechStimulus] = []
+    for c in raw_calls:
+        if not d01_calls or (c.start_s - d01_calls[-1].start_s) >= 1.2:
+            d01_calls.append(c)
+
+    # Celil common/d01_trials.trial_windows ile pencere bölütleme (sonraki çağrı yanıtı öncekine taşmaz)
+    from common import d01_trials as celil_trials
+
+    n_frames = max(1, int(round(tracking.duration_s * max(1.0, tracking.fps))))
+    fps_ref = max(1.0, tracking.fps)
+    t_wins = celil_trials.trial_windows(
+        [{"start_s": c.start_s, "end_s": c.end_s, "text": c.text} for c in d01_calls],
+        n_frames=n_frames,
+        fps=fps_ref,
+        window_s=window_s,
+    )
+
+    trial_findings: list[CardFinding] = []
+    trial_records: list[dict[str, Any]] = []
+    for idx, (call, tw) in enumerate(zip(d01_calls, t_wins)):
+        sp_info = (speaker_by_call or {}).get(idx, speaker_info if idx == 0 else None)
+        tf = _evaluate_single_d01_trial(
+            tracking,
+            call,
+            min(tracking.duration_s, float(tw["end_s"])),
+            pose_tracks=pose_tracks,
+            speaker_info=sp_info,
+            gaze_tracks=gaze_tracks,
+            min_turn_deg=min_turn_deg,
+            min_hold_s=min_hold_s,
+            min_coverage=min_coverage,
+        )
+        trial_findings.append(tf)
+        trial_records.append(
+            {
+                "deneme": idx + 1,
+                "call_text": call.text,
+                "start_s": round(call.start_s, 3),
+                "window_end_s": round(float(tw["end_s"]), 3),
+                "truncated_by_next_call": bool(tw["kesildi"]),
+                "status": tf.status,
+                "latency_s": None if tf.latency_s is None else round(tf.latency_s, 3),
+                "peak_delta_deg": tf.metrics.get("peak_delta_deg"),
+                "settling_confirmed": tf.metrics.get("settling_confirmed"),
+            }
+        )
+
+    # Tek seslenme -> mevcut davranışı birebir koru, ek deneme metriklerini ekle
+    if len(trial_findings) == 1:
+        f0 = trial_findings[0]
+        f0.metrics["trial_count"] = 1
+        f0.metrics["responded_trials"] = 1 if f0.status == STATUS_OBSERVED else 0
+        f0.metrics["response_rate"] = (
+            1.0 if f0.status == STATUS_OBSERVED else (0.0 if f0.status == STATUS_NOT_OBSERVED else None)
+        )
+        f0.metrics["trials"] = trial_records
+        f0.metrics["protocol_notes"] = []
+        return f0
+
+    # Çoklu seslenme (2+ çağrı): Celil d01_trials yanıt oranı ve protokol notları
+    assessable = [tf for tf in trial_findings if tf.status != STATUS_NOT_ASSESSABLE]
+    responded = [tf for tf in trial_findings if tf.status == STATUS_OBSERVED]
+    n_tot = len(trial_findings)
+    n_ass = len(assessable)
+    n_resp = len(responded)
+    resp_rate = round(n_resp / n_ass, 3) if n_ass > 0 else None
+
+    protocol_notes: list[str] = []
+    if len(d01_calls) >= 2:
+        gap = d01_calls[1].start_s - d01_calls[0].start_s
+        if gap < celil_trials.SECOND_CALL_MIN_GAP_S:
+            protocol_notes.append(
+                f"2. çağrı ilkinden {gap:.1f} sn sonra yapılmış (protokol: en az {celil_trials.SECOND_CALL_MIN_GAP_S:.0f} sn aralık)."
+            )
+        if trial_findings[0].status == STATUS_OBSERVED:
+            protocol_notes.append("İlk çağrıya yanıt varken ek çağrı yapılmış.")
+    if any(r["truncated_by_next_call"] for r in trial_records):
+        protocol_notes.append("Bazı çağrıların yanıt penceresi bir sonraki çağrıyla kısaldı.")
+
+    # Temsili bulgu: yanıt verilen ilk deneme varsa o, yoksa ilk değerlendirilebilen deneme
+    primary = responded[0] if responded else (assessable[0] if assessable else trial_findings[0])
+    agg_metrics = dict(primary.metrics)
+    agg_metrics.update(
+        {
+            "trial_count": n_tot,
+            "assessable_trials": n_ass,
+            "responded_trials": n_resp,
+            "response_rate": resp_rate,
+            "trials": trial_records,
+            "protocol_notes": protocol_notes,
+        }
+    )
+
+    if n_ass == 0:
+        status = STATUS_NOT_ASSESSABLE
+        expl = f"Toplam {n_tot} seslenme denemesinde yüz görünürlüğü yetersiz kaldığı için değerlendirilemedi."
+        lat = None
+        conf = 0.35
+    elif n_resp == 0:
+        status = STATUS_NOT_OBSERVED
+        expl = (
+            f"Toplam {n_tot} seslenme denemesinin hiçbirinde ({n_resp}/{n_ass}) yetişkin yönüne "
+            f"belirgin baş yönelimi gözlenmedi."
+        )
+        lat = None
+        conf = max((tf.confidence or 0.7) for tf in assessable)
+    elif n_resp == n_ass or trial_findings[0].status == STATUS_OBSERVED:
+        status = STATUS_OBSERVED
+        lat = responded[0].latency_s
+        conf = responded[0].confidence
+        expl = (
+            f"Toplam {n_tot} seslenme denemesinden {n_resp}'inde yanıt gözlendi "
+            f"(oran %{round((resp_rate or 0) * 100)}, ilk tepki gecikmesi {lat:.2f} sn)."
+        )
+    else:
+        # İlk çağrıya tepki yok, ancak sonraki tekrar çağrısında yanıt var -> gecikmeli/kısmi yanıt (Sarı)
+        status = STATUS_UNCERTAIN
+        first_resp_idx = next(i + 1 for i, tf in enumerate(trial_findings) if tf.status == STATUS_OBSERVED)
+        lat = responded[0].latency_s
+        conf = 0.55
+        expl = (
+            f"Toplam {n_tot} seslenme denemesinden {n_resp}'inde yanıt gözlendi "
+            f"(oran %{round((resp_rate or 0) * 100)}): ilk çağrıya yanıt alınamadı, "
+            f"{first_resp_idx}. çağrıda {lat:.2f} sn gecikmeyle yönelim gözlendi (izlem önerilir)."
+        )
+
+    return CardFinding(
+        code="D01",
+        name="İsme Tepki Verme",
+        status=status,
+        start_s=trial_findings[0].start_s,
+        end_s=max(tf.end_s or 0.0 for tf in trial_findings),
+        latency_s=lat,
+        confidence=conf,
+        explanation=expl,
+        metrics=agg_metrics,
     )
 
 

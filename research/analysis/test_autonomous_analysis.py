@@ -792,5 +792,65 @@ class TestAccuracyEvaluation(unittest.TestCase):
             evaluate_predictions(gt, preds)
 
 
+class TestMultiTrialAndSettlingD01(unittest.TestCase):
+    def _make_tracking(self, obs_list, adult_cx=0.78):
+        child = PersonTrack("child", "child", (0.35, 0.35, 0.50, 0.55), obs_list, len(obs_list))
+        a_obs = [FaceObservation(o.frame_index, o.time_s, (adult_cx - 0.06, 0.25, adult_cx + 0.06, 0.45), 60.0) for o in obs_list]
+        adult = PersonTrack("adult_1", "adult", (adult_cx - 0.06, 0.25, adult_cx + 0.06, 0.45), a_obs, len(obs_list))
+        dur = max(1.0, obs_list[-1].time_s + 0.25)
+        return SceneTrackingResult("ok", "test", 854, 480, 24.0, dur, 4.0, len(obs_list), child, [adult], [child, adult])
+
+    def test_multi_call_missed_first_responded_second_returns_uncertain_with_rate(self):
+        # t=0..16s @ 4 FPS: 1. çağrı t=2.0 (dönüş yok), 2. çağrı t=6.0 (t=7.0..9.5 arası sağa +28° sabit dönüş)
+        obs = []
+        for i in range(64):
+            t = i * 0.25
+            yaw = 28.0 if 7.0 <= t <= 9.5 else 0.0
+            obs.append(FaceObservation(i * 6, t, (0.35, 0.35, 0.50, 0.55), 55.0, yaw_deg=yaw, pitch_deg=0.0))
+        tr = self._make_tracking(obs, adult_cx=0.78)
+        stims = [
+            SpeechStimulus("D01", 2.0, 2.5, "Mert", 0.95),
+            SpeechStimulus("D01", 6.0, 6.5, "Mert", 0.95),
+        ]
+        f = evaluate_d01(tr, stims)
+        self.assertIsNotNone(f)
+        self.assertEqual(f.status, "uncertain")
+        self.assertEqual(f.metrics["trial_count"], 2)
+        self.assertEqual(f.metrics["responded_trials"], 1)
+        self.assertAlmostEqual(f.metrics["response_rate"], 0.5, places=2)
+        self.assertTrue(len(f.metrics["protocol_notes"]) >= 1)
+
+    def test_multi_call_zero_responses_returns_not_observed(self):
+        obs = [FaceObservation(i * 6, i * 0.25, (0.35, 0.35, 0.50, 0.55), 55.0, yaw_deg=0.0, pitch_deg=0.0) for i in range(60)]
+        tr = self._make_tracking(obs, adult_cx=0.78)
+        stims = [
+            SpeechStimulus("D01", 2.0, 2.5, "Mert", 0.95),
+            SpeechStimulus("D01", 8.0, 8.5, "Mert", 0.95),
+        ]
+        f = evaluate_d01(tr, stims)
+        self.assertEqual(f.status, "not_observed")
+        self.assertEqual(f.metrics["trial_count"], 2)
+        self.assertEqual(f.metrics["responded_trials"], 0)
+        self.assertEqual(f.metrics["response_rate"], 0.0)
+
+    def test_unsettled_brief_high_spread_wobble_downgrades_to_uncertain(self):
+        # 2 karelik (0.25s..0.50s -> hold=0.40s) aşırı sallantı: +18° ve +60° (yayılım > 18°, sabitlenme yok)
+        obs = []
+        for i in range(28):
+            t = i * 0.25
+            yaw = 0.0
+            if abs(t - 2.50) < 0.05:
+                yaw = 18.0
+            elif abs(t - 2.75) < 0.05:
+                yaw = 62.0
+            elif abs(t - 3.00) < 0.05:
+                yaw = 16.0
+            obs.append(FaceObservation(i * 6, t, (0.35, 0.35, 0.50, 0.55), 55.0, yaw_deg=yaw, pitch_deg=0.0))
+        tr = self._make_tracking(obs, adult_cx=0.78)
+        f = evaluate_d01(tr, [SpeechStimulus("D01", 1.5, 2.0, "Mert", 0.95)])
+        self.assertEqual(f.status, "uncertain")
+        self.assertFalse(f.metrics["settling_confirmed"])
+
+
 if __name__ == "__main__":
     unittest.main()
