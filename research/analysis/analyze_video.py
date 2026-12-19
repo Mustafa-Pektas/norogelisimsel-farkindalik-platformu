@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from research.analysis.audio_events import SpeechStimulus, extract_speech_events
+from research.analysis.audio_events import SpeechStimulus, detect_call_speaker, extract_speech_events
 from research.analysis.evaluators import (
     CardFinding,
     evaluate_d01,
@@ -159,6 +159,11 @@ def run_autonomous_analysis(
             text=str(s["text"]),
             confidence=float(s["confidence"]),
             source=str(s.get("source", "automatic_asr")),
+            asr_start_s=None if s.get("asr_start_s") is None else float(s["asr_start_s"]),
+            asr_end_s=None if s.get("asr_end_s") is None else float(s["asr_end_s"]),
+            onset_status=str(s.get("onset_status", "asr_only")),
+            onset_shift_ms=None if s.get("onset_shift_ms") is None else int(s["onset_shift_ms"]),
+            noise_floor_db=None if s.get("noise_floor_db") is None else float(s["noise_floor_db"]),
         )
         for s in speech.get("stimuli", [])
     ]
@@ -179,6 +184,20 @@ def run_autonomous_analysis(
 
     t_eval0 = time.perf_counter()
     findings: list[CardFinding] = []
+    # Çok yetişkinli sahnede D01 çağrısının hangi yetişkinden geldiğini Mustafa dudak-ses korelasyonuyla kontrol et
+    d01_speaker: Optional[dict[str, Any]] = None
+    d01_calls = [s for s in stimuli if s.card_id == "D01"]
+    if d01_calls and len(tracking.adult_tracks) >= 2:
+        try:
+            d01_speaker = detect_call_speaker(
+                video_path,
+                tracking,
+                d01_calls[0].start_s,
+                d01_calls[0].end_s,
+                face_model_path,
+            )
+        except Exception:
+            d01_speaker = None
     d03_res = evaluate_d03(
         tracking,
         pose_tracks,
@@ -189,7 +208,7 @@ def run_autonomous_analysis(
     d08_res = evaluate_d08(video_path, tracking, stimuli, pose_tracks=pose_tracks)
     d10_res = evaluate_d10(video_path, tracking)
     for cand in (
-        evaluate_d01(tracking, stimuli, pose_tracks=pose_tracks),
+        evaluate_d01(tracking, stimuli, pose_tracks=pose_tracks, speaker_info=d01_speaker),
         evaluate_d02(tracking, stimuli, pose_tracks=pose_tracks),
         d03_res,
         evaluate_d05(tracking, pose_tracks, stimuli, d03_finding=d03_res),

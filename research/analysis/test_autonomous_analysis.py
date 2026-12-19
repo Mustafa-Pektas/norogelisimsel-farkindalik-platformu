@@ -10,7 +10,9 @@ from research.analysis.audio_events import (
     WordToken,
     classify_speech_stimuli,
     filter_whisper_segments,
+    match_speaker_mouth_audio,
     normalize_tr,
+    refine_stimuli_onsets,
 )
 from research.analysis.evaluators import (
     STATUS_NOT_ASSESSABLE,
@@ -535,6 +537,55 @@ class TestFaz2DirectionAndD09(unittest.TestCase):
             obs = [FaceObservation(0, 0.0, (0.4, 0.2, 0.5, 0.35), 48.0)]
             tr = SceneTrackingResult("ok", "t", 480, 270, 12.0, 6.0, 4.0, 24, PersonTrack("child", "child", (0.4, 0.2, 0.5, 0.35), obs, 24), [], [])
             self.assertIsNone(evaluate_d10(vp, tr))
+
+    def test_call_onset_refinement_strips_leading_silence_and_guards_digital_zero(self):
+        sr = 16000
+        t = np.arange(sr * 3, dtype=np.float32) / sr
+        # 0.0..1.5s tamamen dijital sıfır, 1.50..2.00s arası 220 Hz perdeli ses ("Mert")
+        pcm = np.zeros_like(t)
+        voiced_mask = (t >= 1.50) & (t <= 2.00)
+        pcm[voiced_mask] = 0.25 * np.sin(2.0 * np.pi * 220.0 * t[voiced_mask])
+        # Ham Whisper 0.45 sn erken başlamış olsun (1.05..2.05s)
+        raw = [SpeechStimulus("D01", 1.05, 2.05, "Mert", 0.94)]
+        out = refine_stimuli_onsets(raw, pcm, sr=sr)
+        self.assertEqual(out[0].onset_status, "refined")
+        self.assertAlmostEqual(out[0].start_s, 1.50, delta=0.05)
+        self.assertGreater(out[0].onset_shift_ms, 350)
+        self.assertAlmostEqual(out[0].asr_start_s, 1.05, places=2)
+
+    def test_speaker_mouth_audio_correlation_matches_and_abstains(self):
+        # 20 örnek: ortadaki 8 örnekte yüksek ses (-15 dB), diğerlerinde sessiz (-42 dB)
+        levels = np.array([-42.0] * 6 + [-18.0, -14.0, -12.0, -15.0, -13.0, -16.0, -19.0, -17.0] + [-42.0] * 6)
+        adult_left_talks = np.array([0.02] * 6 + [0.09, 0.12, 0.14, 0.11, 0.13, 0.10, 0.08, 0.09] + [0.02] * 6)
+        adult_right_silent = np.full(20, 0.02)
+        res = match_speaker_mouth_audio(levels, {"adult_1": adult_left_talks, "adult_2": adult_right_silent})
+        self.assertEqual(res["status"], "matched")
+        self.assertEqual(res["matched_id"], "adult_1")
+
+        # Her iki yetişkin aynı anda dudak oynatıyorsa 'ambiguous' (zorunlu karar yok)
+        res_amb = match_speaker_mouth_audio(levels, {"adult_1": adult_left_talks, "adult_2": adult_left_talks * 0.95})
+        self.assertEqual(res_amb["status"], "ambiguous")
+        self.assertIsNone(res_amb["matched_id"])
+
+    def test_d01_uses_matched_speaker_in_three_person_scene(self):
+        # 3 kişili sahne: adult_1 solda (x=0.18), çocuk ortada (x=0.50), adult_2 sağda (x=0.82)
+        obs = [
+            FaceObservation(i * 6, i * 0.25, (0.45, 0.38, 0.55, 0.50), 48.0, yaw_deg=(0.0 if i * 0.25 < 3.0 else 36.0), rotation_matrix=_rot_y(0.0 if i * 0.25 < 3.0 else 36.0))
+            for i in range(40)
+        ]
+        child = PersonTrack("child", "child", (0.45, 0.38, 0.55, 0.50), obs, 40)
+        a_left = PersonTrack("adult_1", "adult", (0.14, 0.15, 0.22, 0.28), [FaceObservation(i * 6, i * 0.25, (0.14, 0.15, 0.22, 0.28), 52.0) for i in range(40)], 40)
+        a_right = PersonTrack("adult_2", "adult", (0.78, 0.15, 0.86, 0.28), [FaceObservation(i * 6, i * 0.25, (0.78, 0.15, 0.86, 0.28), 52.0) for i in range(40)], 40)
+        tr = SceneTrackingResult("ok", "3p", 854, 480, 24.0, 10.0, 4.0, 40, child, [a_left, a_right], [a_left, child, a_right])
+        # Soldaki yetişkin (adult_1) konuştuğu halde çocuk sağa (+36°) dönüyorsa -> not_observed!
+        f = evaluate_d01(
+            tr,
+            [SpeechStimulus("D01", 2.0, 2.4, "Elif", 0.95)],
+            speaker_info={"status": "matched", "matched_id": "adult_1"},
+        )
+        self.assertEqual(f.status, STATUS_NOT_OBSERVED)
+        self.assertEqual(f.metrics["expected_adult_side"], "sol")
+        self.assertEqual(f.metrics["adult_side_source"], "audio_visual_speaker:adult_1")
 
 
 if __name__ == "__main__":

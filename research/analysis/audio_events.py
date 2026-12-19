@@ -12,8 +12,15 @@ import math
 import os
 from pathlib import Path
 import re
+import sys
 from typing import Any, Optional
 import unicodedata
+
+import numpy as np
+
+_HEADPOSE_BENCH_DIR = str(Path(__file__).resolve().parents[2] / "headpose_benchmark")
+if _HEADPOSE_BENCH_DIR not in sys.path:
+    sys.path.insert(0, _HEADPOSE_BENCH_DIR)
 
 
 MAX_NO_SPEECH_PROB = 0.50
@@ -79,6 +86,11 @@ class SpeechStimulus:
     text: str
     confidence: float
     source: str = "automatic_asr"
+    asr_start_s: Optional[float] = None
+    asr_end_s: Optional[float] = None
+    onset_status: str = "asr_only"  # "refined" | "no_voiced_onset" | "asr_only"
+    onset_shift_ms: Optional[int] = None
+    noise_floor_db: Optional[float] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -88,6 +100,11 @@ class SpeechStimulus:
             "text": self.text,
             "confidence": round(self.confidence, 3),
             "source": self.source,
+            "asr_start_s": round(self.asr_start_s if self.asr_start_s is not None else self.start_s, 3),
+            "asr_end_s": round(self.asr_end_s if self.asr_end_s is not None else self.end_s, 3),
+            "onset_status": self.onset_status,
+            "onset_shift_ms": self.onset_shift_ms,
+            "noise_floor_db": self.noise_floor_db,
         }
 
 
@@ -248,6 +265,272 @@ def classify_speech_stimuli(
     return stimuli
 
 
+def refine_stimuli_onsets(
+    stimuli: list[SpeechStimulus],
+    pcm: np.ndarray,
+    *,
+    sr: int = 16000,
+    min_abs_energy_db: float = -55.0,
+) -> list[SpeechStimulus]:
+    """Celil common/call_onset.py (10 ms enerji + 70-600 Hz perde/voicing) ile Whisper zamanlarını düzeltir.
+
+    Dijital sıfır (-180 dB) sessiz kliplerde kuantizasyon gürültüsüne erken kaymamak için
+    etkin eşik en az `min_abs_energy_db` (-55 dB) seviyesinde tutulur.
+    """
+    if not stimuli or pcm is None or len(pcm) < int(0.1 * sr):
+        return list(stimuli)
+    try:
+        from common.call_onset import refine_call
+    except Exception:
+        return list(stimuli)
+
+    x = np.asarray(pcm, dtype=np.float32)
+    hop = int(sr * 0.010)
+    rms_all = np.array(
+        [np.sqrt(np.mean(x[i : i + hop] ** 2)) + 1e-9 for i in range(0, max(0, len(x) - hop), hop)],
+        dtype=np.float32,
+    )
+    floor_db = float(np.percentile(20.0 * np.log10(rms_all), 20)) if len(rms_all) else -90.0
+    # Dijital sessizlik (-180 dB) durumunda mutlak eşik en az -55 dB olacak şekilde energy_db yükseltilir
+    eff_energy_db = max(10.0, min_abs_energy_db - floor_db) if floor_db < -70.0 else 10.0
+
+    refined: list[SpeechStimulus] = []
+    for s in stimuli:
+        ref = refine_call(x, sr, s.start_s, s.end_s, config={"energy_db": eff_energy_db})
+        asr_s = s.asr_start_s if s.asr_start_s is not None else s.start_s
+        asr_e = s.asr_end_s if s.asr_end_s is not None else s.end_s
+        if ref.get("status") == "refined" and ref.get("startS") is not None:
+            new_s = float(ref["startS"])
+            new_e = max(new_s + 0.05, float(ref["endS"] if ref.get("endS") is not None else asr_e))
+            shift_ms = int(round((new_s - asr_s) * 1000.0))
+            refined.append(
+                SpeechStimulus(
+                    card_id=s.card_id,
+                    start_s=new_s,
+                    end_s=new_e,
+                    text=s.text,
+                    confidence=s.confidence,
+                    source="asr_plus_call_onset",
+                    asr_start_s=asr_s,
+                    asr_end_s=asr_e,
+                    onset_status="refined",
+                    onset_shift_ms=shift_ms,
+                    noise_floor_db=ref.get("noiseFloorDb"),
+                )
+            )
+        else:
+            refined.append(
+                SpeechStimulus(
+                    card_id=s.card_id,
+                    start_s=s.start_s,
+                    end_s=s.end_s,
+                    text=s.text,
+                    confidence=s.confidence,
+                    source=s.source,
+                    asr_start_s=asr_s,
+                    asr_end_s=asr_e,
+                    onset_status=str(ref.get("status", "no_voiced_onset")),
+                    onset_shift_ms=0,
+                    noise_floor_db=ref.get("noiseFloorDb"),
+                )
+            )
+    refined.sort(key=lambda item: item.start_s)
+    return refined
+
+
+def audio_levels_db(pcm: np.ndarray, timestamps_s: list[float], *, sr: int = 16000) -> np.ndarray:
+    """Mustafa konusmaci.py ile aynı ±30 ms RMS ses seviyesi (dB) profili."""
+    levels = np.full(len(timestamps_s), np.nan, dtype=np.float64)
+    radius = int(round(0.03 * sr))
+    n_pcm = len(pcm)
+    for i, ts in enumerate(timestamps_s):
+        center = int(round(ts * sr))
+        lo, hi = max(0, center - radius), min(n_pcm, center + radius)
+        if hi - lo >= max(1, radius):
+            rms = float(np.sqrt(np.mean(np.asarray(pcm[lo:hi], dtype=np.float64) ** 2)))
+            levels[i] = 20.0 * math.log10(max(rms, 1e-6))
+    return levels
+
+
+def match_speaker_mouth_audio(
+    levels: np.ndarray,
+    openings_by_id: dict[str, np.ndarray],
+    *,
+    min_delta: float = 0.025,
+    min_corr: float = 0.55,
+    min_margin: float = 0.18,
+) -> dict[str, Any]:
+    """Mustafa isme_tepki/konusmaci.py dudak açıklığı–ses seviyesi korelasyon eşleştiricisi.
+
+    Belirsiz veya iki yüzün benzer korelasyon verdiği durumlarda zorunlu karar vermez
+    ('uncertain' veya 'ambiguous' döndürür).
+    """
+    usable_audio = np.isfinite(levels)
+    expected_samples = len(levels)
+    minimum_samples = max(6, int(math.floor(0.65 * expected_samples)))
+    if int(usable_audio.sum()) < minimum_samples:
+        return {"status": "insufficient_audio", "matched_id": None, "candidates": []}
+    low, high = np.percentile(levels[usable_audio], [20, 80])
+    if high < -45.0 or (high - low) < 10.0:
+        return {"status": "insufficient_audio", "matched_id": None, "candidates": []}
+    quiet = levels <= (low + 3.0)
+    loud = levels >= (high - 3.0)
+
+    candidates: list[dict[str, Any]] = []
+    for pid, aperture in openings_by_id.items():
+        ap = np.asarray(aperture, dtype=np.float64)
+        valid = usable_audio & np.isfinite(ap)
+        if int(valid.sum()) < minimum_samples or int((valid & quiet).sum()) < 3 or int((valid & loud).sum()) < 3:
+            candidates.append({"person_id": pid, "sample_count": int(valid.sum()), "correlation": None, "mouth_delta": None})
+            continue
+        delta = float(np.median(ap[valid & loud]) - np.median(ap[valid & quiet]))
+        corr = float(np.corrcoef(levels[valid], ap[valid])[0, 1]) if float(np.ptp(ap[valid])) > 1e-6 else 0.0
+        candidates.append({
+            "person_id": pid,
+            "sample_count": int(valid.sum()),
+            "correlation": round(corr, 4),
+            "mouth_delta": round(delta, 4),
+        })
+
+    scored = [c for c in candidates if c["correlation"] is not None]
+    if not scored:
+        return {"status": "insufficient_face_data", "matched_id": None, "candidates": candidates}
+    moving = sorted(
+        (c for c in scored if c["mouth_delta"] >= min_delta),
+        key=lambda c: c["correlation"],
+        reverse=True,
+    )
+    if not moving or moving[0]["correlation"] < min_corr:
+        return {"status": "uncertain", "matched_id": None, "candidates": candidates}
+    best = moving[0]
+    if len(moving) > 1 and (best["correlation"] - moving[1]["correlation"]) < min_margin:
+        return {"status": "ambiguous", "matched_id": None, "candidates": candidates}
+    return {"status": "matched", "matched_id": best["person_id"], "candidates": candidates}
+
+
+def detect_call_speaker(
+    video_path: str | Path,
+    tracking: Any,
+    call_start_s: float,
+    call_end_s: float,
+    face_model_path: str | Path,
+    *,
+    pcm: Optional[np.ndarray] = None,
+    sr: int = 16000,
+    pad_s: float = 0.75,
+) -> dict[str, Any]:
+    """Çok yetişkinli sahnede çağrı aralığındaki konuşmacıyı Mustafa dudak–ses korelasyonuyla sınar."""
+    adults = getattr(tracking, "adult_tracks", None) or []
+    if len(adults) < 2:
+        return {"status": "not_needed_single_adult", "matched_id": None, "candidates": []}
+
+    if pcm is None:
+        try:
+            from faster_whisper.audio import decode_audio
+            pcm = decode_audio(str(video_path), sampling_rate=sr)
+        except Exception:
+            return {"status": "audio_unavailable", "matched_id": None, "candidates": []}
+
+    import contextlib
+    import cv2
+    import mediapipe as mp
+    from mediapipe.tasks.python import BaseOptions
+    from mediapipe.tasks.python.vision import FaceLandmarker, FaceLandmarkerOptions, RunningMode
+
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        return {"status": "video_unavailable", "matched_id": None, "candidates": []}
+
+    w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or getattr(tracking, "fps", 24.0) or 24.0)
+    dur = float(getattr(tracking, "duration_s", 0.0) or (cap.get(cv2.CAP_PROP_FRAME_COUNT) / max(fps, 1.0)))
+    t0 = max(0.0, call_start_s - pad_s)
+    t1 = min(dur, max(call_end_s, call_start_s + 0.4) + pad_s)
+    f0 = max(0, int(round(t0 * fps)))
+    f1 = max(f0 + 1, int(round(t1 * fps)))
+    step = max(1, int(round(fps / 12.0)))
+
+    # Her yetişkin için odak kırpma penceresi
+    crops: dict[str, tuple[int, int, int, int]] = {}
+    for ad in adults:
+        ax1, ay1, ax2, ay2 = ad.anchor_bbox
+        cx, cy = 0.5 * (ax1 + ax2), 0.5 * (ay1 + ay2)
+        cw, ch = 0.34, 0.48
+        nx1 = max(0.0, min(1.0 - cw, cx - 0.5 * cw))
+        ny1 = max(0.0, min(1.0 - ch, cy - 0.5 * ch))
+        crops[ad.person_id] = (
+            int(nx1 * w),
+            int(ny1 * h),
+            int(min(1.0, nx1 + cw) * w),
+            int(min(1.0, ny1 + ch) * h),
+        )
+
+    @contextlib.contextmanager
+    def _quiet():
+        try:
+            saved = os.dup(2)
+            dn = os.open(os.devnull, os.O_WRONLY)
+            try:
+                os.dup2(dn, 2)
+                yield
+            finally:
+                os.dup2(saved, 2)
+                os.close(saved)
+                os.close(dn)
+        except Exception:
+            yield
+
+    opts = FaceLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=str(face_model_path)),
+        running_mode=RunningMode.IMAGE,
+        num_faces=2,
+        min_face_detection_confidence=0.35,
+        min_face_presence_confidence=0.35,
+    )
+
+    timestamps: list[float] = []
+    openings: dict[str, list[float]] = {pid: [] for pid in crops}
+    try:
+        with _quiet():
+            lm = FaceLandmarker.create_from_options(opts)
+        try:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, f0)
+            for fi in range(f0, f1):
+                if (fi - f0) % step != 0:
+                    if not cap.grab():
+                        break
+                    continue
+                ok, fr = cap.read()
+                if not ok:
+                    break
+                timestamps.append(fi / fps)
+                rgb = cv2.cvtColor(fr, cv2.COLOR_BGR2RGB)
+                for pid, (x1, y1, x2, y2) in crops.items():
+                    if x2 - x1 < 24 or y2 - y1 < 24:
+                        openings[pid].append(float("nan"))
+                        continue
+                    crop = np.ascontiguousarray(rgb[y1:y2, x1:x2])
+                    res = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=crop))
+                    val = float("nan")
+                    if res.face_landmarks:
+                        pts = np.array([[p.x * (x2 - x1), p.y * (y2 - y1)] for p in res.face_landmarks[0]], dtype=np.float64)
+                        scale = float(np.linalg.norm(pts[33] - pts[263]))
+                        if np.isfinite(scale) and scale >= 10.0:
+                            gaps = np.linalg.norm(pts[[13, 82, 312]] - pts[[14, 87, 317]], axis=1)
+                            val = float(np.median(gaps) / scale)
+                    openings[pid].append(val)
+        finally:
+            lm.close()
+    finally:
+        cap.release()
+
+    if len(timestamps) < 6:
+        return {"status": "insufficient_face_data", "matched_id": None, "candidates": []}
+
+    levels = audio_levels_db(pcm, timestamps, sr=sr)
+    return match_speaker_mouth_audio(levels, {pid: np.asarray(vals, dtype=np.float64) for pid, vals in openings.items()})
+
+
 def extract_speech_events(
     video_path: str | Path,
     whisper_model_dir: str | Path,
@@ -255,8 +538,9 @@ def extract_speech_events(
     duration_s: Optional[float] = None,
     child_name: Optional[str] = None,
     device: str = "cpu",
+    refine_onsets: bool = True,
 ) -> dict[str, Any]:
-    """Videodan offline faster-whisper ile kelimeleri ve uyaran adaylarını çıkarır."""
+    """Videodan offline faster-whisper + Celil call_onset (10 ms perde) ile uyaranları çıkarır."""
     os.environ["HF_HUB_OFFLINE"] = "1"
     model_dir = Path(whisper_model_dir)
     if not model_dir.is_dir():
@@ -269,6 +553,7 @@ def extract_speech_events(
 
     try:
         from faster_whisper import WhisperModel
+        from faster_whisper.audio import decode_audio
     except ImportError as exc:
         return {
             "status": "unavailable",
@@ -310,6 +595,12 @@ def extract_speech_events(
         )
         tokens = filter_whisper_segments(segments, duration_s=duration_s)
     stimuli = classify_speech_stimuli(tokens, child_name=child_name)
+    if refine_onsets and stimuli:
+        try:
+            pcm = decode_audio(str(video_path), sampling_rate=16000)
+            stimuli = refine_stimuli_onsets(stimuli, pcm, sr=16000)
+        except Exception:
+            pass
     return {
         "status": "ok",
         "word_count": len(tokens),

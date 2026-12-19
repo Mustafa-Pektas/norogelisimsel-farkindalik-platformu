@@ -158,6 +158,7 @@ def evaluate_d01(
     stimuli: list[SpeechStimulus],
     *,
     pose_tracks: Optional[PoseTrackResult] = None,
+    speaker_info: Optional[dict[str, Any]] = None,
     window_s: float = 10.0,
     min_turn_deg: float = 14.0,
     min_hold_s: float = 0.35,
@@ -241,13 +242,29 @@ def evaluate_d01(
             run_obs = []
 
     expected_sign = _single_sided_adult_sign(tracking, pose_tracks)
+    speaker_source = "single_sided_adult" if expected_sign is not None else "unknown"
+    # Çok yetişkinli sahnede Mustafa dudak-ses korelasyonu güvenle konuşmacıyı bulduysa yönü oradan belirle
+    if expected_sign is None and speaker_info and speaker_info.get("status") == "matched" and tracking.child_track is not None:
+        matched_id = speaker_info.get("matched_id")
+        child_cx = 0.5 * (tracking.child_track.anchor_bbox[0] + tracking.child_track.anchor_bbox[2])
+        for ad in tracking.adult_tracks:
+            if ad.person_id == matched_id:
+                ad_cx = 0.5 * (ad.anchor_bbox[0] + ad.anchor_bbox[2])
+                if ad_cx - child_cx >= 0.08:
+                    expected_sign = 1
+                    speaker_source = f"audio_visual_speaker:{matched_id}"
+                elif child_cx - ad_cx >= 0.08:
+                    expected_sign = -1
+                    speaker_source = f"audio_visual_speaker:{matched_id}"
+                break
+
+    turn_eval_obs = best_turn_obs if best_turn_obs else post_obs
     is_opposite, max_toward_dyaw, max_away_dyaw = _is_opposite_horizontal_turn(
-        baseline, best_turn_obs, expected_sign
+        baseline, turn_eval_obs, expected_sign
     )
     no_toward_horizontal = bool(
         expected_sign is not None
         and not is_opposite
-        and best_latency is not None
         and peak_delta < 25.0
         and max_toward_dyaw is not None
         and max_toward_dyaw < 6.0
@@ -255,11 +272,16 @@ def evaluate_d01(
 
     metrics = {
         "call_text": call.text,
-        "call_start_s": round(call.start_s, 2),
+        "call_start_s": round(call.start_s, 3),
+        "asr_start_s": round(call.asr_start_s if call.asr_start_s is not None else call.start_s, 3),
+        "onset_status": call.onset_status,
+        "onset_shift_ms": call.onset_shift_ms,
         "window_coverage": round(coverage, 3),
         "peak_delta_deg": round(peak_delta, 1),
         "hold_s": round(best_hold, 2),
         "expected_adult_side": ("sag" if expected_sign == 1 else "sol") if expected_sign is not None else "unknown",
+        "adult_side_source": speaker_source,
+        "speaker_detection": speaker_info,
         "max_toward_dyaw_deg": max_toward_dyaw,
         "max_away_dyaw_deg": max_away_dyaw,
         "turn_direction": (
@@ -313,8 +335,8 @@ def evaluate_d01(
             metrics=metrics,
         )
 
-    # Sınırda / kısa süreli dönüş -> zorunlu karar verme, belirsiz bırak
-    if peak_delta >= min_turn_deg * 0.75:
+    # Sınırda / kısa süreli dönüş -> ancak yetişkin yönüne doğru hareket yoksa (oyuna devam) not_observed
+    if peak_delta >= min_turn_deg * 0.75 and not is_opposite and not no_toward_horizontal:
         return CardFinding(
             code="D01",
             name="İsme Tepki Verme",
@@ -474,7 +496,10 @@ def evaluate_d02(
 
     metrics = {
         "cue_text": cue_text,
-        "cue_start_s": round(w_start, 2),
+        "cue_start_s": round(w_start, 3),
+        "asr_start_s": round(cue.asr_start_s if cue.asr_start_s is not None else cue.start_s, 3) if cue is not None else None,
+        "onset_status": cue.onset_status if cue is not None else "visual_pointing",
+        "onset_shift_ms": cue.onset_shift_ms if cue is not None else None,
         "window_coverage": round(coverage, 3),
         "peak_delta_deg": round(peak_delta, 1),
         "already_on_target": already_on_target,
@@ -1459,7 +1484,10 @@ def evaluate_d08(
 
     metrics = {
         "instruction_text": cmd.text,
-        "instruction_start_s": round(cmd.start_s, 2),
+        "instruction_start_s": round(cmd.start_s, 3),
+        "asr_start_s": round(cmd.asr_start_s if cmd.asr_start_s is not None else cmd.start_s, 3),
+        "onset_status": cmd.onset_status,
+        "onset_shift_ms": cmd.onset_shift_ms,
         "mean_interaction_motion": round(mean_motion, 2),
         "peak_interaction_motion": round(peak_motion, 2),
         "adult_gesture_support": gesture_support,
