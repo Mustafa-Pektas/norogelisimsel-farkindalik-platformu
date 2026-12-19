@@ -1097,6 +1097,14 @@ class TestD04LocalVLM(unittest.TestCase):
         self.assertAlmostEqual(float(out[99, 0]), 320.0, places=1)
         self.assertTrue(np.isnan(out[120, 0]))
 
+    def test_setup_local_models_inspect_returns_all_9_entries(self):
+        from research.analysis.setup_local_models import inspect_local_models
+
+        items = inspect_local_models()
+        self.assertEqual(len(items), 9)
+        ids = {it["id"] for it in items}
+        self.assertTrue({"face_landmarker", "page_gaze", "repnet360", "grounding_dino", "ollama_vlm", "rtmw_wholebody"} <= ids)
+
 
 if __name__ == "__main__":
     unittest.main()
