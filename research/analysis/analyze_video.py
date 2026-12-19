@@ -27,6 +27,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from research.analysis.annotated_video import render_annotated_video
 from research.analysis.audio_events import SpeechStimulus, detect_call_speaker, extract_speech_events
+from research.analysis.d04_vlm import evaluate_d04_vlm
 from research.analysis.evaluators import (
     CardFinding,
     evaluate_d01,
@@ -67,6 +68,7 @@ def run_autonomous_analysis(
     asr_device: str = "auto",
     gaze_device: str = "auto",
     object_device: str = "auto",
+    vlm_backend: str = "auto",
     max_duration_s: float = DEFAULT_MAX_DURATION_S,
     review_sheet_path: Optional[str | Path] = None,
     annotated_video_path: Optional[str | Path] = None,
@@ -271,6 +273,22 @@ def run_autonomous_analysis(
             findings.append(cand)
     eval_s = time.perf_counter() - t_eval0
 
+    # D04 (Hayali Oyun — 10. kart): İki aşamalı yerel açık-ağırlıklı VLM (yalnız kurulu yerel vision modeli varsa)
+    t_vlm0 = time.perf_counter()
+    d04_finding, d04_vlm_summary = evaluate_d04_vlm(
+        video_path,
+        tracking,
+        pose_tracks,
+        stimuli,
+        findings,
+        speech_words=speech.get("words", []),
+        vlm_backend=vlm_backend,
+    )
+    d04_vlm_s = time.perf_counter() - t_vlm0
+    if d04_finding is not None:
+        findings.append(d04_finding)
+        findings.sort(key=lambda x: x.code)
+
     # Pencereli açık-sözlük nesne doğrulaması (Celil Grounding DINO tiny — yalnızca D05/D08/D09/D10 varsa çalışır)
     t_obj0 = time.perf_counter()
     obj_summary = verify_objects_for_findings(
@@ -325,6 +343,7 @@ def run_autonomous_analysis(
         "scene": scene_summary,
         "gaze": gaze_tracks.summary() if gaze_tracks is not None else {"status": "unavailable", "device": gaze_device},
         "objects": obj_summary,
+        "d04_vlm": d04_vlm_summary,
         "speech": {
             "status": speech.get("status"),
             "device": speech.get("device"),
@@ -340,6 +359,7 @@ def run_autonomous_analysis(
             "asr_s": round(asr_s, 2),
             "gaze_s": round(gaze_s, 2),
             "evaluation_s": round(eval_s, 2),
+            "d04_vlm_s": round(d04_vlm_s, 2),
             "object_s": round(obj_s, 2),
         },
         "limitations": [
@@ -398,6 +418,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--asr-device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--gaze-device", choices=("auto", "cuda", "cpu", "off"), default="auto", help="PaGE bakış hedefi cihazı")
     parser.add_argument("--object-device", choices=("auto", "cuda", "cpu", "off"), default="auto", help="Grounding DINO nesne doğrulama cihazı")
+    parser.add_argument("--vlm-backend", choices=("auto", "ollama", "off"), default="auto", help="D04 hayali oyun yerel VLM arka ucu")
     parser.add_argument("--output", default=None, help="Çıktı JSON dosya yolu")
     parser.add_argument("--review-sheet", default=None, help="Görsel doğrulama contact-sheet PNG çıktı yolu")
     parser.add_argument("--annotated-video", default=None, help="Sesli işaretli analiz videosu MP4 çıktı yolu")
@@ -418,6 +439,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         asr_device=args.asr_device,
         gaze_device=args.gaze_device,
         object_device=args.object_device,
+        vlm_backend=args.vlm_backend,
         max_duration_s=args.max_duration_s,
         review_sheet_path=args.review_sheet,
         annotated_video_path=args.annotated_video,

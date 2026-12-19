@@ -968,5 +968,122 @@ class TestSelectiveHeadposeRecovery(unittest.TestCase):
         self.assertTrue(f_rec.metrics["headpose_recovery"]["no_rotation_fusion"])
 
 
+class TestD04LocalVLM(unittest.TestCase):
+    def test_interpret_pretend_feeding_observed_vs_low_conf_uncertain_vs_no_material_none(self):
+        from research.analysis.d04_vlm import interpret_d04_vlm_response
+
+        # 1) Geçerli bebek besleme (>=0.70, >=2 kare kanıtı, sembolik materyal var) -> observed
+        ok = interpret_d04_vlm_response(
+            {
+                "visible_objects": ["toy_cup", "baby_doll"],
+                "interaction_type": "pretend_feeding",
+                "target": "doll_mouth",
+                "confidence": 0.86,
+                "evidence_frame_indices": [1, 2, 3],
+                "reason_tr": "Çocuk boş oyuncak fincanı bebeğin ağzına eğerek içirme taklidi yapıyor.",
+            },
+            window_start_s=77.0,
+            window_end_s=82.0,
+            frame_times_s=[77.6, 78.9, 80.1, 81.4],
+            trigger="focused_play_motion",
+            vlm_model="ollama:qwen2.5vl:3b",
+        )
+        self.assertIsNotNone(ok)
+        self.assertEqual(ok["status"], "observed")
+        self.assertIn("fincanı", ok["explanation"])
+
+        # 2) Düşük güven (<0.70) -> güvenli çekinme (uncertain)
+        unc = interpret_d04_vlm_response(
+            {
+                "visible_objects": ["cup", "doll"],
+                "interaction_type": "pretend_feeding",
+                "target": "doll_mouth",
+                "confidence": 0.54,
+                "evidence_frame_indices": [2],
+                "reason_tr": "Kısmi hareket göründü ancak bulanık.",
+            },
+            window_start_s=38.0,
+            window_end_s=43.0,
+            frame_times_s=[38.6, 39.9, 41.1, 42.4],
+            trigger="focused_play_motion",
+            vlm_model="ollama:qwen2.5vl:3b",
+        )
+        self.assertIsNotNone(unc)
+        self.assertEqual(unc["status"], "uncertain")
+
+        # 3) Sembolik nesne yok, yalnızca araba/kalem (Mert gibi) -> None (ASLA yanlış Kırmızı yok!)
+        none_res = interpret_d04_vlm_response(
+            {
+                "visible_objects": ["toy_car", "paper"],
+                "interaction_type": "functional_manipulation",
+                "target": "table_floor",
+                "confidence": 0.90,
+                "evidence_frame_indices": [1, 2],
+                "reason_tr": "Çocuk yalnızca oyuncak arabayı masada sürüyor.",
+            },
+            window_start_s=20.0,
+            window_end_s=25.0,
+            frame_times_s=[20.6, 21.9, 23.1, 24.4],
+            trigger="focused_play_motion",
+            vlm_model="ollama:qwen2.5vl:3b",
+        )
+        self.assertIsNone(none_res)
+
+        # 4) Tanı dili güvenlik filtresi ("otizm" geçen metni reddedip temiz yedeğe düşer)
+        sanitized = interpret_d04_vlm_response(
+            {
+                "visible_objects": ["baby_doll", "toy_cup"],
+                "interaction_type": "pretend_feeding",
+                "target": "doll_mouth",
+                "confidence": 0.85,
+                "evidence_frame_indices": [1, 2],
+                "reason_tr": "Bu davranış çocuğun otizm olmadığını kanıtlar.",
+            },
+            window_start_s=38.0,
+            window_end_s=43.0,
+            frame_times_s=[38.6, 39.9, 41.1, 42.4],
+            trigger="focused_play_motion",
+            vlm_model="ollama:qwen2.5vl:3b",
+        )
+        self.assertEqual(sanitized["status"], "observed")
+        self.assertNotIn("otizm", sanitized["explanation"].lower())
+
+    def test_evaluate_d04_vlm_end_to_end_with_mock_runner(self):
+        import os, tempfile, cv2
+        from research.analysis.d04_vlm import evaluate_d04_vlm
+        from research.analysis.evaluators import CardFinding
+
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, "d04.mp4")
+            vw = cv2.VideoWriter(src, cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (480, 270))
+            for _ in range(120):
+                vw.write(np.full((270, 480, 3), 130, dtype=np.uint8))
+            vw.release()
+
+            child = PersonTrack("child", "child", (0.35, 0.35, 0.55, 0.60), [], 48)
+            tr = SceneTrackingResult("ok", "test", 480, 270, 10.0, 12.0, 4.0, 48, child, [], [child])
+            existing = [CardFinding("D01", "İsme", "observed", 1.0, 4.0)]
+            words = [{"word": "bebeğe", "start_s": 6.0, "end_s": 6.4}]
+
+            def fake_vlm(jpegs, times):
+                self.assertEqual(len(jpegs), 4)
+                return {
+                    "visible_objects": ["baby_doll", "toy_cup"],
+                    "interaction_type": "pretend_feeding",
+                    "target": "doll_mouth",
+                    "confidence": 0.88,
+                    "evidence_frame_indices": [1, 2, 3],
+                    "reason_tr": "Çocuk oyuncak fincanı bebeğin ağzına götürerek içirme taklidi yaptı.",
+                }
+
+            f, summary = evaluate_d04_vlm(
+                src, tr, None, [], existing, speech_words=words, vlm_fn=fake_vlm
+            )
+            self.assertIsNotNone(f)
+            self.assertEqual(f.code, "D04")
+            self.assertEqual(f.status, "observed")
+            self.assertEqual(summary["status"], "ok")
+
+
 if __name__ == "__main__":
     unittest.main()

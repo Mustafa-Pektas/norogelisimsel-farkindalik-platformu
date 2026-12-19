@@ -537,6 +537,20 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
       }
     }
 
+    // 6c. Lokal VLM (D04 Hayali Oyun) kanıtları
+    final vlmModel = m['vlm_model'];
+    if (vlmModel is String && vlmModel.isNotEmpty) {
+      final act = (m['interaction_type'] ?? '').toString();
+      final vConf = m['vlm_confidence'] is num
+          ? ' (%${((m['vlm_confidence'] as num) * 100).round()})'
+          : '';
+      out.add(('Lokal VLM', '$vlmModel${act.isNotEmpty ? ' · $act' : ''}$vConf'));
+      final objs = m['visible_objects'];
+      if (objs is List && objs.isNotEmpty) {
+        out.add(('Görülen Nesneler', objs.take(4).join(', ')));
+      }
+    }
+
     // 7. Yüz görünürlüğü ve seçici 6DRepNet360 yan-profil kurtarma
     final hpRec = m['headpose_recovery'];
     if (hpRec is Map && hpRec['backend'] != null) {
