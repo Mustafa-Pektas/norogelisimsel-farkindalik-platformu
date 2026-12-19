@@ -13,8 +13,10 @@ sabit kameralı 480p+ videolarda MediaPipe Tasks FaceLandmarker ile:
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 import math
+import os
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -437,7 +439,24 @@ def track_scene_faces(
             output_facial_transformation_matrixes=True,
         )
 
-        with FaceLandmarker.create_from_options(options) as landmarker:
+        @contextlib.contextmanager
+        def _quiet_stderr():
+            try:
+                saved = os.dup(2)
+                dn = os.open(os.devnull, os.O_WRONLY)
+                try:
+                    os.dup2(dn, 2)
+                    yield
+                finally:
+                    os.dup2(saved, 2)
+                    os.close(saved)
+                    os.close(dn)
+            except OSError:
+                yield
+
+        with _quiet_stderr():
+            landmarker = FaceLandmarker.create_from_options(options)
+        with landmarker:
             # 1) İlk keşif penceresi: örtüşen 4x2 ızgara ile tüm kişileri bul.
             discovery_end_s = min(discovery_seconds, duration_s if duration_s > 0 else discovery_seconds)
             step_frames = max(1, int(round(discovery_step_s * fps)))

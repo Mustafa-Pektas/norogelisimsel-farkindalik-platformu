@@ -8,10 +8,30 @@ COCO-133 dizisine dönüştürür ve çocuk / yetişkin rollerine eşler.
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 import math
+import os
 from pathlib import Path
 from typing import Any, Optional
+
+
+@contextlib.contextmanager
+def silence_native_stderr():
+    """MediaPipe C++/TFLite'in stderr'e bastığı gürültülü W0000 başlatma uyarılarını bastırır."""
+    try:
+        fd = 2
+        saved = os.dup(fd)
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, fd)
+            yield
+        finally:
+            os.dup2(saved, fd)
+            os.close(saved)
+            os.close(devnull)
+    except OSError:
+        yield
 
 import cv2
 import numpy as np
@@ -141,7 +161,9 @@ def extract_pose_tracks(
         # Yetişkinler keşifte yüzü görünmese bile (90° yan profil: Mert/Deniz) iskeletten otomatik yakalanır!
         adult_buckets: list[tuple[float, list[np.ndarray]]] = [(ax, []) for ax, _ in adult_anchors]
 
-        with PoseLandmarker.create_from_options(options) as landmarker:
+        with silence_native_stderr():
+            landmarker = PoseLandmarker.create_from_options(options)
+        with landmarker:
             frame_idx = 0
             sample_idx = 0
             while True:
@@ -258,7 +280,9 @@ def extract_adult_window_poses(
         )
         frames: list[np.ndarray] = []
         cap.set(cv2.CAP_PROP_POS_FRAMES, f0)
-        with PoseLandmarker.create_from_options(opts) as lm:
+        with silence_native_stderr():
+            lm = PoseLandmarker.create_from_options(opts)
+        with lm:
             for fi in range(f0, f1):
                 ok, fr = cap.read()
                 if not ok:
@@ -334,7 +358,9 @@ def extract_child_crop_window_poses(
         )
         frames: list[np.ndarray] = []
         cap.set(cv2.CAP_PROP_POS_FRAMES, f0)
-        with PoseLandmarker.create_from_options(opts) as lm:
+        with silence_native_stderr():
+            lm = PoseLandmarker.create_from_options(opts)
+        with lm:
             for fi in range(f0, f1):
                 ok, fr = cap.read()
                 if not ok:
@@ -444,7 +470,9 @@ def detect_child_pointing_with_hand_model(
         )
 
         confirmed: list[dict[str, Any]] = []
-        with HandLandmarker.create_from_options(opts) as hlm:
+        with silence_native_stderr():
+            hlm = HandLandmarker.create_from_options(opts)
+        with hlm:
             for a_i, b_i, side in candidate_runs:
                 el_idx, wr_idx = (7, 9) if side == "sol" else (8, 10)
                 run_hits: list[dict[str, Any]] = []
