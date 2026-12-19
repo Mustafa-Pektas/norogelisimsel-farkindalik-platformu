@@ -27,6 +27,7 @@ from research.analysis.evaluators import (
     evaluate_d07,
     evaluate_d08,
     evaluate_d09,
+    evaluate_d10,
 )
 from research.analysis.pose_tracker import PoseTrackResult, mp_pose_to_coco133, observe_pointing_hand
 from research.analysis.person_tracker import (
@@ -484,6 +485,56 @@ class TestFaz2DirectionAndD09(unittest.TestCase):
             {"t0": 43.0, "t1": 43.3, "xy": (362.0, 248.0), "withdrew": True, "d_post": 6.7, "d_late": 32.0, "glob": 5.1},
         ]
         self.assertIsNone(_cluster_d09_visits(noisy))
+
+    def test_d01_rejects_small_non_toward_motion_when_adult_side_known(self):
+        # Yetişkin sağda (+1); çocuk çağrı sonrası yalnız sola/oyuncağa 16° hafif kıpırdıyor (max_toward_dyaw=-8°) -> not_observed
+        def _rot_xy(pitch_deg: float, yaw_deg: float) -> list[list[float]]:
+            ry = np.array(_rot_y(yaw_deg), dtype=float)
+            pr = np.radians(pitch_deg)
+            cp, sp = float(np.cos(pr)), float(np.sin(pr))
+            rx = np.array([[1.0, 0.0, 0.0], [0.0, cp, -sp], [0.0, sp, cp]], dtype=float)
+            return (ry @ rx).tolist()
+
+        obs = []
+        for i in range(40):
+            t = i * 0.25
+            yaw = 0.0 if t < 4.5 else -8.0 if t < 6.0 else -2.0
+            pitch = 0.0 if t < 4.5 else 14.0 if t < 6.0 else 0.0
+            obs.append(FaceObservation(i * 6, t, (0.25, 0.38, 0.33, 0.50), 50.0, yaw_deg=yaw, pitch_deg=pitch, rotation_matrix=_rot_xy(pitch, yaw)))
+        f = evaluate_d01(self._tracking_with_side(obs, 0.76), [SpeechStimulus("D01", 2.0, 2.4, "Deniz", 0.95)])
+        self.assertEqual(f.status, STATUS_NOT_OBSERVED)
+        self.assertEqual(f.metrics["turn_direction"], "non_toward_motion")
+
+    def test_d07_skips_call_overlap_and_abstains_in_profile(self):
+        # 1) D01 çağrısı ile eşzamanlı (t=0.5..2.0 sn) yetişkin gülümsemesi izole D07 sayılmaz -> None
+        a_obs = [FaceObservation(i * 6, i * 0.25, (0.7, 0.15, 0.8, 0.28), 50.0, smile_score=(0.80 if 0.5 <= i * 0.25 <= 2.0 else 0.10)) for i in range(32)]
+        c_obs = [FaceObservation(i * 6, i * 0.25, (0.3, 0.38, 0.4, 0.50), 48.0, yaw_deg=0.0, smile_score=0.02) for i in range(32)]
+        child = PersonTrack("child", "child", (0.3, 0.38, 0.4, 0.50), c_obs, 32)
+        adult = PersonTrack("adult_1", "adult", (0.7, 0.15, 0.8, 0.28), a_obs, 32)
+        tr = SceneTrackingResult("ok", "t", 854, 480, 24.0, 8.0, 4.0, 32, child, [adult], [child, adult])
+        self.assertIsNone(evaluate_d07(tr, stimuli=[SpeechStimulus("D01", 0.2, 0.6, "Deniz", 0.95)]))
+
+        # 2) İzole yetişkin gülümsemesinde çocuk 52° yan profilde kalıyorsa sahte not_observed değil not_assessable
+        a_iso = [FaceObservation(i * 6, i * 0.25, (0.7, 0.15, 0.8, 0.28), 50.0, smile_score=(0.82 if 4.0 <= i * 0.25 <= 5.5 else 0.10)) for i in range(48)]
+        c_prof = [FaceObservation(i * 6, i * 0.25, (0.3, 0.38, 0.4, 0.50), 48.0, yaw_deg=52.0, smile_score=0.02) for i in range(48)]
+        tr2 = SceneTrackingResult("ok", "t", 854, 480, 24.0, 12.0, 4.0, 48, PersonTrack("child", "child", (0.3, 0.38, 0.4, 0.50), c_prof, 48), [PersonTrack("adult_1", "adult", (0.7, 0.15, 0.8, 0.28), a_iso, 48)], [])
+        f_prof = evaluate_d07(tr2, stimuli=[])
+        self.assertIsNotNone(f_prof)
+        self.assertEqual(f_prof.status, STATUS_NOT_ASSESSABLE)
+
+    def test_d10_returns_none_for_clean_white_surface_without_drawing(self):
+        import os, tempfile, cv2
+        with tempfile.TemporaryDirectory() as td:
+            vp = os.path.join(td, "blank_paper.mp4")
+            vw = cv2.VideoWriter(vp, cv2.VideoWriter_fourcc(*"mp4v"), 12.0, (480, 270))
+            for _ in range(72):
+                frame = np.full((270, 480, 3), 55, dtype=np.uint8)
+                frame[160:230, 160:320] = (238, 238, 238)
+                vw.write(frame)
+            vw.release()
+            obs = [FaceObservation(0, 0.0, (0.4, 0.2, 0.5, 0.35), 48.0)]
+            tr = SceneTrackingResult("ok", "t", 480, 270, 12.0, 6.0, 4.0, 24, PersonTrack("child", "child", (0.4, 0.2, 0.5, 0.35), obs, 24), [], [])
+            self.assertIsNone(evaluate_d10(vp, tr))
 
 
 if __name__ == "__main__":

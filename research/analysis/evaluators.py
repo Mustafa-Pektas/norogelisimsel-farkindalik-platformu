@@ -244,6 +244,14 @@ def evaluate_d01(
     is_opposite, max_toward_dyaw, max_away_dyaw = _is_opposite_horizontal_turn(
         baseline, best_turn_obs, expected_sign
     )
+    no_toward_horizontal = bool(
+        expected_sign is not None
+        and not is_opposite
+        and best_latency is not None
+        and peak_delta < 25.0
+        and max_toward_dyaw is not None
+        and max_toward_dyaw < 6.0
+    )
 
     metrics = {
         "call_text": call.text,
@@ -254,7 +262,11 @@ def evaluate_d01(
         "expected_adult_side": ("sag" if expected_sign == 1 else "sol") if expected_sign is not None else "unknown",
         "max_toward_dyaw_deg": max_toward_dyaw,
         "max_away_dyaw_deg": max_away_dyaw,
-        "turn_direction": "opposite_away_from_adult" if is_opposite else ("toward_adult" if best_latency is not None else "none"),
+        "turn_direction": (
+            "opposite_away_from_adult"
+            if is_opposite
+            else ("non_toward_motion" if no_toward_horizontal else ("toward_adult" if best_latency is not None else "none"))
+        ),
     }
 
     if best_latency is not None and best_latency <= 6.5:
@@ -269,6 +281,20 @@ def evaluate_d01(
                 explanation=(
                     f"'{call.text}' seslenmesinden sonra baş hareketi gözlendi ancak çocuk "
                     f"yetişkinin bulunduğu tarafa değil, ters yöne dönmüştür (ters sapma {max_away_dyaw:.1f}°)."
+                ),
+                metrics=metrics,
+            )
+        if no_toward_horizontal:
+            return CardFinding(
+                code="D01",
+                name="İsme Tepki Verme",
+                status=STATUS_NOT_OBSERVED,
+                start_s=w_start,
+                end_s=w_end,
+                confidence=min(0.86, 0.50 + 0.35 * coverage),
+                explanation=(
+                    f"'{call.text}' seslenmesini izleyen pencerede yetişkin yönüne doğru yatay baş yönelimi "
+                    f"gözlenmedi (oyuncak içi küçük hareket {peak_delta:.1f}°, hedef yön Δyaw {max_toward_dyaw:.1f}°)."
                 ),
                 metrics=metrics,
             )
@@ -768,15 +794,19 @@ def evaluate_d05(
 def evaluate_d07(
     tracking: SceneTrackingResult,
     *,
+    stimuli: Optional[list[SpeechStimulus]] = None,
     adult_smile_threshold: float = 0.48,
     adult_delta_threshold: float = 0.14,
     child_smile_threshold: float = 0.34,
     child_soft_threshold: float = 0.22,
     response_window_s: float = 6.0,
 ) -> Optional[CardFinding]:
-    """D07 — Gülümsemeye karşılık verme (MediaPipe blendshape + görünürlük koruması)."""
+    """D07 — Gülümsemeye karşılık verme (MediaPipe blendshape + izole uyaran ve profil görünürlük koruması)."""
     if not tracking.adult_tracks or tracking.child_track is None:
         return None
+
+    # D01/D02 sözel çağrısı ile eşzamanlı yetişkin gülümsemesi izole D07 denemesi değildir
+    concurrent_calls = [s for s in (stimuli or []) if s.card_id in ("D01", "D02")]
 
     # Yetişkinlerde bazal üstü belirgin gülümseme epizodu ara
     best_episode: Optional[tuple[float, float, float, str]] = None  # (start_s, end_s, peak_smile, adult_id)
@@ -799,7 +829,8 @@ def evaluate_d07(
             else:
                 if run_start is not None:
                     dur = obs.time_s - run_start
-                    if dur >= 0.45 and (best_episode is None or run_peak > best_episode[2]):
+                    overlaps_call = any(c.start_s - 1.5 <= run_start <= c.start_s + 2.5 for c in concurrent_calls)
+                    if dur >= 0.45 and not overlaps_call and (best_episode is None or run_peak > best_episode[2]):
                         best_episode = (run_start, obs.time_s, run_peak, adult.person_id)
                     run_start = None
                     run_peak = 0.0
@@ -843,6 +874,8 @@ def evaluate_d07(
 
     peak_t, child_peak = max(window_smiles, key=lambda x: x[1])
     delta = child_peak - child_baseline
+    abs_yaws = [abs(o.yaw_deg) for o in child_obs if o.yaw_deg is not None]
+    median_abs_yaw = float(np.median(abs_yaws)) if abs_yaws else 0.0
     metrics = {
         "adult_id": adult_id,
         "adult_peak_smile": round(adult_peak, 3),
@@ -850,6 +883,7 @@ def evaluate_d07(
         "child_peak_smile": round(child_peak, 3),
         "child_smile_delta": round(delta, 3),
         "child_coverage": round(coverage, 3),
+        "child_median_abs_yaw_deg": round(median_abs_yaw, 1),
     }
 
     if child_peak >= child_smile_threshold and delta >= 0.10:
@@ -879,6 +913,23 @@ def evaluate_d07(
             explanation=(
                 f"Yetişkinin gülümsemesi sonrası çocukta hafif/sınırda gülümseme değişimi "
                 f"({child_peak:.2f}) ölçüldü; kesin karşılık belirsiz bırakıldı."
+            ),
+            metrics=metrics,
+        )
+
+    # Düşük görünürlükte veya çocuk yan profildeyken (|yaw| > 35°) "gülümsemedi" diye Kırmızı üretme
+    if coverage < 0.50 or median_abs_yaw > 35.0:
+        return CardFinding(
+            code="D07",
+            name="Gülümsemeye Karşılık Verme",
+            status=STATUS_NOT_ASSESSABLE,
+            start_s=ep_start,
+            end_s=w_end,
+            confidence=0.40,
+            explanation=(
+                f"Yetişkinin gülümsemesi ({ep_start:.1f} sn) sırasında çocuk yüzü yan profilde veya düşük "
+                f"görünürlükte kaldığı için (kapsama %{round(coverage * 100)}, |yaw| {median_abs_yaw:.1f}°) "
+                "karşılık gülümseme güvenle değerlendirilemedi."
             ),
             metrics=metrics,
         )
@@ -1718,6 +1769,11 @@ def evaluate_d10(
             ),
             metrics=metrics,
         )
+
+    # Kendiliğinden D10 taramasında belirgin mürekkep izi yoksa (< %1.5) beyaz halı/masa/yastık
+    # yüzeyleri için sahte 'D10 uncertain' kartı üretme; yalnız eşik altı sınırda iz varsa belirsiz döndür.
+    if final_frac < 0.015:
+        return None
 
     return CardFinding(
         code="D10",

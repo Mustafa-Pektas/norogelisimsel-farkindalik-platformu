@@ -200,7 +200,7 @@ def run_autonomous_analysis(
             pose_model_path=pose_model_path,
             speech_words=speech.get("words", []),
         ),
-        evaluate_d07(tracking),
+        evaluate_d07(tracking, stimuli=stimuli),
         d08_res,
         evaluate_d09(video_path, tracking, stimuli, pose_tracks=pose_tracks, d08_finding=d08_res, d10_finding=d10_res),
         d10_res,
