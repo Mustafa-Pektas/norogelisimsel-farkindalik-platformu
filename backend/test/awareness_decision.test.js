@@ -208,3 +208,105 @@ test('Autonomous /api/analysis/jobs fails cleanly with Turkish warning for rando
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Autonomous /api/analysis/jobs/:id/annotated-video streams 200, 206 Range, HEAD, and 416/404', async () => {
+  const fs = require('node:fs');
+  const sampleBytes = Buffer.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+  const app = createApp({
+    env: { BACKEND_MODE: 'development' },
+    autonomousAnalysis: {
+      runner: async ({ annotatedVideoPath }) => {
+        fs.writeFileSync(annotatedVideoPath, sampleBytes);
+        return {
+          schema_version: 'video-analysis-1.0',
+          video: { path: 'mert.mp4', width: 854, height: 480, fps: 24, duration_s: 12.0 },
+          scene: { status: 'ok', role_reason: 'auto', child_id: 'child', adult_ids: ['adult_1'], tracks: [] },
+          speech: {
+            status: 'ok',
+            word_count: 2,
+            stimuli: [{ card: 'D01', start_s: 3.3, asr_start_s: 2.8, onset_shift_ms: 500, text: 'Mert.' }],
+            words: [],
+          },
+          gaze: { status: 'ok', backend: 'page', device: 'cuda', sample_count: 20 },
+          annotated_video: { status: 'ok', frames: 120, fps: 12.0 },
+          findings: [
+            {
+              code: 'D01',
+              name: 'İsme Tepki Verme',
+              status: 'observed',
+              start_s: 3.3,
+              end_s: 6.0,
+              latency_s: 0.95,
+              explanation: 'Döndü',
+              metrics: { peak_delta_deg: 24.5, gaze_adult_ratio: 0.64, onset_shift_ms: 500 },
+            },
+          ],
+          timings_s: { total_s: 4.5, gaze_s: 1.8, annotated_video_s: 1.1 },
+        };
+      },
+    },
+  });
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const form = new FormData();
+    form.append('video', new Blob([Buffer.from('fake-mp4-bytes')], { type: 'video/mp4' }), 'sample.mp4');
+    const postRes = await fetch(`${baseUrl}/api/analysis/jobs`, { method: 'POST', body: form });
+    assert.equal(postRes.status, 202);
+    const { jobId } = await postRes.json();
+
+    let statusBody = { status: 'queued' };
+    for (let i = 0; i < 30 && statusBody.status !== 'completed'; i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      const sRes = await fetch(`${baseUrl}/api/analysis/jobs/${jobId}`);
+      statusBody = await sRes.json();
+    }
+    assert.equal(statusBody.status, 'completed');
+
+    const resResp = await fetch(`${baseUrl}/api/analysis/jobs/${jobId}/result`);
+    assert.equal(resResp.status, 200);
+    const body = await resResp.json();
+    assert.equal(body.annotatedVideoUrl, `/api/analysis/jobs/${jobId}/annotated-video`);
+    assert.equal(body.gaze.status, 'ok');
+    assert.equal(body.findings[0].metrics.gaze_adult_ratio, 0.64);
+
+    // HEAD probe
+    const headRes = await fetch(`${baseUrl}${body.annotatedVideoUrl}`, { method: 'HEAD' });
+    assert.equal(headRes.status, 200);
+    assert.equal(headRes.headers.get('accept-ranges'), 'bytes');
+    assert.equal(Number(headRes.headers.get('content-length')), sampleBytes.length);
+
+    // Full 200 OK
+    const fullRes = await fetch(`${baseUrl}${body.annotatedVideoUrl}`);
+    assert.equal(fullRes.status, 200);
+    assert.equal(fullRes.headers.get('content-type'), 'video/mp4');
+    const fullBuf = Buffer.from(await fullRes.arrayBuffer());
+    assert.deepEqual(fullBuf, sampleBytes);
+
+    // Partial 206 Range
+    const rangeRes = await fetch(`${baseUrl}${body.annotatedVideoUrl}`, {
+      headers: { Range: 'bytes=4-13' },
+    });
+    assert.equal(rangeRes.status, 206);
+    assert.equal(rangeRes.headers.get('content-range'), `bytes 4-13/${sampleBytes.length}`);
+    assert.equal(Number(rangeRes.headers.get('content-length')), 10);
+    const rangeBuf = Buffer.from(await rangeRes.arrayBuffer());
+    assert.equal(rangeBuf.toString('utf8'), '456789ABCD');
+
+    // Invalid Range -> 416
+    const badRangeRes = await fetch(`${baseUrl}${body.annotatedVideoUrl}`, {
+      headers: { Range: 'bytes=999-1200' },
+    });
+    assert.equal(badRangeRes.status, 416);
+
+    // Unknown job -> 404
+    const notFoundRes = await fetch(`${baseUrl}/api/analysis/jobs/00000000-0000-0000-0000-000000000000/annotated-video`);
+    assert.equal(notFoundRes.status, 404);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -24,6 +24,11 @@ class VideoAnalysisScreen extends StatefulWidget {
   final Future<XFile?> Function(ImageSource)? pickVideo;
   final ValueNotifier<bool>? tabVisibility;
   final dynamic analysisService;
+  final Future<Map<String, dynamic>> Function(
+    File videoFile, {
+    void Function(String stage)? onStage,
+  })?
+  analyzeVideo;
   final bool experimentalD01;
   final D01PilotApi? pilotApi;
   final String initialPilotAccessKey;
@@ -33,6 +38,7 @@ class VideoAnalysisScreen extends StatefulWidget {
     this.pickVideo,
     this.tabVisibility,
     this.analysisService,
+    this.analyzeVideo,
     this.experimentalD01 = false,
     this.pilotApi,
     this.initialPilotAccessKey = '',
@@ -69,6 +75,13 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
   List<BehaviorFinding> _customFindings = [];
   String? _customSummary;
   AwarenessLevel _customLevel = AwarenessLevel.yellow;
+  String? _annotatedVideoUrl;
+  bool _showAnnotatedVideo = false;
+  bool _switchingVideoSource = false;
+  List<Map<String, dynamic>> _customSpeechStimuli = [];
+  Map<String, dynamic>? _customGazeSummary;
+  bool _speechSectionExpanded = false;
+  int _videoModeRequest = 0;
   bool _openingVideo = false;
   String? _videoOpenError;
   int _selectionRequest = 0;
@@ -403,12 +416,19 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         _customAnalysisDone = false;
         _customFindings = [];
         _customSummary = null;
+        _annotatedVideoUrl = null;
+        _showAnnotatedVideo = false;
+        _switchingVideoSource = false;
+        _customSpeechStimuli = [];
+        _customGazeSummary = null;
+        _speechSectionExpanded = false;
         _activeFinding = null;
         _lastNonNullFinding = null;
         _isAnalyzing = false;
         _openingVideo = false;
         _videoOpenError = null;
         ++_analysisRequest;
+        ++_videoModeRequest;
       });
       if (oldController != null) {
         try {
@@ -607,11 +627,16 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     );
   }
 
-  void _seekToSecond(int seconds) {
+  void _seekToDuration(Duration position) {
     if (_controller != null && _controller!.value.isInitialized) {
-      _controller!.seekTo(Duration(seconds: seconds));
+      final duration = _controller!.value.duration;
+      final clamped = position < Duration.zero
+          ? Duration.zero
+          : (duration > Duration.zero && position > duration ? duration : position);
+      _controller!.seekTo(clamped);
       _controller!.play();
 
+      final seconds = clamped.inSeconds;
       final findings = _isCustomVideo && _customAnalysisDone
           ? _customFindings
           : const <BehaviorFinding>[];
@@ -634,6 +659,92 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         });
       }
       _startHideControlsTimer();
+    }
+  }
+
+  void _seekToSecond(int seconds) {
+    _seekToDuration(Duration(seconds: seconds));
+  }
+
+  Future<void> _switchVideoMode(bool showAnnotated) async {
+    if (!_isCustomVideo ||
+        !_customAnalysisDone ||
+        showAnnotated == _showAnnotatedVideo ||
+        _switchingVideoSource) {
+      return;
+    }
+    if (showAnnotated &&
+        (_annotatedVideoUrl == null || _annotatedVideoUrl!.isEmpty)) {
+      return;
+    }
+    if (!showAnnotated && _customVideoFile == null) {
+      return;
+    }
+
+    final modeReq = ++_videoModeRequest;
+    final selReq = _selectionRequest;
+    final currentCtrl = _controller;
+    final resumePos = currentCtrl?.value.isInitialized == true
+        ? currentCtrl!.value.position
+        : Duration.zero;
+    final wasPlaying = currentCtrl?.value.isPlaying == true;
+
+    setState(() {
+      _switchingVideoSource = true;
+    });
+
+    final VideoPlayerController candidate = showAnnotated
+        ? VideoPlayerController.networkUrl(Uri.parse(_annotatedVideoUrl!))
+        : VideoPlayerController.file(_customVideoFile!);
+
+    try {
+      await candidate.initialize();
+      if (!mounted ||
+          modeReq != _videoModeRequest ||
+          selReq != _selectionRequest) {
+        await _disposeCandidate(candidate);
+        return;
+      }
+      final oldController = _controller;
+      oldController?.removeListener(_onVideoTick);
+      candidate.addListener(_onVideoTick);
+
+      if (resumePos > Duration.zero &&
+          candidate.value.duration > Duration.zero &&
+          resumePos < candidate.value.duration) {
+        await candidate.seekTo(resumePos);
+      }
+      if (wasPlaying) {
+        unawaited(candidate.play().catchError((Object _) {}));
+      }
+
+      setState(() {
+        _controller = candidate;
+        _showAnnotatedVideo = showAnnotated;
+        _switchingVideoSource = false;
+      });
+      if (oldController != null) {
+        await _disposeCandidate(oldController);
+      }
+    } catch (_) {
+      await _disposeCandidate(candidate);
+      if (mounted &&
+          modeReq == _videoModeRequest &&
+          selReq == _selectionRequest) {
+        setState(() {
+          _switchingVideoSource = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              showAnnotated
+                  ? 'İşaretli analiz videosu yüklenemedi; orijinal video korundu.'
+                  : 'Orijinal videoya dönülemedi.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 
@@ -681,14 +792,15 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       _analysisStage = 'Video sunucuya yükleniyor...';
     });
     try {
-      final aiResult = await ServerApiService.analyzeVideo(
+      final runFn = widget.analyzeVideo ?? ServerApiService.analyzeVideo;
+      final aiResult = await runFn(
         file,
         onStage: (stage) {
           if (!mounted || request != _analysisRequest) return;
           final label = switch (stage) {
             'uploading' => 'Video sunucuya yükleniyor...',
             'queued' => 'Analiz sıraya alındı...',
-            'analyzing_video' => 'Otonom yüz, ses ve davranış analizi yapılıyor...',
+            'analyzing_video' => 'Otonom yüz, ses, bakış (PaGE) ve davranış analizi yapılıyor...',
             'evaluating_wp5' => 'Farkındalık göstergesi (Yeşil/Sarı/Kırmızı) hesaplanıyor...',
             'generating_summary' => 'Türkçe özet açıklama hazırlanıyor...',
             _ => 'Analiz işleniyor...',
@@ -729,6 +841,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
           'red' => AwarenessLevel.red,
           _ => AwarenessLevel.inconclusive,
         };
+        final parsedMetrics = item['metrics'] is Map
+            ? Map<String, dynamic>.from(item['metrics'] as Map)
+            : const <String, dynamic>{};
         parsedFindings.add(
           BehaviorFinding(
             code: item['code'] as String,
@@ -740,6 +855,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
             evidenceTimeframe: item['evidenceTimeframe'] as String,
             level: level,
             explanation: item['explanation'] as String,
+            metrics: parsedMetrics,
           ),
         );
       }
@@ -752,12 +868,39 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         'red' => AwarenessLevel.red,
         _ => AwarenessLevel.inconclusive,
       };
+      String? resolvedAnnotatedUrl;
+      final rawAnnotatedUrl = aiResult['annotatedVideoUrl'];
+      if (rawAnnotatedUrl is String && rawAnnotatedUrl.trim().isNotEmpty) {
+        final trimmed = rawAnnotatedUrl.trim();
+        resolvedAnnotatedUrl =
+            trimmed.startsWith('http://') || trimmed.startsWith('https://')
+            ? trimmed
+            : '${ServerApiService.baseUrl}$trimmed';
+      }
+      final parsedStimuli = <Map<String, dynamic>>[];
+      final rawSpeech = aiResult['speech'];
+      if (rawSpeech is Map && rawSpeech['stimuli'] is List) {
+        for (final s in rawSpeech['stimuli'] as List) {
+          if (s is Map) {
+            parsedStimuli.add(Map<String, dynamic>.from(s));
+          }
+        }
+      }
+      final parsedGaze = aiResult['gaze'] is Map
+          ? Map<String, dynamic>.from(aiResult['gaze'] as Map)
+          : null;
       setState(() {
         _customFindings = parsedFindings;
         _customSummary = aiResult['summary'] is String
             ? aiResult['summary'] as String
             : null;
         _customLevel = overall;
+        _annotatedVideoUrl = resolvedAnnotatedUrl;
+        _showAnnotatedVideo = false;
+        _switchingVideoSource = false;
+        _customSpeechStimuli = parsedStimuli;
+        _customGazeSummary = parsedGaze;
+        _speechSectionExpanded = false;
         _customAnalysisDone = true;
         _isAnalyzing = false;
         _analysisStage = '';
@@ -812,7 +955,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         builder: (context) => FullscreenVideoScreen(
           controller: _controller!,
           title: _isCustomVideo
-              ? (_customVideoName ?? 'Seçilen video')
+              ? (_showAnnotatedVideo
+                    ? '${_customVideoName ?? 'Video'} (İşaretli)'
+                    : (_customVideoName ?? 'Seçilen video'))
               : 'Örnek video — analiz edilmedi',
           badgeColor: const Color(0xFF10B981),
           findings: findings,
@@ -877,6 +1022,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     WidgetsBinding.instance.removeObserver(this);
     ++_selectionRequest;
     ++_analysisRequest;
+    ++_videoModeRequest;
     widget.tabVisibility?.removeListener(_tabVisibilityChanged);
     _controlsTimer?.cancel();
     for (final candidate in _pendingCandidates.toList()) {
@@ -1140,8 +1286,14 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 ),
               ),
             ),
-            if (_openingVideo)
+            if (_openingVideo || _switchingVideoSource)
               const LinearProgressIndicator(key: ValueKey('video-opening')),
+            if (hasServerResult &&
+                !widget.experimentalD01 &&
+                _annotatedVideoUrl != null) ...[
+              const SizedBox(height: 10),
+              _buildVideoModeSwitcher(),
+            ],
             const SizedBox(height: 12),
 
             // VİDEO YÜKLEME VE KAYNAK SEÇİMİ
@@ -1455,6 +1607,10 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                     onPlayEvidence: () => _seekToSecond(f.startSec),
                   );
                 }),
+                if (_customSpeechStimuli.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  _buildSpeechStimuliCard(),
+                ],
                 const SizedBox(height: 16),
               ],
 
@@ -1598,6 +1754,291 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
               fontStyle: FontStyle.italic,
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVideoModeSwitcher() {
+    final gazeOk = _customGazeSummary?['status'] == 'ok';
+    return Container(
+      key: const ValueKey('video-mode-switcher'),
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _buildModeButton(
+                  key: const ValueKey('video-mode-original'),
+                  selected: !_showAnnotatedVideo,
+                  icon: Icons.videocam_outlined,
+                  label: 'Orijinal Video',
+                  onTap: _switchingVideoSource
+                      ? null
+                      : () => _switchVideoMode(false),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _buildModeButton(
+                  key: const ValueKey('video-mode-annotated'),
+                  selected: _showAnnotatedVideo,
+                  icon: Icons.layers_outlined,
+                  label: 'İşaretli Analiz',
+                  onTap: _switchingVideoSource
+                      ? null
+                      : () => _switchVideoMode(true),
+                ),
+              ),
+            ],
+          ),
+          if (_showAnnotatedVideo || gazeOk) ...[
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Text(
+                _showAnnotatedVideo
+                    ? 'Yeşil kutu: Çocuk · Mavi: Yetişkin · Pembe ok: PaGE bakış · Turuncu şerit: Algılanan seslenme'
+                    : (gazeOk
+                          ? 'PaGE gerçek bakış doğrulaması aktif — kutu ve bakış oklarını görmek için "İşaretli Analiz"e geçin.'
+                          : 'Kutu ve seslenme zamanlarını video üzerinde görmek için "İşaretli Analiz"e geçin.'),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Color(0xFF64748B),
+                  height: 1.35,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModeButton({
+    required Key key,
+    required bool selected,
+    required IconData icon,
+    required String label,
+    required VoidCallback? onTap,
+  }) {
+    return Material(
+      color: selected ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? Colors.white : const Color(0xFF334155),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.bold,
+                    color: selected ? Colors.white : const Color(0xFF334155),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _formatSpeechTime(num sec) {
+    final s = sec.toDouble();
+    final mins = s ~/ 60;
+    final rem = s - mins * 60;
+    final mm = mins.toString().padLeft(2, '0');
+    final ss = rem.toStringAsFixed(2).padLeft(5, '0');
+    return '$mm:$ss';
+  }
+
+  Widget _buildSpeechStimuliCard() {
+    return Container(
+      key: const ValueKey('speech-stimuli-card'),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            key: const ValueKey('speech-stimuli-toggle'),
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => setState(
+              () => _speechSectionExpanded = !_speechSectionExpanded,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.graphic_eq_rounded,
+                    size: 18,
+                    color: Color(0xFF0369A1),
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Algılanan Ses ve Konuşma Zamanları',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE0F2FE),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${_customSpeechStimuli.length}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0369A1),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    _speechSectionExpanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    color: const Color(0xFF94A3B8),
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_speechSectionExpanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Divider(color: Color(0xFFF1F5F9), height: 12),
+                  const Text(
+                    'Seslenme ve sözel yönerge zamanlarını dinleyerek doğrulamak için bir satıra dokunun:',
+                    style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 8),
+                  ..._customSpeechStimuli.map((s) {
+                    final card = (s['card'] ?? s['card_id'] ?? 'SES').toString();
+                    final text = (s['text'] ?? '').toString().trim();
+                    final startNum = s['start_s'];
+                    final asrNum = s['asr_start_s'];
+                    final shiftMs = s['onset_shift_ms'];
+                    final startSec = startNum is num ? startNum.toDouble() : 0.0;
+                    final shiftInfo = shiftMs is num
+                        ? ' · perde ${shiftMs >= 0 ? '+' : ''}${shiftMs.round()} ms'
+                        : '';
+                    final asrInfo = asrNum is num
+                        ? ' (ASR ${_formatSpeechTime(asrNum)}$shiftInfo)'
+                        : '';
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Material(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _seekToDuration(
+                            Duration(milliseconds: (startSec * 1000).round()),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFEDD5),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    card,
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF9A3412),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        text.isNotEmpty ? '"$text"' : 'Ses uyaranı',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF0F172A),
+                                        ),
+                                      ),
+                                      Text(
+                                        '${_formatSpeechTime(startSec)}$asrInfo',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 18,
+                                  color: Color(0xFF0F172A),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
         ],
       ),
     );

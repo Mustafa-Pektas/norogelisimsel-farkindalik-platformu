@@ -67,6 +67,9 @@ function defaultRuntimeConfig(env = process.env) {
     timeoutMs: Number(env.ANALYSIS_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
     maxVideoSeconds: Number(env.ANALYSIS_MAX_VIDEO_SECONDS) || DEFAULT_MAX_VIDEO_SECONDS,
     minVideoSeconds: DEFAULT_MIN_VIDEO_SECONDS,
+    annotatedVideoEnabled:
+      env.ANALYSIS_ANNOTATED_VIDEO !== '0' && env.ANALYSIS_ANNOTATED_VIDEO !== 'false',
+    maxRetainedJobs: Math.max(1, Number(env.ANALYSIS_MAX_RETAINED_JOBS) || 3),
   };
 }
 
@@ -75,7 +78,36 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
   fs.mkdirSync(cfg.workRoot, { recursive: true });
 
   const jobs = new Map();
+  const retainedCompletedIds = [];
   let activeJobId = null;
+
+  function cleanupJobDir(job) {
+    try {
+      if (job.annotatedVideoPath && fs.existsSync(job.annotatedVideoPath)) {
+        fs.unlinkSync(job.annotatedVideoPath);
+      }
+      if (job.rawResultPath && fs.existsSync(job.rawResultPath)) {
+        fs.unlinkSync(job.rawResultPath);
+      }
+      if (job.jobDir && fs.existsSync(job.jobDir)) {
+        fs.rmSync(job.jobDir, { recursive: true, force: true });
+      }
+    } catch { /* ignore */ }
+  }
+
+  function retainCompletedJob(jobId) {
+    retainedCompletedIds.push(jobId);
+    while (retainedCompletedIds.length > cfg.maxRetainedJobs) {
+      const evictedId = retainedCompletedIds.shift();
+      const oldJob = jobs.get(evictedId);
+      if (oldJob) {
+        cleanupJobDir(oldJob);
+        if (oldJob.result) {
+          oldJob.result = { ...oldJob.result, annotatedVideoUrl: null };
+        }
+      }
+    }
+  }
 
   function publicStatus(job) {
     return {
@@ -115,6 +147,9 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
       }
       if (job.childName) {
         args.push('--child-name', job.childName);
+      }
+      if (cfg.annotatedVideoEnabled && job.annotatedVideoPath) {
+        args.push('--annotated-video', job.annotatedVideoPath);
       }
 
       const child = spawn(cfg.pythonExe, args, {
@@ -176,7 +211,12 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
     job.updatedAt = new Date().toISOString();
     try {
       const rawAnalysis = runner
-        ? await runner({ videoPath: job.videoPath, childName: job.childName, jobId: job.jobId })
+        ? await runner({
+            videoPath: job.videoPath,
+            childName: job.childName,
+            jobId: job.jobId,
+            annotatedVideoPath: job.annotatedVideoPath,
+          })
         : await runPythonCli(job);
 
       if (job.cancelled) return;
@@ -201,17 +241,30 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
 
       if (job.cancelled) return;
 
+      const hasAnnotatedVideo = Boolean(
+        job.annotatedVideoPath &&
+          fs.existsSync(job.annotatedVideoPath) &&
+          fs.statSync(job.annotatedVideoPath).size > 0,
+      );
+
       job.result = {
         ...decision,
         summary: explained.summary,
         summarySource: explained.source,
         speech: rawAnalysis.speech || null,
+        gaze: rawAnalysis.gaze || null,
+        annotatedVideo: rawAnalysis.annotated_video || null,
+        annotatedVideoUrl: hasAnnotatedVideo
+          ? `/api/analysis/jobs/${job.jobId}/annotated-video`
+          : null,
         limitations: rawAnalysis.limitations || [],
       };
       job.status = 'completed';
       job.stage = 'completed';
       job.updatedAt = new Date().toISOString();
+      retainCompletedJob(job.jobId);
     } catch (err) {
+      cleanupJobDir(job);
       if (!job.cancelled) {
         job.status = 'failed';
         job.stage = 'failed';
@@ -225,6 +278,9 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
       try {
         if (job.videoPath && fs.existsSync(job.videoPath)) fs.unlinkSync(job.videoPath);
       } catch { /* ignore */ }
+      if (job.cancelled) {
+        cleanupJobDir(job);
+      }
     }
   }
 
@@ -309,12 +365,14 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
 
         const job = {
           jobId,
+          jobDir,
           status: 'queued',
           stage: 'queued',
           createdAt: now,
           updatedAt: now,
           videoPath: req.file.path,
           rawResultPath: path.join(jobDir, 'raw_analysis.json'),
+          annotatedVideoPath: path.join(jobDir, 'annotated.mp4'),
           childName,
           cancelled: false,
           timedOut: false,
@@ -349,6 +407,101 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
         });
       }
       return res.json(job.result);
+    });
+
+    app.get('/api/analysis/jobs/:id/annotated-video', (req, res) => {
+      if (!JOB_ID_RE.test(req.params.id) || !jobs.has(req.params.id)) {
+        return res.status(404).json({ code: 'job_not_found', error: 'Analiz işi bulunamadı.' });
+      }
+      const job = jobs.get(req.params.id);
+      if (job.status !== 'completed') {
+        return res.status(409).json({
+          code: 'job_not_completed',
+          status: job.status,
+          error: job.error || 'Analiz henüz tamamlanmadı.',
+        });
+      }
+      if (!job.annotatedVideoPath || !fs.existsSync(job.annotatedVideoPath)) {
+        return res.status(404).json({
+          code: 'annotated_video_not_found',
+          error: 'Bu analiz için işaretli video dosyası bulunamadı.',
+        });
+      }
+      const stat = fs.statSync(job.annotatedVideoPath);
+      const total = stat.size;
+      if (total <= 0) {
+        return res.status(404).json({
+          code: 'annotated_video_empty',
+          error: 'İşaretli video dosyası boş.',
+        });
+      }
+
+      const rangeHeader = req.headers.range;
+      if (req.method === 'HEAD') {
+        res.writeHead(200, {
+          'Content-Type': 'video/mp4',
+          'Content-Length': total,
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'private, max-age=300',
+        });
+        return res.end();
+      }
+
+      if (rangeHeader) {
+        const match = /^bytes=(\d*)-(\d*)$/i.exec(String(rangeHeader).trim());
+        if (!match) {
+          res.setHeader('Content-Range', `bytes */${total}`);
+          return res.status(416).end();
+        }
+        let start;
+        let end;
+        if (match[1] === '' && match[2] !== '') {
+          const suffixLen = Number.parseInt(match[2], 10);
+          start = Math.max(0, total - suffixLen);
+          end = total - 1;
+        } else {
+          start = Number.parseInt(match[1], 10);
+          end = match[2] !== '' ? Number.parseInt(match[2], 10) : total - 1;
+        }
+        if (
+          !Number.isFinite(start) ||
+          !Number.isFinite(end) ||
+          start < 0 ||
+          start >= total ||
+          end < start
+        ) {
+          res.setHeader('Content-Range', `bytes */${total}`);
+          return res.status(416).end();
+        }
+        end = Math.min(end, total - 1);
+        const chunkSize = end - start + 1;
+        res.writeHead(206, {
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': chunkSize,
+          'Content-Type': 'video/mp4',
+          'Cache-Control': 'private, max-age=300',
+        });
+        const stream = fs.createReadStream(job.annotatedVideoPath, { start, end });
+        stream.on('error', () => {
+          if (!res.headersSent) res.status(500).end();
+          else res.end();
+        });
+        return stream.pipe(res);
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'video/mp4',
+        'Content-Length': total,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'private, max-age=300',
+      });
+      const stream = fs.createReadStream(job.annotatedVideoPath);
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(500).end();
+        else res.end();
+      });
+      return stream.pipe(res);
     });
 
     app.delete('/api/analysis/jobs/:id', (req, res) => {

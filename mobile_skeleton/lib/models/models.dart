@@ -39,6 +39,7 @@ class BehaviorFinding {
   final String evidenceTimeframe;
   final AwarenessLevel level;
   final String explanation;
+  final Map<String, dynamic> metrics;
 
   const BehaviorFinding({
     required this.code,
@@ -48,6 +49,7 @@ class BehaviorFinding {
     required this.evidenceTimeframe,
     required this.level,
     required this.explanation,
+    this.metrics = const {},
   });
 
   int get startSec {

@@ -225,6 +225,9 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                       height: 1.45,
                     ),
                   ),
+
+                  // Teknik Kanıt & Ölçümler (varsa)
+                  ..._buildTechnicalEvidenceSection(f.metrics),
                   const SizedBox(height: 12),
 
                   // Bilgi Şeridi ve Buton
@@ -272,5 +275,250 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
         ],
       ),
     );
+  }
+
+  List<Widget> _buildTechnicalEvidenceSection(Map<String, dynamic> metrics) {
+    final items = _extractEvidenceItems(metrics);
+    if (items.isEmpty) return const [];
+
+    return [
+      const SizedBox(height: 10),
+      Container(
+        key: ValueKey('finding-technical-evidence-${widget.finding.code}'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.analytics_outlined, size: 14, color: Color(0xFF475569)),
+                SizedBox(width: 5),
+                Text(
+                  'Teknik Kanıt ve Ölçümler',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF334155),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: items.map((entry) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: RichText(
+                    text: TextSpan(
+                      style: const TextStyle(fontSize: 11, color: Color(0xFF334155)),
+                      children: [
+                        TextSpan(
+                          text: '${entry.$1}: ',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                        TextSpan(
+                          text: entry.$2,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  static String _formatSec(num sec) {
+    final s = sec.toDouble();
+    final mins = s ~/ 60;
+    final rem = s - mins * 60;
+    final mm = mins.toString().padLeft(2, '0');
+    final ss = rem.toStringAsFixed(2).padLeft(5, '0');
+    return '$mm:$ss';
+  }
+
+  static String _sideTr(dynamic raw) {
+    final s = (raw ?? '').toString().toLowerCase();
+    if (s == 'sag' || s == 'right') return 'Sağ';
+    if (s == 'sol' || s == 'left') return 'Sol';
+    return s;
+  }
+
+  static List<(String, String)> _extractEvidenceItems(Map<String, dynamic> m) {
+    if (m.isEmpty) return const [];
+    final out = <(String, String)>[];
+
+    // 1. Seslenme / yönerge metni + zamanlama + 10 ms perde düzeltmesi
+    final spoken = m['call_text'] ?? m['cue_text'] ?? m['instruction_text'];
+    final startNum = m['call_start_s'] ?? m['cue_start_s'] ?? m['instruction_start_s'];
+    if (spoken is String && spoken.trim().isNotEmpty) {
+      final timeSuffix = startNum is num ? ' (${_formatSec(startNum)})' : '';
+      out.add(('Uyaran', '"${spoken.trim()}"$timeSuffix'));
+    }
+    final shiftMs = m['onset_shift_ms'];
+    final asrStart = m['asr_start_s'];
+    if (shiftMs is num) {
+      final sign = shiftMs >= 0 ? '+' : '';
+      final asrInfo = asrStart is num ? ' · ASR ${_formatSec(asrStart)}' : '';
+      out.add(('Perde Düzeltmesi', '$sign${shiftMs.round()} ms$asrInfo'));
+    }
+
+    // 2. Konuşmacı doğrulama (Mustafa dudak-ses korelasyonu)
+    final spk = m['speaker_detection'];
+    if (spk is Map) {
+      final st = spk['status']?.toString() ?? '';
+      final mid = spk['matched_id']?.toString();
+      if (st == 'matched' && mid != null && mid.isNotEmpty) {
+        String corrText = '';
+        final cands = spk['candidates'];
+        if (cands is List) {
+          for (final c in cands) {
+            if (c is Map && c['person_id'] == mid && c['correlation'] is num) {
+              corrText = ' (r=${(c['correlation'] as num).toStringAsFixed(2)})';
+              break;
+            }
+          }
+        }
+        out.add(('Konuşmacı', '$mid$corrText'));
+      } else if (st == 'ambiguous') {
+        out.add(('Konuşmacı', 'Belirsiz (çoklu yetişkin)'));
+      }
+    }
+
+    // 3. Baş dönüşü & yön uyumu
+    final peakDelta = m['peak_delta_deg'];
+    if (peakDelta is num) {
+      out.add(('Baş Dönüşü', '${peakDelta.toStringAsFixed(1)}°'));
+    }
+    final holdS = m['hold_s'];
+    if (holdS is num && holdS > 0) {
+      out.add(('Kalıcılık', '${holdS.toStringAsFixed(2)} sn'));
+    }
+    final expectedSide = m['expected_adult_side'];
+    final turnDir = m['turn_direction'];
+    if (expectedSide != null && expectedSide.toString().isNotEmpty) {
+      final dirTr = switch (turnDir?.toString()) {
+        'yetiskine_dogru' => 'Doğru yöne',
+        'ters_yon' => 'Ters yöne',
+        'hareket_yok' => 'Yönelim yok',
+        _ => '',
+      };
+      final suffix = dirTr.isNotEmpty ? ' ($dirTr)' : '';
+      out.add(('Hedef Yön', '${_sideTr(expectedSide)}$suffix'));
+    }
+    final pointingSide = m['pointing_side'];
+    if (pointingSide != null && pointingSide.toString().isNotEmpty) {
+      final dirMatch = m['direction_match'];
+      final matchText = dirMatch == true
+          ? ' (uyumlu)'
+          : (dirMatch == false ? ' (ters yön)' : '');
+      out.add(('İşaret Yönü', '${_sideTr(pointingSide)}$matchText'));
+    }
+
+    // 4. PaGE gerçek bakış hedefi doğrulaması (D01, D03, D05)
+    final gazeVer = m['gaze_verification'];
+    if (gazeVer is Map && gazeVer['adult_fraction'] is num) {
+      final pct = ((gazeVer['adult_fraction'] as num) * 100).round();
+      final ok = gazeVer['gaze_confirmed'] == true ? ' · doğrulandı' : '';
+      out.add(('PaGE Yetişkine Bakış', '%$pct$ok'));
+    }
+
+    // 5. PaGE D02 hedef/parmak/diğer ayrımı
+    final gazeTgt = m['gaze_target'];
+    if (gazeTgt is Map) {
+      final ratios = gazeTgt['oranlar'];
+      if (ratios is Map) {
+        final tgtPct = ratios['hedef'] is num ? ((ratios['hedef'] as num) * 100).round() : null;
+        final fingerPct = ratios['parmak'] is num ? ((ratios['parmak'] as num) * 100).round() : null;
+        final otherPct = ratios['diger'] is num ? ((ratios['diger'] as num) * 100).round() : null;
+        if (tgtPct != null) {
+          out.add(('PaGE Hedefe Bakış', '%$tgtPct'));
+        }
+        if (fingerPct != null && fingerPct > 0) {
+          final warn = gazeTgt['yalniz_parmaga_bakti'] == true ? ' (yalnız parmak!)' : '';
+          out.add(('PaGE Parmağa Bakış', '%$fingerPct$warn'));
+        }
+        if (otherPct != null && (tgtPct ?? 0) == 0 && otherPct > 0) {
+          out.add(('PaGE Başka Yöne', '%$otherPct'));
+        }
+      }
+      if (gazeTgt['hedeften_yetiskine_dondu'] == true) {
+        out.add(('Ortak Dikkat', 'Hedeften yetişkine döndü'));
+      }
+    }
+
+    // 6. D03, D06, D07, D08, D09, D10 özel ölçütleri
+    final indexHits = m['index_finger_hits'];
+    if (indexHits is num) {
+      out.add(('İşaret Parmağı Karesi', '${indexHits.round()} kare'));
+    }
+    if (m['hand_leading_warning'] == true) {
+      out.add(('Uyarı', 'Yetişkin elini çekme olasılığı'));
+    }
+
+    final adultClaps = m['adult_claps'];
+    final childClaps = m['child_claps'];
+    if (adultClaps is num && childClaps is num) {
+      out.add(('El Çırpma', 'Yetişkin ${adultClaps.round()} · Çocuk ${childClaps.round()}'));
+    }
+
+    final smileDelta = m['child_smile_delta'];
+    if (smileDelta is num) {
+      final sign = smileDelta >= 0 ? '+' : '';
+      out.add(('Gülümseme Değişimi', '$sign${smileDelta.toStringAsFixed(2)}'));
+    }
+
+    final peakMotion = m['peak_interaction_motion'];
+    if (peakMotion is num) {
+      out.add(('Etkileşim Hareketi', peakMotion.toStringAsFixed(1)));
+    }
+    if (m['adult_gesture_support'] == true) {
+      out.add(('Yönerge Koşulu', 'Jest desteği saptandı'));
+    }
+
+    final placements = m['confirmed_placements'];
+    if (placements is num) {
+      out.add(('Onaylı Yerleştirme', '${placements.round()} kez'));
+    }
+    final interiorDiff = m['mean_interior_diff'] ?? m['peak_interior_diff'];
+    if (interiorDiff is num && interiorDiff > 0) {
+      out.add(('Kap İçi Değişim', interiorDiff.toStringAsFixed(1)));
+    }
+
+    final inkFrac = m['final_permanent_ink_frac'];
+    if (inkFrac is num) {
+      out.add(('Kalıcı Çizim Alanı', '%${(inkFrac * 100).toStringAsFixed(1)}'));
+    }
+
+    // 7. Yüz görünürlüğü (tüm kartlar için ortak kalite ölçütü)
+    final cov = m['window_coverage'] ?? m['child_coverage'];
+    if (cov is num) {
+      out.add(('Yüz Görünürlüğü', '%${(cov * 100).round()}'));
+    }
+
+    return out;
   }
 }
