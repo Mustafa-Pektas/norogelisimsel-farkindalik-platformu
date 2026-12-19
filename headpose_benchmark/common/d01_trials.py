@@ -21,6 +21,7 @@ PRE_S = 3.0
 # yetişkinin tarafı biliniyorsa dönüş o tarafa olmalı. Gerçek dönüşler: 104 sn video 47°, atipik video 3. çağrı 22°.
 SUSTAIN_MIN_DEG = 15.0
 SUSTAIN_S = 0.5
+MIN_HOLD_S = 0.20              # hızlı bakıp geri dönen çocukta en az kalıcılık süresi (Rapor-8 düzeltmesi)
 BASE_S = 0.9
 YAW_SIGN_IMAGE_RIGHT = -1      # common/d02 ile aynı: görüntüde sağa dönüş yaw'ı azaltır
 
@@ -32,17 +33,70 @@ def _yaw_median(results, fps: float, t0: float, t1: float) -> Optional[float]:
 
 
 def sustained_turn(results, fps: float, call_s: float, stop_s: Optional[float],
-                   adult_side: Optional[int]) -> Dict:
-    """Çağrı öncesi yaw tabanı ile durduktan sonraki yaw farkı ve yönü."""
+                   adult_side: Optional[int], *, bakti_s: Optional[float] = None,
+                   return_s: Optional[float] = None, window_end_s: Optional[float] = None) -> Dict:
+    """Çağrı öncesi yaw tabanı ile dönüş sonrası kalıcı yaw farkı ve yönü.
+
+    Rapor-8 düzeltmesi:
+    - Çocuk yetişkine kısa süre bakıp hemen oyuna geri döndüğünde (`return_s`), geri dönüş
+      sonrası kareler kalıcılık medyanına katılmaz (pencere `return_s` ile kırpılır).
+    - `durdu_s` bulunamadığında (`stop_s is None` veya `stop_s == bakti_s`), dönüşün henüz
+      başladığı tek an yerine `[bakti_s, pencere sonu]` aralığında en az `MIN_HOLD_S`
+      korunan en güçlü yatay değişim penceresi taranır.
+    """
     base = _yaw_median(results, fps, call_s - BASE_S, call_s)
-    after = _yaw_median(results, fps, stop_s, stop_s + SUSTAIN_S) if stop_s is not None else None
-    if base is None or after is None:
+    if base is None:
         return dict(kalici_degisim_deg=None, yon=None, gecerli=None)
-    d = after - base
-    side = 1 if d * YAW_SIGN_IMAGE_RIGHT > 0 else -1           # +1 görüntüde sağa, -1 sola
-    yon = None if adult_side is None else ("yetiskine" if side == adult_side else "yetiskinden_uzaga")
-    ok = abs(d) >= SUSTAIN_MIN_DEG and yon != "yetiskinden_uzaga"
-    return dict(kalici_degisim_deg=round(d, 1), yon=yon, gecerli=ok)
+
+    def _eval_delta(d: float) -> Dict:
+        side = 1 if d * YAW_SIGN_IMAGE_RIGHT > 0 else -1           # +1 görüntüde sağa, -1 sola
+        yon = None if adult_side is None else ("yetiskine" if side == adult_side else "yetiskinden_uzaga")
+        ok = abs(d) >= SUSTAIN_MIN_DEG and yon != "yetiskinden_uzaga"
+        return dict(kalici_degisim_deg=round(d, 1), yon=yon, gecerli=ok)
+
+    # 1) Birincil pencere: durdu_s .. min(durdu_s + SUSTAIN_S, return_s)
+    primary = None
+    if stop_s is not None:
+        t_end = stop_s + SUSTAIN_S
+        if return_s is not None and return_s > stop_s:
+            t_end = min(t_end, max(stop_s + MIN_HOLD_S, return_s))
+        after = _yaw_median(results, fps, stop_s, t_end)
+        if after is not None:
+            primary = _eval_delta(after - base)
+            if primary["gecerli"]:
+                return primary
+
+    # 2) Yedek kayan kalıcılık taraması: durdu_s erken/eksik veya hızlı geri dönüş varsa
+    #    [bakti_s, min(window_end_s, bakti_s + 3.0)] içinde >= MIN_HOLD_S korunan en büyük farkı ara.
+    scan_start = bakti_s if bakti_s is not None else stop_s
+    if scan_start is not None:
+        scan_end = scan_start + 3.0
+        if window_end_s is not None:
+            scan_end = min(scan_end, window_end_s)
+        if return_s is not None and return_s > scan_start + MIN_HOLD_S:
+            scan_end = min(scan_end, return_s)
+        hold_frames = max(2, int(round(MIN_HOLD_S * fps)))
+        i0 = max(0, int(round(scan_start * fps)))
+        i1 = min(len(results), int(round(scan_end * fps)) + 1)
+        best_valid = None
+        for k in range(i0, max(i0, i1 - hold_frames + 1)):
+            seg = [
+                r.yaw for r in results[k: k + hold_frames]
+                if getattr(r, "rotation_matrix", None) is not None and r.yaw is not None
+            ]
+            if len(seg) < hold_frames:
+                continue
+            cand = _eval_delta(float(np.median(seg)) - base)
+            if cand["gecerli"] and (
+                best_valid is None or abs(cand["kalici_degisim_deg"]) > abs(best_valid["kalici_degisim_deg"])
+            ):
+                best_valid = cand
+        if best_valid is not None:
+            return best_valid
+
+    if primary is not None:
+        return primary
+    return dict(kalici_degisim_deg=None, yon=None, gecerli=None)
 
 
 def trial_windows(calls: List[Dict], n_frames: int, fps: float, window_s: float = 10.0) -> List[Dict]:
@@ -74,8 +128,16 @@ def evaluate_trials(results, fps: float, calls: List[Dict], window_s: float = 10
         turn = evaluate(results[f0: w["end_frame"]], fps=fps, calls=[c])
         e = turn["d01_events"]
         responded = e.get("durum") in RESPONSE_STATES and e.get("bakti_s") is not None and e["bakti_s"] < w["end_s"]
-        st = sustained_turn(results, fps, c["start_s"], e.get("durdu_s") or e.get("bakti_s"), adult_side) \
-            if responded else dict(kalici_degisim_deg=None, yon=None, gecerli=None)
+        st = sustained_turn(
+            results,
+            fps,
+            c["start_s"],
+            e.get("durdu_s"),
+            adult_side,
+            bakti_s=e.get("bakti_s"),
+            return_s=e.get("geri_dondu_s"),
+            window_end_s=w["end_s"],
+        ) if responded else dict(kalici_degisim_deg=None, yon=None, gecerli=None)
         durum = e.get("durum")
         if responded and st["gecerli"] is False:
             responded = False

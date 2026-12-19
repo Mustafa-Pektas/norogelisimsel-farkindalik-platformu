@@ -29,11 +29,13 @@ from research.analysis.evaluators import (
     CardFinding,
     evaluate_d01,
     evaluate_d02,
+    evaluate_d06,
     evaluate_d07,
     evaluate_d08,
     evaluate_d10,
 )
 from research.analysis.person_tracker import track_scene_faces
+from research.analysis.pose_tracker import extract_pose_tracks
 from research.analysis.video_validator import (
     DEFAULT_MAX_DURATION_S,
     check_observation_relevance,
@@ -51,6 +53,7 @@ def run_autonomous_analysis(
     face_model_path: str | Path,
     whisper_model_dir: Optional[str | Path] = None,
     *,
+    pose_model_path: Optional[str | Path] = None,
     child_name: Optional[str] = None,
     sample_fps: float = 4.0,
     asr_device: str = "cpu",
@@ -136,13 +139,26 @@ def run_autonomous_analysis(
         for s in speech.get("stimuli", [])
     ]
 
+    t_pose0 = time.perf_counter()
+    pose_tracks = None
+    if pose_model_path and Path(pose_model_path).is_file():
+        pose_tracks = extract_pose_tracks(video_path, pose_model_path, tracking, sample_fps=6.0)
+    pose_s = time.perf_counter() - t_pose0
+
     t_eval0 = time.perf_counter()
     findings: list[CardFinding] = []
     for cand in (
         evaluate_d01(tracking, stimuli),
         evaluate_d02(tracking, stimuli),
+        evaluate_d06(
+            tracking,
+            pose_tracks,
+            video_path=video_path,
+            pose_model_path=pose_model_path,
+            speech_words=speech.get("words", []),
+        ),
         evaluate_d07(tracking),
-        evaluate_d08(video_path, tracking, stimuli),
+        evaluate_d08(video_path, tracking, stimuli, pose_tracks=pose_tracks),
         evaluate_d10(video_path, tracking),
     ):
         if cand is not None:
@@ -200,6 +216,7 @@ def run_autonomous_analysis(
         "timings_s": {
             "total_s": round(total_s, 2),
             "tracking_s": round(track_s, 2),
+            "pose_s": round(pose_s, 2),
             "asr_s": round(asr_s, 2),
             "evaluation_s": round(eval_s, 2),
         },
@@ -229,6 +246,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=os.environ.get("ANALYSIS_WHISPER_MODEL", ""),
         help="Yerel faster-whisper model klasörü (opsiyonel)",
     )
+    parser.add_argument(
+        "--pose-model",
+        default=os.environ.get("ANALYSIS_POSE_MODEL", ""),
+        help="Yerel MediaPipe pose_landmarker_lite.task yolu (D06/D08 için opsiyonel)",
+    )
     parser.add_argument("--child-name", default=None, help="Opsiyonel çocuk adı ipucu")
     parser.add_argument("--sample-fps", type=float, default=4.0, help="Görsel takip örnekleme hızı (FPS)")
     parser.add_argument("--max-duration-s", type=float, default=DEFAULT_MAX_DURATION_S, help="İzin verilen maksimum video süresi (sn)")
@@ -245,6 +267,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         args.video,
         args.face_model,
         args.whisper_model or None,
+        pose_model_path=args.pose_model or None,
         child_name=args.child_name,
         sample_fps=args.sample_fps,
         asr_device=args.asr_device,

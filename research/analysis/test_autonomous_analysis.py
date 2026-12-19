@@ -20,8 +20,11 @@ from research.analysis.evaluators import (
     detect_white_paper_roi,
     evaluate_d01,
     evaluate_d02,
+    evaluate_d06,
     evaluate_d07,
+    evaluate_d08,
 )
+from research.analysis.pose_tracker import PoseTrackResult, mp_pose_to_coco133
 from research.analysis.person_tracker import (
     FaceObservation,
     PersonTrack,
@@ -221,6 +224,95 @@ class TestChildPresenceValidation(unittest.TestCase):
         rep = check_post_analysis_relevance(scene, [], [])
         self.assertFalse(rep.valid)
         self.assertEqual(rep.code, "no_child_or_interaction_detected")
+
+
+def _synth_person_k133(
+    cx: float,
+    gap: float,
+    *,
+    raise_torso: float = 0.75,
+    y_diff: float = 0.0,
+) -> np.ndarray:
+    """Sentetik COCO-133 iskeleti (gövde boyu 100 px, 0.5*ölçek = 50 px)."""
+    k = np.full((133, 2), np.nan, dtype=np.float32)
+    k[0] = [cx, 150.0]
+    k[5], k[6] = [cx - 50.0, 200.0], [cx + 50.0, 200.0]
+    k[7], k[8] = [cx - 60.0, 250.0], [cx + 60.0, 250.0]
+    k[11], k[12] = [cx - 40.0, 300.0], [cx + 40.0, 300.0]
+    y = 300.0 - raise_torso * 100.0
+    k[9] = [cx - gap * 25.0, y]
+    k[10] = [cx + gap * 25.0, y - y_diff * 100.0]
+    for idx in range(23, 45):
+        k[idx] = [cx, 150.0]
+    return k
+
+
+class TestPoseAndD06Evaluator(unittest.TestCase):
+    def _tracking(self, duration_s: float = 12.0) -> SceneTrackingResult:
+        obs = [FaceObservation(0, 0.0, (0.45, 0.35, 0.55, 0.48), 50.0)]
+        child = PersonTrack("child", "child", (0.45, 0.35, 0.55, 0.48), obs, 10)
+        adult = PersonTrack("adult_1", "adult", (0.20, 0.15, 0.30, 0.28), obs, 10)
+        return SceneTrackingResult("ok", "test", 854, 480, 24.0, duration_s, 4.0, 10, child, [adult], [child, adult])
+
+    def _clap_series(self, n: int, fps: float, cx: float, clap_times: list[float], *, open_g: float = 1.4, close_g: float = 0.22, y_diff: float = 0.0) -> np.ndarray:
+        frames = []
+        for i in range(n):
+            t = i / fps
+            closed = any(abs(t - ct) < 0.06 for ct in clap_times)
+            frames.append(_synth_person_k133(cx, close_g if closed else open_g, raise_torso=0.75, y_diff=y_diff))
+        return np.stack(frames, axis=0)
+
+    def test_mp_pose_to_coco133_maps_palm_center_and_face(self):
+        lms = [SimpleNamespace(x=0.5, y=0.5, visibility=0.9) for _ in range(33)]
+        lms[0] = SimpleNamespace(x=0.4, y=0.2, visibility=0.95)
+        lms[15] = SimpleNamespace(x=0.30, y=0.50, visibility=0.9)
+        lms[17] = SimpleNamespace(x=0.33, y=0.50, visibility=0.9)
+        lms[19] = SimpleNamespace(x=0.36, y=0.50, visibility=0.9)
+        k = mp_pose_to_coco133(lms, 1000, 500)
+        self.assertAlmostEqual(float(k[9, 0]), 330.0, places=1)
+        self.assertTrue(np.isfinite(k[23, 0]))
+
+    def test_d06_observed_on_rhythmic_adult_model_and_child_imitation(self):
+        fps, n = 12.0, 12 * 12
+        adult = self._clap_series(n, fps, 220.0, [2.0, 2.5, 3.0], open_g=0.65, close_g=0.22)
+        child = self._clap_series(n, fps, 520.0, [5.0, 5.4, 5.8], open_g=1.60, close_g=0.55)
+        pt = PoseTrackResult(fps=24.0, sample_fps=fps, frame_count=n, child=child, adults=[adult], adult_anchors_x=[0.26])
+        finding = evaluate_d06(self._tracking(12.0), pt)
+        self.assertIsNotNone(finding)
+        self.assertEqual(finding.status, STATUS_OBSERVED)
+        self.assertGreaterEqual(finding.metrics["adult_claps"], 3)
+        self.assertGreaterEqual(finding.metrics["child_claps"], 2)
+
+    def test_d06_rejects_asymmetric_chin_rest_and_static_jitter(self):
+        fps, n = 12.0, 12 * 10
+        # 1) Bir el çenede bir el masada (y_diff = 0.35 > 0.22) -> None dönmeli
+        chin_adult = self._clap_series(n, fps, 220.0, [2.0, 2.5, 3.0], open_g=0.80, close_g=0.20, y_diff=0.35)
+        child = self._clap_series(n, fps, 520.0, [], open_g=1.60, close_g=0.55)
+        pt_chin = PoseTrackResult(fps=24.0, sample_fps=fps, frame_count=n, child=child, adults=[chin_adult], adult_anchors_x=[0.26])
+        self.assertIsNone(evaluate_d06(self._tracking(10.0), pt_chin))
+
+        # 2) Sabit kapalı ellerde (nesne tutma) tek karelik açılma sıçraması -> medyan düşük, None dönmeli
+        jitter_frames = [_synth_person_k133(220.0, 0.10, raise_torso=0.60) for _ in range(n)]
+        for spike_i in (24, 30, 36):
+            jitter_frames[spike_i] = _synth_person_k133(220.0, 0.48, raise_torso=0.60)
+        pt_jitter = PoseTrackResult(fps=24.0, sample_fps=fps, frame_count=n, child=child, adults=[np.stack(jitter_frames)], adult_anchors_x=[0.26])
+        self.assertIsNone(evaluate_d06(self._tracking(10.0), pt_jitter))
+
+        # 3) Masa hizasında nesne uzatma (peak raised=0.48 < 0.53) -> None dönmeli
+        table_frames = self._clap_series(n, fps, 220.0, [2.0, 2.5, 3.0], open_g=0.65, close_g=0.22)
+        table_frames[:, [9, 10], 1] = 300.0 - 0.48 * 100.0
+        pt_table = PoseTrackResult(fps=24.0, sample_fps=fps, frame_count=n, child=child, adults=[table_frames], adult_anchors_x=[0.26])
+        self.assertIsNone(evaluate_d06(self._tracking(10.0), pt_table))
+
+    def test_d06_abstains_when_child_already_clapping_before_model(self):
+        fps, n = 12.0, 12 * 10
+        adult = self._clap_series(n, fps, 220.0, [3.0, 3.5, 4.0], open_g=0.65, close_g=0.22)
+        child = self._clap_series(n, fps, 520.0, [1.2, 1.6, 5.5, 6.0], open_g=1.60, close_g=0.55)
+        pt = PoseTrackResult(fps=24.0, sample_fps=fps, frame_count=n, child=child, adults=[adult], adult_anchors_x=[0.26])
+        finding = evaluate_d06(self._tracking(10.0), pt)
+        self.assertIsNotNone(finding)
+        self.assertEqual(finding.status, STATUS_NOT_ASSESSABLE)
+        self.assertEqual(finding.metrics["validity"], "gecersiz")
 
 
 if __name__ == "__main__":

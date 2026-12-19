@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import math
 from pathlib import Path
+import sys
 from typing import Any, Optional
 
 import cv2
@@ -21,6 +22,17 @@ import numpy as np
 
 from .audio_events import SpeechStimulus
 from .person_tracker import FaceObservation, PersonTrack, SceneTrackingResult
+from .pose_tracker import (
+    PoseTrackResult,
+    extract_adult_window_poses,
+    extract_child_crop_window_poses,
+)
+
+
+# Celil'in saf NumPy/OpenCV kural motorlarına erişim (headpose_benchmark/common)
+_HP_BENCH_DIR = str(Path(__file__).resolve().parents[2] / "headpose_benchmark")
+if _HP_BENCH_DIR not in sys.path:
+    sys.path.insert(0, _HP_BENCH_DIR)
 
 
 STATUS_OBSERVED = "observed"
@@ -457,14 +469,402 @@ def evaluate_d07(
     )
 
 
+def _d06_hand_gap(
+    k: Optional[np.ndarray],
+    *,
+    raised_min: float = 0.42,
+    reach_max: float = 0.95,
+    max_y_diff: float = 0.22,
+) -> float:
+    """Celil common/d06 el aralığı ölçümü + iki elin dikey hizalanma (y_diff) süzgeci.
+
+    `y_diff <= max_y_diff` koşulu, bir eli çenede diğer eli masada dinlenme pozlarını
+    (Elif 76–95 sn) eler; gerçek alkışta iki el göğüs hizasında aynı yükseklikte buluşur.
+    """
+    from common import d06 as celil_d06
+
+    if k is None or not np.all(np.isfinite(k[[5, 6, 9, 10, 11, 12]])):
+        return float("nan")
+    s = celil_d06.body_scale(k)
+    a, b = k[9], k[10]
+    if s < 1e-3:
+        return float("nan")
+    hip_y = float((k[11][1] + k[12][1]) / 2.0)
+    sh_y = float((k[5][1] + k[6][1]) / 2.0)
+    torso = max(1e-3, hip_y - sh_y)
+    raised = (hip_y - max(float(a[1]), float(b[1]))) / torso
+    y_diff = abs(float(a[1]) - float(b[1])) / torso
+    arm = celil_d06._arm_len(k) or 1.3 * s
+    reach = float(np.linalg.norm((a + b) / 2.0 - (k[5] + k[6]) / 2.0) / max(arm, 1e-3))
+    if raised < raised_min or reach > reach_max or y_diff > max_y_diff:
+        return float("nan")
+    return float(np.linalg.norm(a - b) / max(0.5 * s, 1e-3))
+
+
+def _d06_detect_claps_series(
+    gaps: list[float],
+    fps: float,
+    *,
+    open_gap: float,
+    close_gap: float,
+    min_drop: float = 0.14,
+    clap_win_s: float = 0.60,
+    t_offset: float = 0.0,
+) -> tuple[list[float], list[float]]:
+    """12 Hz seri üzerinde 3-kare medyan sönümlemesi olmadan açık→kapalı çırpmaları bulur."""
+    g = np.asarray(gaps, dtype=float)
+    win = max(1, int(round(clap_win_s * fps)))
+    claps: list[float] = []
+    approaches: list[float] = []
+    last_open_i: Optional[int] = None
+    last_open_v: float = 0.0
+    closed = False
+    for i, v in enumerate(g):
+        if not np.isfinite(v):
+            continue
+        if v >= open_gap:
+            # En güncel açık kareyi tut; aynı penceredeki daha yüksek tepeyi koru
+            if last_open_i is None or closed or (i - last_open_i) > win:
+                last_open_v = float(v)
+            else:
+                last_open_v = max(last_open_v, float(v))
+            last_open_i = i
+            closed = False
+        elif v <= close_gap and not closed and last_open_i is not None and (i - last_open_i) <= win:
+            if (last_open_v - float(v)) >= min_drop:
+                claps.append(round(t_offset + i / fps, 3))
+                closed = True
+
+    for i, v in enumerate(g):
+        if np.isfinite(v) and v >= open_gap:
+            seg = g[i : i + win + 1]
+            seg = seg[np.isfinite(seg)]
+            if len(seg) and (float(v) - float(seg.min())) >= max(0.25, min_drop) and float(seg.min()) > close_gap:
+                approaches.append(round(t_offset + i / fps, 3))
+    return claps, approaches
+
+
+def _d06_group_bursts(claps: list[float], max_gap_s: float = 0.90) -> list[list[float]]:
+    """Ritim süzgeci: gerçek alkışta ardışık çırpmalar ≤ 0,90 sn aralıklıdır."""
+    out: list[list[float]] = []
+    for t in claps:
+        if out and (t - out[-1][-1]) <= max_gap_s:
+            out[-1].append(t)
+        else:
+            out.append([t])
+    return out
+
+
+def _d06_find_candidate_adult_windows(
+    pose_tracks: PoseTrackResult,
+    *,
+    raised_min: float = 0.42,
+    max_y_diff: float = 0.22,
+) -> list[tuple[float, float, int, float]]:
+    """Kaba 6 FPS iskeletten yetişkinin iki elini simetrik kaldırdığı aday pencereleri çıkarır."""
+    pfps = pose_tracks.sample_fps
+    gap_f = max(1, int(round(0.6 * pfps)))
+    cands: list[tuple[float, float, int, float]] = []
+    for a_idx, arr in enumerate(pose_tracks.adults):
+        gaps = [_d06_hand_gap(k, raised_min=raised_min, max_y_diff=max_y_diff) for k in arr]
+        cur_s: Optional[int] = None
+        last: Optional[int] = None
+        for i, g in enumerate(gaps):
+            if np.isfinite(g):
+                if cur_s is None:
+                    cur_s = i
+                elif last is not None and i - last > gap_f:
+                    seg = [x for x in gaps[cur_s : last + 1] if np.isfinite(x)]
+                    if (last - cur_s + 1) / pfps >= 0.45 and seg and max(seg) >= 0.35:
+                        cands.append((
+                            max(0.0, cur_s / pfps - 0.5),
+                            last / pfps + 0.5,
+                            a_idx,
+                            pose_tracks.adult_anchors_x[a_idx],
+                        ))
+                    cur_s = i
+                last = i
+        if cur_s is not None and last is not None:
+            seg = [x for x in gaps[cur_s : last + 1] if np.isfinite(x)]
+            if (last - cur_s + 1) / pfps >= 0.45 and seg and max(seg) >= 0.35:
+                cands.append((
+                    max(0.0, cur_s / pfps - 0.5),
+                    last / pfps + 0.5,
+                    a_idx,
+                    pose_tracks.adult_anchors_x[a_idx],
+                ))
+    return cands
+
+
+def _d06_burst_has_real_opening(
+    gaps: list[float],
+    fps: float,
+    t_offset: float,
+    m0: float,
+    m1: float,
+    *,
+    frames: Optional[np.ndarray] = None,
+    min_median_gap: float = 0.26,
+    min_open_frac: float = 0.25,
+    min_peak_raised: float = 0.53,
+) -> bool:
+    """Tek karelik anahtar-nokta sıçramalarını ve masa hizasında nesne tutmayı gerçek alkıştan ayırır."""
+    i0 = max(0, int(round((m0 - 0.3 - t_offset) * fps)))
+    i1 = min(len(gaps), int(round((m1 + 0.3 - t_offset) * fps)) + 1)
+    seg = [g for g in gaps[i0:i1] if np.isfinite(g)]
+    if len(seg) < 4:
+        return False
+    med = float(np.median(seg))
+    open_frac = sum(1 for g in seg if g >= 0.35) / len(seg)
+    if not (med >= min_median_gap and open_frac >= min_open_frac):
+        return False
+    if frames is not None and len(frames) > i0:
+        raised_vals = []
+        for k in frames[i0:i1]:
+            if np.all(np.isfinite(k[[5, 6, 9, 10, 11, 12]])):
+                hip_y = float((k[11][1] + k[12][1]) / 2.0)
+                sh_y = float((k[5][1] + k[6][1]) / 2.0)
+                torso = max(1e-3, hip_y - sh_y)
+                raised_vals.append((hip_y - max(float(k[9][1]), float(k[10][1]))) / torso)
+        if raised_vals and max(raised_vals) < min_peak_raised:
+            return False
+    return True
+
+
+def evaluate_d06(
+    tracking: SceneTrackingResult,
+    pose_tracks: Optional[PoseTrackResult],
+    *,
+    video_path: Optional[str | Path] = None,
+    pose_model_path: Optional[str | Path] = None,
+    speech_words: Optional[list[dict[str, Any]]] = None,
+    window_s: float = 10.0,
+) -> Optional[CardFinding]:
+    """D06 — Basit motor hareketi taklit etme (el çırpma; kaba-ince 12 Hz + odak kırpımlı Celil D06 motoru)."""
+    if pose_tracks is None or not pose_tracks.has_child or not pose_tracks.adults:
+        return None
+
+    from common import d06 as celil_d06
+
+    use_refine = (
+        video_path is not None
+        and pose_model_path is not None
+        and Path(pose_model_path).is_file()
+        and tracking.child_track is not None
+    )
+
+    best_model: Optional[dict[str, Any]] = None
+
+    if use_refine:
+        cb = tracking.child_track.anchor_bbox
+        child_xy = (0.5 * (cb[0] + cb[2]), 0.5 * (cb[1] + cb[3]))
+        cands = _d06_find_candidate_adult_windows(pose_tracks)
+        for t0, t1, a_idx, ax in cands:
+            t_off, afps, a_arr = extract_adult_window_poses(
+                video_path,
+                pose_model_path,
+                ax,
+                t0,
+                min(tracking.duration_s, t1),
+                child_anchor_xy=child_xy,
+                target_fps=12.0,
+            )
+            if len(a_arr) < 4:
+                continue
+            a_gaps = [_d06_hand_gap(k, raised_min=0.42, max_y_diff=0.22) for k in a_arr]
+            a_claps, _ = _d06_detect_claps_series(
+                a_gaps, afps, open_gap=0.42, close_gap=0.31, min_drop=0.14, t_offset=t_off
+            )
+            bursts = [
+                b for b in _d06_group_bursts(a_claps, max_gap_s=0.90)
+                if len(b) >= 2 and _d06_burst_has_real_opening(a_gaps, afps, t_off, b[0], b[-1], frames=a_arr)
+            ]
+            for b in bursts:
+                if best_model is None or len(b) > best_model["adult_claps"]:
+                    best_model = {
+                        "adult_idx": a_idx,
+                        "m0": b[0],
+                        "m1": b[-1],
+                        "adult_claps": len(b),
+                        "adult_clap_times": b,
+                    }
+    else:
+        # Doğrudan sentetik veya yüksek FPS iskelet serisi (birim testleri)
+        pfps = pose_tracks.sample_fps
+        for a_idx, a_arr in enumerate(pose_tracks.adults):
+            a_gaps = [_d06_hand_gap(k, raised_min=0.42, max_y_diff=0.22) for k in a_arr]
+            a_claps, _ = _d06_detect_claps_series(
+                a_gaps, pfps, open_gap=0.42, close_gap=0.31, min_drop=0.14, t_offset=0.0
+            )
+            bursts = [
+                b for b in _d06_group_bursts(a_claps, max_gap_s=0.90)
+                if len(b) >= 2 and _d06_burst_has_real_opening(a_gaps, pfps, 0.0, b[0], b[-1], frames=a_arr)
+            ]
+            for b in bursts:
+                if best_model is None or len(b) > best_model["adult_claps"]:
+                    best_model = {
+                        "adult_idx": a_idx,
+                        "m0": b[0],
+                        "m1": b[-1],
+                        "adult_claps": len(b),
+                        "adult_clap_times": b,
+                    }
+
+    if best_model is None:
+        return None
+
+    m0 = float(best_model["m0"])
+    m1 = float(best_model["m1"])
+    a_idx = int(best_model["adult_idx"])
+    c_start = max(0.0, m0 - 2.5)
+    w_end = min(tracking.duration_s, m1 + window_s)
+
+    if use_refine and tracking.child_track is not None:
+        c_off, cfps, c_arr = extract_child_crop_window_poses(
+            video_path,
+            pose_model_path,
+            tracking.child_track.anchor_bbox,
+            c_start,
+            w_end,
+            target_fps=12.0,
+        )
+    else:
+        c_off, cfps, c_arr = 0.0, pose_tracks.sample_fps, pose_tracks.child
+
+    c_gaps = [_d06_hand_gap(k, raised_min=0.55, max_y_diff=0.25) for k in c_arr]
+    # Ön-yüz (avuç teması 0,35–0,75; açılma ≥ 1,10) veya yan-profil (0,42 → 0,31) çocuk çırpması
+    c_front, app_front = _d06_detect_claps_series(
+        c_gaps, cfps, open_gap=1.10, close_gap=0.75, min_drop=0.45, t_offset=c_off
+    )
+    c_side, app_side = _d06_detect_claps_series(
+        c_gaps, cfps, open_gap=0.42, close_gap=0.31, min_drop=0.14, t_offset=c_off
+    )
+    all_c_claps = sorted(set(c_front) | set(c_side))
+    all_c_approaches = sorted(set(app_front) | set(app_side))
+
+    # Geçerlilik kontrolleri (Celil common/d06 kuralları)
+    notes: list[str] = []
+    validity = "gecerli"
+
+    pre_claps = [t for t in all_c_claps if c_start <= t < m0 - 0.2]
+    pre_bursts = [b for b in _d06_group_bursts(pre_claps, max_gap_s=celil_d06.BURST_GAP_S) if len(b) >= 2]
+    if pre_bursts:
+        validity = "gecersiz"
+        notes.append("Çocuk model sunumundan önce zaten el çırpıyor.")
+
+    after = [t for t in all_c_claps if m1 < t <= w_end]
+    # Fiziksel yardım kontrolü (yetişkin bileği çocuğun ellerine < HELP_DIST)
+    adult_coarse = pose_tracks.adults[a_idx]
+    coarse_fps = pose_tracks.sample_fps
+    for t in after:
+        ci = min(len(adult_coarse) - 1, max(0, int(round(t * coarse_fps))))
+        child_i = min(len(c_arr) - 1, max(0, int(round((t - c_off) * cfps))))
+        if len(c_arr) > 0:
+            hd = celil_d06.adult_to_child_hands(adult_coarse[ci], c_arr[child_i])
+            if np.isfinite(hd) and hd < celil_d06.HELP_DIST:
+                validity = "gecersiz"
+                notes.append("Çocuğun çırpması sırasında yetişkinin eli çocuğun ellerine çok yakın (fiziksel yardım olabilir).")
+                break
+
+    # Sözel davet kontrolü ("alkış", "çırp")
+    verbal_cues = []
+    for w_item in speech_words or []:
+        norm = str(w_item.get("norm", "")).lower()
+        ws = float(w_item.get("start_s", -999.0))
+        if any(k in norm for k in ("alkış", "alkis", "çırp", "cirp")) and (m0 - celil_d06.VERBAL_LEAD_S <= ws <= m1):
+            verbal_cues.append(ws)
+    condition = "sozel_destekli" if verbal_cues else "sessiz_model"
+
+    after_bursts = [b for b in _d06_group_bursts(after, max_gap_s=celil_d06.BURST_GAP_S) if len(b) >= 2]
+    imitation = "taklit_yok"
+    latency_s: Optional[float] = None
+    if after_bursts:
+        imitation = "el_cirpti"
+        latency_s = round(after_bursts[0][0] - m1, 3)
+    elif after or any(m1 < t <= w_end for t in all_c_approaches):
+        imitation = "kismi_yaklasma"
+
+    metrics = {
+        "adult_index": a_idx,
+        "adult_claps": best_model["adult_claps"],
+        "model_start_s": m0,
+        "model_end_s": m1,
+        "child_claps": len(after),
+        "condition": condition,
+        "validity": validity,
+        "notes": notes,
+    }
+
+    if validity != "gecerli":
+        return CardFinding(
+            code="D06",
+            name="Basit Motor Hareketi Taklit Etme",
+            status=STATUS_NOT_ASSESSABLE,
+            start_s=m0,
+            end_s=w_end,
+            explanation=(
+                f"Yetişkin el çırpma modeli ({m0:.1f}–{m1:.1f} sn) gözlendi ancak geçerlilik "
+                f"koşulu sağlanamadı: {'; '.join(notes) or validity}."
+            ),
+            metrics=metrics,
+        )
+
+    if imitation == "el_cirpti":
+        return CardFinding(
+            code="D06",
+            name="Basit Motor Hareketi Taklit Etme",
+            status=STATUS_OBSERVED,
+            start_s=m0,
+            end_s=w_end,
+            latency_s=latency_s,
+            confidence=0.80,
+            explanation=(
+                f"Yetişkinin el çırpmasını ({best_model['adult_claps']} kez, {m0:.1f}–{m1:.1f} sn) "
+                f"takiben çocukta el çırpma taklidi gözlendi ({len(after)} kez"
+                + (f", gecikme {latency_s:.2f} sn)." if latency_s is not None else ").")
+            ),
+            metrics=metrics,
+        )
+
+    if imitation == "kismi_yaklasma":
+        return CardFinding(
+            code="D06",
+            name="Basit Motor Hareketi Taklit Etme",
+            status=STATUS_UNCERTAIN,
+            start_s=m0,
+            end_s=w_end,
+            confidence=0.45,
+            explanation=(
+                f"Yetişkinin el çırpmasından ({m0:.1f}–{m1:.1f} sn) sonra çocukta kısmi el "
+                "yaklaşması gözlendi; tekrarlı tam taklit belirsiz bırakıldı."
+            ),
+            metrics=metrics,
+        )
+
+    return CardFinding(
+        code="D06",
+        name="Basit Motor Hareketi Taklit Etme",
+        status=STATUS_NOT_OBSERVED,
+        start_s=m0,
+        end_s=w_end,
+        confidence=0.72,
+        explanation=(
+            f"Yetişkinin el çırpma sunumunu ({best_model['adult_claps']} kez, {m0:.1f}–{m1:.1f} sn) "
+            "izleyen 10 sn pencerede çocukta el çırpma taklidi gözlenmedi."
+        ),
+        metrics=metrics,
+    )
+
+
 def evaluate_d08(
     video_path: str | Path,
     tracking: SceneTrackingResult,
     stimuli: list[SpeechStimulus],
     *,
+    pose_tracks: Optional[PoseTrackResult] = None,
     window_s: float = 10.0,
 ) -> Optional[CardFinding]:
-    """D08 — Jestsiz tek basamaklı sözel yönerge (ASR zamanı + orta bölge etkileşim enerjisi)."""
+    """D08 — Jestsiz tek basamaklı sözel yönerge (ASR zamanı + hareket + Celil d08 jest desteği kontrolü)."""
     d08_calls = [s for s in stimuli if s.card_id == "D08"]
     if not d08_calls:
         return None
@@ -522,12 +922,47 @@ def evaluate_d08(
 
     peak_t, peak_motion = max(diffs, key=lambda x: x[1])
     mean_motion = float(np.mean([d for _, d in diffs]))
+
+    # Celil common/d08.support_frames ile yetişkinin erken jest/el uzatma desteği kontrolü
+    gesture_support: list[str] = []
+    if pose_tracks is not None and pose_tracks.has_child and pose_tracks.adults:
+        try:
+            from common import d08 as celil_d08
+            pfps = pose_tracks.sample_fps
+            i0 = max(0, int((cmd.start_s - 1.0) * pfps))
+            i1 = min(pose_tracks.frame_count, int((cmd.end_s + 3.5) * pfps))
+            if i1 > i0 + 2:
+                for adult_arr in pose_tracks.adults:
+                    sup = celil_d08.support_frames(adult_arr, pose_tracks.child, pfps, cmd.start_s)
+                    for kind in ("isaret", "el_uzatma"):
+                        hits = sum(1 for s in sup[i0:i1] if s == kind)
+                        if hits >= max(2, int(round(0.30 * pfps))) and kind not in gesture_support:
+                            gesture_support.append(kind)
+        except Exception:
+            pass
+
     metrics = {
         "instruction_text": cmd.text,
         "instruction_start_s": round(cmd.start_s, 2),
         "mean_interaction_motion": round(mean_motion, 2),
         "peak_interaction_motion": round(peak_motion, 2),
+        "adult_gesture_support": gesture_support,
     }
+
+    if gesture_support:
+        return CardFinding(
+            code="D08",
+            name="Sözel Yönergeyi Yerine Getirme",
+            status=STATUS_NOT_ASSESSABLE,
+            start_s=w_start,
+            end_s=w_end,
+            confidence=0.60,
+            explanation=(
+                f"'{cmd.text}' yönergesi ({cmd.start_s:.1f} sn) sırasında yetişkinde jest desteği "
+                f"({', '.join(gesture_support)}) tespit edildi; jestsiz sözel yönerge koşulu bozulduğu için değerlendirilemedi."
+            ),
+            metrics=metrics,
+        )
 
     # Not: Yalnız hareket enerjisi nesnenin gerçekten teslim edilip edilmediğini kesin
     # kanıtlamaz; bu nedenle çok düşük harekette not_observed, belirgin harekette
@@ -563,49 +998,88 @@ def evaluate_d08(
     )
 
 
+def _bgr_to_lab(img_bgr: np.ndarray) -> np.ndarray:
+    """Celil common/d10.py ile aynı ölçekli CIE Lab dönüşümü (L: 0..100, a/b: -128..127)."""
+    return (
+        cv2.cvtColor(img_bgr.astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)
+        * np.array([100.0 / 255.0, 1.0, 1.0], dtype=np.float32)
+        - np.array([0.0, 128.0, 128.0], dtype=np.float32)
+    )
+
+
+def _lab_delta_e(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return np.sqrt(((a - b) ** 2).sum(axis=-1))
+
+
 def detect_white_paper_rois(
     frame_bgr: np.ndarray,
     exclude_face_boxes: Optional[list[tuple[float, float, float, float]]] = None,
-    max_candidates: int = 2,
+    max_candidates: int = 3,
 ) -> list[tuple[int, int, int, int]]:
-    """Karedeki beyaz kâğıt alanlarını (halı, renkli küp ve beyaz tişörtleri dışlayarak) bulur."""
+    """Karedeki beyaz kâğıt alanlarını çoklu Lab parlaklık/renksizlik katmanlarıyla bulur.
+
+    Halı (bej/yüksek kroma), arka duvar/raf, ve yüz altındaki beyaz tişörtleri dışlar.
+    """
     h, w = frame_bgr.shape[:2]
-    y_offset = int(h * 0.48)
+    y_offset = int(h * 0.50)
     lower = frame_bgr[y_offset:, :]
-    hsv = cv2.cvtColor(lower, cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, np.array([0, 0, 170]), np.array([180, 58, 255]))
+    lab = _bgr_to_lab(lower)
+    l_ch = lab[..., 0]
+    chroma = np.hypot(lab[..., 1], lab[..., 2])
 
-    # Yüz kutularının hemen altındaki gövde/tişört bölgesini kâğıt maskesinden dışla
-    for fb in exclude_face_boxes or []:
-        fx1, fy1, fx2, fy2 = fb
-        tx1 = max(0, int((fx1 - 0.05) * w))
-        tx2 = min(w, int((fx2 + 0.05) * w))
-        ty1 = max(0, int(fy2 * h) - y_offset)
-        ty2 = min(h - y_offset, int((fy2 + 0.24) * h) - y_offset)
-        if tx2 > tx1 and ty2 > ty1:
-            mask[ty1:ty2, tx1:tx2] = 0
-
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
-
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    min_area = h * w * 0.004
-    max_area = h * w * 0.22
     scored: list[tuple[float, tuple[int, int, int, int]]] = []
-    for cnt in contours:
-        area = cv2.contourArea(cnt)
-        if not (min_area <= area <= max_area):
-            continue
-        x, y, bw, bh = cv2.boundingRect(cnt)
-        aspect = bw / max(1.0, float(bh))
-        rectangularity = area / max(1.0, float(bw * bh))
-        if 0.6 <= aspect <= 7.0 and bh >= 16 and rectangularity >= 0.45:
-            pad_x = max(2, int(bw * 0.10))
-            pad_y = max(2, int(bh * 0.10))
-            if bw - 2 * pad_x >= 18 and bh - 2 * pad_y >= 10:
-                box = (x + pad_x, y_offset + y + pad_y, bw - 2 * pad_x, bh - 2 * pad_y)
-                scored.append((area, box))
+    min_area = h * w * 0.0018
+    max_area = h * w * 0.14
+    k_open = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+    k_close = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+    k_split = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+
+    for l_min, c_max, use_split in ((92.0, 6.0, True), (86.0, 9.0, False), (76.0, 13.0, False)):
+        mask = ((l_ch >= l_min) & (chroma <= c_max)).astype(np.uint8) * 255
+        # Yüz kutularının hemen altındaki göğüs/tişört bölgesini dışla (masadaki kâğıdı silmeden)
+        for fb in exclude_face_boxes or []:
+            fx1, _, fx2, fy2 = fb
+            tx1 = max(0, int((fx1 - 0.04) * w))
+            tx2 = min(w, int((fx2 + 0.04) * w))
+            ty1 = max(0, int(fy2 * h) - y_offset)
+            ty2 = min(h - y_offset, int((fy2 + 0.14) * h) - y_offset)
+            if tx2 > tx1 and ty2 > ty1:
+                mask[ty1:ty2, tx1:tx2] = 0
+
+        # Saf beyaz katmanda ince parlak zemin/duvar köprülerini koparmak için açma (opening) uygula
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k_split if use_split else k_open)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k_close)
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            if not (min_area <= area <= max_area):
+                continue
+            x, y, bw, bh = cv2.boundingRect(cnt)
+            cx = (x + bw * 0.5) / max(1.0, float(w))
+            if not (0.14 <= cx <= 0.86):
+                continue
+            aspect = bw / max(1.0, float(bh))
+            rectangularity = area / max(1.0, float(bw * bh))
+            # Yatay/perspektif masa veya yer kâğıdı (en >= boy * 1.15) dikey arka kutuları/kolları dışlar
+            if 1.15 <= aspect <= 8.0 and bh >= 10 and rectangularity >= 0.45:
+                pad_x = max(2, int(bw * 0.08))
+                pad_y = max(1, int(bh * 0.08))
+                if bw - 2 * pad_x >= 16 and bh - 2 * pad_y >= 8:
+                    box = (x + pad_x, y_offset + y + pad_y, bw - 2 * pad_x, bh - 2 * pad_y)
+                    dup = False
+                    for _, prev in scored:
+                        ix1, iy1 = max(box[0], prev[0]), max(box[1], prev[1])
+                        ix2 = min(box[0] + box[2], prev[0] + prev[2])
+                        iy2 = min(box[1] + box[3], prev[1] + prev[3])
+                        inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+                        denom = min(box[2] * box[3], prev[2] * prev[3])
+                        if denom > 0 and inter / denom >= 0.45:
+                            dup = True
+                            break
+                    if not dup:
+                        scored.append((area, box))
+
     scored.sort(key=lambda item: item[0], reverse=True)
     return [box for _, box in scored[:max_candidates]]
 
@@ -622,9 +1096,12 @@ def evaluate_d10(
     video_path: str | Path,
     tracking: SceneTrackingResult,
     *,
-    sample_interval_s: float = 2.0,
+    sample_interval_s: float = 1.5,
+    ink_de: float = 18.0,
+    confirm_n: int = 2,
+    min_final_ink_frac: float = 0.04,
 ) -> Optional[CardFinding]:
-    """D10 — Kalemle kendiliğinden karalama yapma (tişört dışlamalı çoklu kâğıt adayı)."""
+    """D10 — Kalemle kendiliğinden karalama yapma (Celil common/d10 Lab ΔE kalıcı iz kuralı)."""
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         return None
@@ -641,7 +1118,7 @@ def evaluate_d10(
             ok, frame = cap.read()
             if not ok:
                 continue
-            boxes = detect_white_paper_rois(frame, exclude_face_boxes=face_boxes, max_candidates=2)
+            boxes = detect_white_paper_rois(frame, exclude_face_boxes=face_boxes, max_candidates=3)
             if boxes:
                 paper_boxes = boxes
                 first_frame = frame
@@ -650,77 +1127,82 @@ def evaluate_d10(
         if not paper_boxes or first_frame is None:
             return None
 
-        # Her kâğıt adayı için başlangıç doluluğunu ölç
         candidates = []
         for box in paper_boxes:
             x, y, bw, bh = box
-            base_patch = first_frame[y:y + bh, x:x + bw]
-            base_hsv = cv2.cvtColor(base_patch, cv2.COLOR_BGR2HSV)
-            base_ink = float(np.mean((base_hsv[:, :, 2] < 145) | (base_hsv[:, :, 1] > 70)))
-            candidates.append({"box": box, "base_ink": base_ink, "series": []})
+            ref_lab = _bgr_to_lab(first_frame[y:y + bh, x:x + bw])
+            ref_chroma = np.hypot(ref_lab[..., 1], ref_lab[..., 2])
+            paper_mask = (ref_lab[..., 0] >= 70.0) & (ref_chroma <= 18.0)
+            paper_frac = float(paper_mask.mean()) if paper_mask.size else 0.0
+            if paper_frac < 0.45:
+                continue
+            candidates.append({
+                "box": box,
+                "ref_lab": ref_lab,
+                "paper_mask": paper_mask,
+                "paper_frac": paper_frac,
+                "streak": np.zeros(paper_mask.shape, dtype=np.int16),
+                "permanent": np.zeros(paper_mask.shape, dtype=bool),
+                "series": [],  # (t_s, perm_frac)
+            })
 
-        valid_cands = [c for c in candidates if c["base_ink"] <= 0.30]
-        if not valid_cands:
-            first_c = candidates[0]
-            return CardFinding(
-                code="D10",
-                name="Kalemle Karalama Yapma",
-                status=STATUS_NOT_ASSESSABLE,
-                start_s=0.0,
-                end_s=min(tracking.duration_s, 10.0),
-                explanation=(
-                    f"Kâğıt bölgesi başlangıçta temiz doğrulanamadı (başlangıç doluluk %{round(first_c['base_ink'] * 100)}); "
-                    "karalama başlangıcı güvenilir biçimde ölçülemedi."
-                ),
-                metrics={"paper_box_px": list(first_c["box"]), "baseline_ink_ratio": round(first_c["base_ink"], 3)},
-            )
+        if not candidates:
+            return None
 
         step = max(1, int(round(sample_interval_s * fps)))
-        for f_idx in range(0, total_frames, step):
+        for f_idx in range(step, total_frames, step):
             cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
             ok, frame = cap.read()
             if not ok:
                 break
             t_s = f_idx / fps
-            for c in valid_cands:
+            for c in candidates:
                 x, y, bw, bh = c["box"]
-                patch = frame[y:y + bh, x:x + bw]
-                hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
-                ink_ratio = float(np.mean((hsv[:, :, 2] < 140) | (hsv[:, :, 1] > 75)))
-                if ink_ratio <= 0.55:
-                    c["series"].append((t_s, ink_ratio))
+                cur_lab = _bgr_to_lab(frame[y:y + bh, x:x + bw])
+                if float(cur_lab[..., 0].mean()) < 15.0:
+                    continue
+                de = _lab_delta_e(cur_lab, c["ref_lab"])
+                changed = (de >= ink_de) & c["paper_mask"]
+                changed_frac = float(changed.sum()) / max(1, int(c["paper_mask"].sum()))
+                if changed_frac > 0.70:
+                    continue
+                c["streak"] = np.where(changed, c["streak"] + 1, 0)
+                c["permanent"] = (c["permanent"] | (c["streak"] >= confirm_n)) & changed
+                perm_frac = float(c["permanent"].sum()) / max(1, int(c["paper_mask"].sum()))
+                c["series"].append((t_s, perm_frac))
     finally:
         cap.release()
 
-    # En güçlü kalıcı karalama artışını gösteren kâğıt adayını seç
-    best_result = None
-    for c in valid_cands:
-        if len(c["series"]) < 4:
-            continue
-        onset_s: Optional[float] = None
-        peak_delta = 0.0
-        consec = 0
-        for t_s, ratio in c["series"]:
-            delta = ratio - c["base_ink"]
-            peak_delta = max(peak_delta, delta)
-            if delta >= 0.025:
-                consec += 1
-                if consec >= 2 and onset_s is None:
-                    onset_s = max(0.0, t_s - sample_interval_s)
-            else:
-                consec = 0
-        cand_tuple = (onset_s is not None, peak_delta, onset_s, c)
-        if best_result is None or cand_tuple[:2] > best_result[:2]:
-            best_result = cand_tuple
-
-    if best_result is None:
+    usable = [c for c in candidates if len(c["series"]) >= 4]
+    if not usable:
         return None
 
-    has_onset, peak_delta, onset_s, chosen = best_result
+    # Kalıcı iz: son 5 örneğin medyanı >= min_final_ink_frac olmalı (geçici el/oyuncak geçişini eler).
+    # Başlangıç anı: kalıcı izin nihai düzeyin %45'ini (en az min_final_ink_frac) ilk kez aştığı an.
+    evaluated = []
+    for c in usable:
+        ser = c["series"]
+        tail_vals = [v for _, v in ser[-5:]]
+        final_frac = float(np.median(tail_vals))
+        peak_frac = max(v for _, v in ser)
+        onset_s = None
+        if final_frac >= min_final_ink_frac:
+            thresh = max(min_final_ink_frac, final_frac * 0.45)
+            for t_s, val in ser:
+                if val >= thresh:
+                    onset_s = max(0.0, t_s - sample_interval_s)
+                    break
+        evaluated.append((onset_s is not None, final_frac, peak_frac, onset_s, c))
+
+    has_onset, final_frac, peak_frac, onset_s, chosen = max(
+        evaluated, key=lambda item: (item[0], item[1], item[2])
+    )
     metrics = {
         "paper_box_px": list(chosen["box"]),
-        "baseline_ink_ratio": round(chosen["base_ink"], 3),
-        "peak_ink_delta": round(peak_delta, 3),
+        "paper_clean_frac": round(chosen["paper_frac"], 3),
+        "final_permanent_ink_frac": round(final_frac, 4),
+        "peak_permanent_ink_frac": round(peak_frac, 4),
+        "candidates_checked": len(usable),
     }
 
     if has_onset and onset_s is not None:
@@ -730,10 +1212,10 @@ def evaluate_d10(
             status=STATUS_OBSERVED,
             start_s=onset_s,
             end_s=min(tracking.duration_s, onset_s + 8.0),
-            confidence=0.72,
+            confidence=0.78,
             explanation=(
-                f"Beyaz kâğıt alanında {onset_s:.1f}. saniye civarında kalıcı çizim/karalama "
-                f"izi artışı (+%{round(peak_delta * 100, 1)}) tespit edildi."
+                f"Beyaz kâğıt alanında {onset_s:.1f}. saniye civarında kalıcı karalama izi "
+                f"tespit edildi (Lab ΔE kalıcı alan %{round(final_frac * 100, 1)})."
             ),
             metrics=metrics,
         )
@@ -746,8 +1228,8 @@ def evaluate_d10(
         end_s=min(tracking.duration_s, 10.0),
         confidence=0.40,
         explanation=(
-            "Kâğıt alanı tespit edildi ancak kalıcı karalama izi artışı eşik altında kaldı "
-            f"(en yüksek fark +%{round(peak_delta * 100, 1)})."
+            "Kâğıt alanı tespit edildi ancak video sonunda kalıcı karalama izi eşik altında kaldı "
+            f"(nihai kalıcı alan %{round(final_frac * 100, 1)})."
         ),
         metrics=metrics,
     )

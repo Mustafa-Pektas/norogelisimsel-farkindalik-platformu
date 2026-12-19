@@ -14,6 +14,7 @@ import numpy as np
 
 FACE = slice(23, 91)
 SMILE_ON = 0.45
+SMILE_SOFT = 0.25          # Rapor-8: hafif/sınırda gülümsemeyi kesin 'gulumsemedi' yapmamak için alt eşik
 SMILE_OFF = 0.25
 MIN_HOLD_S = 0.25
 RISE_FRAC = 0.20
@@ -170,6 +171,24 @@ def evaluate_d07(adult_scores, child_scores, fps: float, window_s: float = 10.0,
     w0, w1 = int(t0 * fps), min(len(raw), int((t0 + window_s) * fps))
     visible = float(np.isfinite(raw[w0:w1]).mean()) if w1 > w0 else 0.0
     out["cocuk_yuz_gorunurluk"] = round(visible, 2)
+    win_smooth = cs[w0:w1]
+    peak_child = float(np.nanmax(win_smooth)) if (w1 > w0 and np.isfinite(win_smooth).any()) else None
+    out["cocuk_tepe_gulumseme"] = None if peak_child is None else round(peak_child, 3)
+
+    # Hafif/sınırda gülümseme süresi (SMILE_SOFT <= s < SMILE_ON): belirsizlikte zorunlu 'gulumsemedi' verme
+    soft_hold = max(1, int(round(MIN_HOLD_S * fps)))
+    has_soft_smile = False
+    if w1 > w0 and not resp:
+        run = 0
+        for val in win_smooth:
+            if np.isfinite(val) and SMILE_SOFT <= val < SMILE_ON:
+                run += 1
+                if run >= soft_hold:
+                    has_soft_smile = True
+                    break
+            else:
+                run = 0
+
     if resp:
         out.update(karsilik="gulumsedi", cocuk_gulumseme_s=resp[0]["onset_s"],
                    tepki_gecikmesi_s=round(resp[0]["onset_s"] - t0, 3), baslangic_ust_sinir=False)
@@ -184,6 +203,12 @@ def evaluate_d07(adult_scores, child_scores, fps: float, window_s: float = 10.0,
         out["karsilik"] = "olculemedi"
         out["notlar"].append(f"Pencerede çocuğun yüzü karelerin yalnız %{visible * 100:.0f}'inde ölçülebildi; "
                              "gülümseme olup olmadığı bilinemez (kart: her iki yüz net görünmeli).")
+    elif has_soft_smile:
+        out["karsilik"] = "belirsiz"
+        out["notlar"].append(
+            f"Pencerede hafif/sınırda gülümseme ifadesi ölçüldü (tepe {peak_child:.2f} < {SMILE_ON}); "
+            "kesin karar yerine insan incelemesi gerekir."
+        )
     else:
         out["karsilik"] = "gulumsemedi"
     if looking is not None:

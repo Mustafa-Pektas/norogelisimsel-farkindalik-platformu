@@ -63,6 +63,14 @@ class D07Tests(unittest.TestCase):
         r = d07.evaluate_d07(ramp(f, n, 1.0), ramp(f, n, 2.5), f, looking=look)
         self.assertEqual((r["gecerlilik"], r["uyaranda_bakiyor"]), ("gecerli", True))
 
+    def test_soft_smile_is_marked_uncertain_instead_of_no_smile(self):
+        """Rapor-8 regresyonu: hafif/sınırda gülümseme (0,25–0,45) kesin 'gulumsemedi' yerine 'belirsiz' olmalı."""
+        f, n = self.fps, self.n
+        r = d07.evaluate_d07(ramp(f, n, 1.0, level=0.8), ramp(f, n, 2.5, level=0.34), f)
+        self.assertEqual(r["gecerlilik"], "gecerli")
+        self.assertEqual(r["karsilik"], "belirsiz")
+        self.assertAlmostEqual(r["cocuk_tepe_gulumseme"], 0.34, delta=0.02)
+
 
 if __name__ == "__main__":
     unittest.main()

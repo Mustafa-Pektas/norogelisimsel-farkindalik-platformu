@@ -66,6 +66,40 @@ class TrialTests(unittest.TestCase):
         w = d01_trials.trial_windows([dict(start_s=1.0, end_s=1.4)], 400, self.fps, 10.0)
         self.assertEqual((w[0]["end_s"], w[0]["kesildi"]), (11.0, False))
 
+    def test_brief_look_and_quick_return_is_still_recognized(self):
+        """Rapor-8 regresyonu: çocuk yetişkine dönüp 0,3 sn baktıktan sonra hemen oyuna dönerse 'yanıt yok' olmamalı."""
+        fps = self.fps
+        # t=0..3.4s: -50°; t=3.4..3.8s: -85° (yetişkine +35°); t>=3.8s: -50° (hızlı geri dönüş)
+        res = [
+            SimpleNamespace(t=i / fps, yaw=(-85.0 if 3.4 <= i / fps < 3.8 else -50.0), rotation_matrix=1)
+            for i in range(150)
+        ]
+        call = [dict(start_s=2.0, end_s=2.4)]
+
+        def ev_quick_return(results, fps, calls):
+            return dict(d01_events=dict(bakti_s=3.4, durdu_s=3.5, geri_dondu_s=3.8, durum="geri_dondu"))
+
+        out = d01_trials.evaluate_trials(res, fps, call, evaluate=ev_quick_return, adult_side=1)
+        self.assertEqual(out["denemeler"][0]["yanit"], "var")
+        self.assertEqual(out["denemeler"][0]["yon"], "yetiskine")
+
+    def test_missing_stop_time_scans_sustained_turn_after_onset(self):
+        """durdu_s yokken (durma_gozlenemedi) bakti_s anındaki geçiş yüzünden gerçek dönüş reddedilmemeli."""
+        fps = self.fps
+        # t=3.0'da dönüş başlıyor, t=3.6'da tam açıya (-85°) ulaşıp kalıyor
+        res = [
+            SimpleNamespace(t=i / fps, yaw=(-50.0 if i / fps < 3.5 else -85.0), rotation_matrix=1)
+            for i in range(150)
+        ]
+        call = [dict(start_s=2.0, end_s=2.4)]
+
+        def ev_no_stop(results, fps, calls):
+            return dict(d01_events=dict(bakti_s=3.0, durdu_s=None, durum="durma_gozlenemedi"))
+
+        out = d01_trials.evaluate_trials(res, fps, call, evaluate=ev_no_stop, adult_side=1)
+        self.assertEqual(out["denemeler"][0]["yanit"], "var")
+        self.assertAlmostEqual(out["denemeler"][0]["tepki_gecikmesi_s"], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

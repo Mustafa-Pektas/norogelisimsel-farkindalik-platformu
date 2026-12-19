@@ -47,10 +47,15 @@ function defaultRuntimeConfig(env = process.env) {
     env.PILOT_D01_AUDIO_MODEL,
     path.join(repoParent, 'calisma', 'models', 'd01_faster_whisper_small'),
   ]);
+  const poseModel = resolveFirstExisting([
+    env.ANALYSIS_POSE_MODEL,
+    path.join(repoParent, 'calisma', 'models', 'pose_landmarker_lite.task'),
+  ]);
   return {
     pythonExe,
     faceModel,
     whisperModel,
+    poseModel,
     scriptPath: path.resolve(__dirname, '..', 'research', 'analysis', 'analyze_video.py'),
     workRoot: env.ANALYSIS_WORK_ROOT || path.join(os.tmpdir(), 'norogelisim-autonomous-analysis'),
     timeoutMs: Number(env.ANALYSIS_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
@@ -95,6 +100,9 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
       ];
       if (cfg.whisperModel) {
         args.push('--whisper-model', cfg.whisperModel);
+      }
+      if (cfg.poseModel) {
+        args.push('--pose-model', cfg.poseModel);
       }
       if (job.childName) {
         args.push('--child-name', job.childName);
