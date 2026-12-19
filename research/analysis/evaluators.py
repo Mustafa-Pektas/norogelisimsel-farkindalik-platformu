@@ -21,6 +21,7 @@ import cv2
 import numpy as np
 
 from .audio_events import SpeechStimulus
+from .gaze_tracker import GazeTrackResult, child_gaze_at_adult_window, child_gaze_d02_targets
 from .person_tracker import FaceObservation, PersonTrack, SceneTrackingResult
 from .pose_tracker import (
     PoseTrackResult,
@@ -159,6 +160,7 @@ def evaluate_d01(
     *,
     pose_tracks: Optional[PoseTrackResult] = None,
     speaker_info: Optional[dict[str, Any]] = None,
+    gaze_tracks: Optional[GazeTrackResult] = None,
     window_s: float = 10.0,
     min_turn_deg: float = 14.0,
     min_hold_s: float = 0.35,
@@ -270,6 +272,13 @@ def evaluate_d01(
         and max_toward_dyaw < 6.0
     )
 
+    gaze_check = child_gaze_at_adult_window(
+        gaze_tracks,
+        call.start_s,
+        w_end,
+        target_adult_id=(speaker_info.get("matched_id") if speaker_info and speaker_info.get("status") == "matched" else None),
+    )
+
     metrics = {
         "call_text": call.text,
         "call_start_s": round(call.start_s, 3),
@@ -282,6 +291,7 @@ def evaluate_d01(
         "expected_adult_side": ("sag" if expected_sign == 1 else "sol") if expected_sign is not None else "unknown",
         "adult_side_source": speaker_source,
         "speaker_detection": speaker_info,
+        "gaze_verification": gaze_check,
         "max_toward_dyaw_deg": max_toward_dyaw,
         "max_away_dyaw_deg": max_away_dyaw,
         "turn_direction": (
@@ -320,6 +330,11 @@ def evaluate_d01(
                 ),
                 metrics=metrics,
             )
+        gaze_note = (
+            f" Yetişkin yüzüne bakış PaGE ile doğrulandı (ilk bakış {gaze_check['first_hit_s']:.2f} sn)."
+            if gaze_check and gaze_check.get("gaze_confirmed")
+            else ""
+        )
         return CardFinding(
             code="D01",
             name="İsme Tepki Verme",
@@ -327,10 +342,10 @@ def evaluate_d01(
             start_s=w_start,
             end_s=min(w_end, call.start_s + best_latency + max(2.0, best_hold + 1.0)),
             latency_s=best_latency,
-            confidence=min(0.95, 0.55 + 0.4 * coverage),
+            confidence=min(0.95, 0.55 + 0.4 * coverage + (0.08 if gaze_note else 0.0)),
             explanation=(
                 f"'{call.text}' seslenmesinden {best_latency:.2f} sn sonra baş yönelimi "
-                f"gözlendi (en yüksek değişim {peak_delta:.1f}°, kalıcılık {best_hold:.2f} sn)."
+                f"gözlendi (en yüksek değişim {peak_delta:.1f}°, kalıcılık {best_hold:.2f} sn).{gaze_note}"
             ),
             metrics=metrics,
         )
@@ -371,6 +386,7 @@ def evaluate_d02(
     stimuli: list[SpeechStimulus],
     *,
     pose_tracks: Optional[PoseTrackResult] = None,
+    gaze_tracks: Optional[GazeTrackResult] = None,
     window_s: float = 10.0,
     min_turn_deg: float = 12.0,
     min_hold_s: float = 0.35,
@@ -435,10 +451,40 @@ def evaluate_d02(
             metrics={"cue_text": cue_text, **pointing_metrics},
         )
 
+    # PaGE bakış hedefi (varsa): çocuğun gerçekten işaret doğrultusundaki hedefe mi, parmağa mı, yetişkine mi baktığını ölç
+    gaze_d02: Optional[dict[str, Any]] = None
+    if gaze_tracks is not None and pointing_det is not None and pointing_det.get("trigger_s") is not None:
+        gaze_d02 = child_gaze_d02_targets(
+            gaze_tracks,
+            pose_tracks,
+            adult_index=int(pointing_det.get("adult_index", 0)),
+            arm=str(pointing_det.get("arm") or "sag"),
+            trigger_s=float(pointing_det["trigger_s"]),
+            window_s=6.0,
+        )
+
     expected = max(1.0, (w_end - w_start) * tracking.sample_fps)
     post_obs = _window_obs(tracking.child_track, w_start + 0.15, w_end)
     coverage = min(1.0, len(post_obs) / expected)
     if len(post_obs) < 4 or coverage < min_coverage:
+        # Ön yüz profilde kaybolmuş olsa bile PaGE gerçek bakış hedefi doğruladıysa gözlemi kurtar
+        if gaze_d02 is not None and gaze_d02.get("hedefe_ilk_bakis_s") is not None:
+            g_lat = max(0.0, round(float(gaze_d02["hedefe_ilk_bakis_s"]) - w_start, 2))
+            cyc = " Ardından yetişkine bakış dönüşü (3-noktalı ortak dikkat) gözlendi." if gaze_d02.get("hedeften_yetiskine_dondu") else ""
+            return CardFinding(
+                code="D02",
+                name="İşaret Edilen Hedefe Yönelme",
+                status=STATUS_OBSERVED,
+                start_s=w_start,
+                end_s=min(w_end, float(gaze_d02["hedefe_ilk_bakis_s"]) + 2.5),
+                latency_s=g_lat,
+                confidence=0.80,
+                explanation=(
+                    f"'{cue_text}' uyaranından {g_lat:.2f} sn sonra ön yüz profilde kalmasına karşın "
+                    f"PaGE bakış modeli çocuğun işaret doğrultusundaki hedefe baktığını doğruladı.{cyc}"
+                ),
+                metrics={"cue_text": cue_text, "window_coverage": round(coverage, 3), "gaze_target": gaze_d02, **pointing_metrics},
+            )
         return CardFinding(
             code="D02",
             name="İşaret Edilen Hedefe Yönelme",
@@ -449,7 +495,7 @@ def evaluate_d02(
                 f"'{cue_text}' uyaranından sonra çocuk yüzü görünürlüğü yetersiz "
                 f"(%{round(coverage * 100)}); hedefe yönelme değerlendirilemedi."
             ),
-            metrics={"cue_text": cue_text, "window_coverage": round(coverage, 3), **pointing_metrics},
+            metrics={"cue_text": cue_text, "window_coverage": round(coverage, 3), "gaze_target": gaze_d02, **pointing_metrics},
         )
 
     pre_obs = _window_obs(tracking.child_track, max(0.0, w_start - 1.8), w_start + 0.10)
@@ -506,6 +552,7 @@ def evaluate_d02(
         "direction_match": (not is_opposite) if (target_sign is not None and best_latency is not None) else None,
         "max_toward_dyaw_deg": max_toward_dyaw,
         "max_away_dyaw_deg": max_away_dyaw,
+        "gaze_target": gaze_d02,
         **pointing_metrics,
     }
     point_note = (
@@ -529,6 +576,29 @@ def evaluate_d02(
                 ),
                 metrics=metrics,
             )
+        if gaze_d02 is not None and gaze_d02.get("yalniz_parmaga_bakti"):
+            return CardFinding(
+                code="D02",
+                name="İşaret Edilen Hedefe Yönelme",
+                status=STATUS_UNCERTAIN,
+                start_s=w_start,
+                end_s=w_end,
+                latency_s=best_latency,
+                confidence=0.52,
+                explanation=(
+                    f"'{cue_text}' uyaranı sonrası baş hareketi ({peak_delta:.1f}°) gözlendi ancak PaGE bakış "
+                    "modeli çocuğun hedef yerine yalnızca yetişkinin işaret parmağına baktığını gösterdi; sonuç belirsiz bırakıldı."
+                ),
+                metrics=metrics,
+            )
+        if gaze_d02 is not None and gaze_d02.get("hedefe_ilk_bakis_s") is not None:
+            cyc = " Hedeften yetişkine bakış dönüşü (3-noktalı ortak dikkat) de gözlendi." if gaze_d02.get("hedeften_yetiskine_dondu") else ""
+            gaze_suffix = (
+                f" PaGE bakış modeli çocuğun işaret doğrultusundaki hedefe baktığını doğruladı "
+                f"(ilk hedef bakışı {gaze_d02['hedefe_ilk_bakis_s']:.2f} sn).{cyc}"
+            )
+        else:
+            gaze_suffix = " Not: kesin hedef nesne doğrulaması bakış modeliyle desteklenmelidir."
         return CardFinding(
             code="D02",
             name="İşaret Edilen Hedefe Yönelme",
@@ -536,10 +606,29 @@ def evaluate_d02(
             start_s=w_start,
             end_s=min(w_end, w_start + best_latency + 2.5),
             latency_s=best_latency,
-            confidence=min(0.85, 0.5 + 0.35 * coverage),
+            confidence=min(0.92, 0.5 + 0.35 * coverage + (0.10 if gaze_d02 and gaze_d02.get("hedefe_ilk_bakis_s") is not None else 0.0)),
             explanation=(
                 f"'{cue_text}' uyaranından {best_latency:.2f} sn sonra çocuğun baş yönelimi "
-                f"gözlendi ({peak_delta:.1f}°){point_note}. Not: kesin hedef nesne doğrulaması bakış modeliyle desteklenmelidir."
+                f"gözlendi ({peak_delta:.1f}°){point_note}.{gaze_suffix}"
+            ),
+            metrics=metrics,
+        )
+
+    # Baş dönüşü profilde tek kareye düşse bile (ör. d02_shelf_1 50,6°) PaGE işaret hedefine bakışı doğruladıysa kabul et
+    if gaze_d02 is not None and gaze_d02.get("hedefe_ilk_bakis_s") is not None and peak_delta >= min_turn_deg:
+        g_lat = max(0.0, round(float(gaze_d02["hedefe_ilk_bakis_s"]) - w_start, 2))
+        cyc = " Hedeften yetişkine bakış dönüşü de gözlendi." if gaze_d02.get("hedeften_yetiskine_dondu") else ""
+        return CardFinding(
+            code="D02",
+            name="İşaret Edilen Hedefe Yönelme",
+            status=STATUS_OBSERVED,
+            start_s=w_start,
+            end_s=min(w_end, float(gaze_d02["hedefe_ilk_bakis_s"]) + 2.5),
+            latency_s=g_lat,
+            confidence=0.82,
+            explanation=(
+                f"'{cue_text}' uyaranından {g_lat:.2f} sn sonra ({peak_delta:.1f}° baş dönüşü) "
+                f"PaGE bakış modeli çocuğun işaret doğrultusundaki hedefe baktığını doğruladı{point_note}.{cyc}"
             ),
             metrics=metrics,
         )
@@ -591,6 +680,7 @@ def evaluate_d03(
     video_path: Optional[str | Path] = None,
     hand_model_path: Optional[str | Path] = None,
     precomputed_hand_hits: Optional[list[dict[str, Any]]] = None,
+    gaze_tracks: Optional[GazeTrackResult] = None,
 ) -> Optional[CardFinding]:
     """D03 — İstemek için işaret etme (Celil d03 düz-kol + Mustafa isaret.py 21-nokta parmak doğrulaması)."""
     if pose_tracks is None or not pose_tracks.has_child:
@@ -687,6 +777,14 @@ def evaluate_d03(
             if len(yaws) >= 3 and (max(yaws) - min(yaws)) >= 12.0:
                 gaze_coord = True
 
+    gaze_adult = child_gaze_at_adult_window(
+        gaze_tracks,
+        max(0.0, ev_start - 1.5),
+        min(tracking.duration_s, ev_end + 2.5),
+    )
+    if gaze_adult and gaze_adult.get("gaze_confirmed"):
+        gaze_coord = True
+
     metrics = {
         "gesture_type": "isaret_parmagi",
         "pointing_side": best["side"],
@@ -694,6 +792,7 @@ def evaluate_d03(
         "mean_index_extension": best["mean_index_extension"],
         "direction_xy": [best["dir_x"], best["dir_y"]],
         "gaze_shift_observed": gaze_coord,
+        "gaze_verification": gaze_adult,
         "hand_leading_warning": hand_leading,
         "request_context": "human_review_recommended",
     }
@@ -735,6 +834,7 @@ def evaluate_d05(
     stimuli: list[SpeechStimulus],
     *,
     d03_finding: Optional[CardFinding] = None,
+    gaze_tracks: Optional[GazeTrackResult] = None,
 ) -> Optional[CardFinding]:
     """D05 — Paylaşmak için elindeki nesneyi gösterme (Celil common/d05 yönelim + teslim ayrımı)."""
     if pose_tracks is None or not pose_tracks.has_child or not pose_tracks.adults:
@@ -795,22 +895,34 @@ def evaluate_d05(
 
     ev_start = float(best_event["start_s"])
     ev_end = float(best_event["end_s"])
+    gaze_adult = child_gaze_at_adult_window(
+        gaze_tracks,
+        max(0.0, ev_start - 1.5),
+        min(tracking.duration_s, ev_end + 2.5),
+    )
     metrics = {
         "adult_index": best_event["adult_index"],
         "duration_s": best_event["duration_s"],
         "handover_contact_excluded": True,
         "object_in_hand_verified": False,
+        "gaze_verification": gaze_adult,
     }
+    gaze_note = (
+        f" Yetişkine bakış paylaşımı PaGE ile doğrulandı ({gaze_adult['first_hit_s']:.2f} sn)."
+        if gaze_adult and gaze_adult.get("gaze_confirmed")
+        else ""
+    )
     return CardFinding(
         code="D05",
         name="Paylaşmak İçin Nesne Gösterme",
         status=STATUS_OBSERVED,
         start_s=ev_start,
         end_s=min(tracking.duration_s, ev_end + 1.5),
-        confidence=0.68,
+        confidence=0.76 if gaze_note else 0.68,
         explanation=(
             f"Çocuğun {ev_start:.1f}–{ev_end:.1f} sn aralığında kolunu yetişkine doğru uzatarak "
-            "teslim etmeden nesne gösterme hareketi yaptığı gözlendi (eldeki nesne detayı insan doğrulamasıyla pekiştirilebilir)."
+            f"teslim etmeden nesne gösterme hareketi yaptığı gözlendi.{gaze_note} "
+            "(Eldeki nesne detayı insan doğrulamasıyla pekiştirilebilir.)"
         ),
         metrics=metrics,
     )

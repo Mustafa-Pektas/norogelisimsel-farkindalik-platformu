@@ -541,7 +541,6 @@ def extract_speech_events(
     refine_onsets: bool = True,
 ) -> dict[str, Any]:
     """Videodan offline faster-whisper + Celil call_onset (10 ms perde) ile uyaranları çıkarır."""
-    os.environ["HF_HUB_OFFLINE"] = "1"
     model_dir = Path(whisper_model_dir)
     if not model_dir.is_dir():
         return {

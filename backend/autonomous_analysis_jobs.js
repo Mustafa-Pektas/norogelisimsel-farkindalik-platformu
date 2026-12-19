@@ -34,6 +34,7 @@ function defaultRuntimeConfig(env = process.env) {
   const repoParent = path.resolve(__dirname, '..', '..');
   const pythonExe = resolveFirstExisting([
     env.ANALYSIS_PYTHON,
+    path.join(repoParent, 'calisma', 'venv_gpu_analysis', 'Scripts', 'python.exe'),
     env.PILOT_D01_FAST_PYTHON,
     path.join(repoParent, 'calisma', 'venv_d01_audio_20261108_01', 'Scripts', 'python.exe'),
   ]);

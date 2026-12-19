@@ -31,6 +31,7 @@ from research.analysis.evaluators import (
     evaluate_d09,
     evaluate_d10,
 )
+from research.analysis.gaze_tracker import GazeTrackResult, child_gaze_at_adult_window, child_gaze_d02_targets
 from research.analysis.pose_tracker import PoseTrackResult, mp_pose_to_coco133, observe_pointing_hand
 from research.analysis.person_tracker import (
     FaceObservation,
@@ -586,6 +587,71 @@ class TestFaz2DirectionAndD09(unittest.TestCase):
         self.assertEqual(f.status, STATUS_NOT_OBSERVED)
         self.assertEqual(f.metrics["expected_adult_side"], "sol")
         self.assertEqual(f.metrics["adult_side_source"], "audio_visual_speaker:adult_1")
+
+
+class TestPaGEGazeVerification(unittest.TestCase):
+    def _make_gaze(self, n: int, sample_fps: float, child_pts, adult_hb=(600, 100, 700, 220)):
+        times = np.arange(n, dtype=np.float64) / sample_fps
+        frames = (times * 24.0).astype(np.int32)
+        c_pt = np.asarray(child_pts, dtype=np.float32)
+        c_io = np.ones(n, dtype=np.float32)
+        c_hb = np.tile(np.array([200, 200, 280, 290], dtype=np.float32), (n, 1))
+        a_hb = np.tile(np.array(adult_hb, dtype=np.float32), (n, 1))
+        return GazeTrackResult(
+            model_name="Octopus1/page-vitb",
+            device="cuda",
+            fps=24.0,
+            sample_fps=sample_fps,
+            times_s=times,
+            frames=frames,
+            child_pt=c_pt,
+            child_io=c_io,
+            child_hb=c_hb,
+            adult_ids=["adult_1"],
+            adult_pts=[np.full((n, 2), np.nan, dtype=np.float32)],
+            adult_ios=[np.ones(n, dtype=np.float32)],
+            adult_hbs=[a_hb],
+        )
+
+    def test_child_gaze_at_adult_window_confirms_hits(self):
+        # İlk 8 kare oyuncağa (250, 380), sonraki 8 kare yetişkin yüzüne (650, 160) bakıyor
+        pts = [(250, 380)] * 8 + [(650, 160)] * 8
+        gaze = self._make_gaze(16, 4.0, pts)
+        res = child_gaze_at_adult_window(gaze, 1.0, 4.0)
+        self.assertIsNotNone(res)
+        self.assertTrue(res["gaze_confirmed"])
+        self.assertGreaterEqual(res["adult_hits"], 4)
+        self.assertAlmostEqual(res["first_hit_s"], 2.0, places=2)
+
+    def test_child_gaze_d02_distinguishes_target_and_3point_vs_finger_only(self):
+        # Yetişkin sol kolu sağa doğru işaret ediyor: omuz(5)=450,200; dirsek(7)=520,200; bilek(9)=580,200; uç(99)=600,200
+        n_pose = 48
+        adult_k = np.full((n_pose, 133, 2), np.nan, dtype=np.float32)
+        for i in range(n_pose):
+            adult_k[i, 5] = [450, 200]
+            adult_k[i, 6] = [420, 200]
+            adult_k[i, 7] = [520, 200]
+            adult_k[i, 9] = [580, 200]
+            adult_k[i, 99] = [600, 200]
+            adult_k[i, 11] = [440, 320]
+            adult_k[i, 12] = [420, 320]
+        pt = PoseTrackResult(24.0, 6.0, n_pose, np.full((n_pose, 133, 2), np.nan, dtype=np.float32), [adult_k], [0.52])
+
+        # 1) Önce hedefe (800, 210), sonra yetişkin yüzüne (430, 140) -> hedef + 3-noktalı ortak dikkat!
+        pts_target = [(250, 380)] * 4 + [(800, 210)] * 6 + [(430, 140)] * 6 + [(250, 380)] * 16
+        g_target = self._make_gaze(32, 4.0, pts_target, adult_hb=(390, 90, 470, 190))
+        res_t = child_gaze_d02_targets(g_target, pt, adult_index=0, arm="sol", trigger_s=1.0, window_s=5.0)
+        self.assertIsNotNone(res_t)
+        self.assertIsNotNone(res_t["hedefe_ilk_bakis_s"])
+        self.assertTrue(res_t["hedeften_yetiskine_dondu"])
+        self.assertFalse(res_t["yalniz_parmaga_bakti"])
+
+        # 2) Yalnız parmağa (605, 205) bakıyor, hedefe hiç geçmiyor -> yalniz_parmaga_bakti=True
+        pts_finger = [(250, 380)] * 4 + [(605, 205)] * 10 + [(250, 380)] * 18
+        g_finger = self._make_gaze(32, 4.0, pts_finger, adult_hb=(390, 90, 470, 190))
+        res_f = child_gaze_d02_targets(g_finger, pt, adult_index=0, arm="sol", trigger_s=1.0, window_s=5.0)
+        self.assertIsNone(res_f["hedefe_ilk_bakis_s"])
+        self.assertTrue(res_f["yalniz_parmaga_bakti"])
 
 
 if __name__ == "__main__":

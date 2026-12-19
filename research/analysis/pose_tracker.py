@@ -101,6 +101,17 @@ def mp_pose_to_coco133(
         if pts:
             out[coco_wr] = np.mean(pts, axis=0)
 
+    # Celil common/d02.py L_INDEX_TIP (99) ve R_INDEX_TIP (120) uyumluluğu (MediaPipe 19/20)
+    for mp_idx, coco_tip, coco_wr in ((19, 99, 9), (20, 120, 10)):
+        lm = landmarks[mp_idx]
+        if float(getattr(lm, "visibility", 1.0)) >= min_visibility:
+            tx, ty = float(lm.x) * width, float(lm.y) * height
+            if math.isfinite(tx) and math.isfinite(ty):
+                out[coco_tip] = (tx, ty)
+                continue
+        if np.all(np.isfinite(out[coco_wr])):
+            out[coco_tip] = out[coco_wr]
+
     nose = landmarks[0]
     if float(getattr(nose, "visibility", 1.0)) >= min_visibility:
         nx, ny = float(nose.x) * width, float(nose.y) * height

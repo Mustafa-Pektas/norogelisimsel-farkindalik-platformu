@@ -38,6 +38,7 @@ from research.analysis.evaluators import (
     evaluate_d09,
     evaluate_d10,
 )
+from research.analysis.gaze_tracker import extract_gaze_tracks
 from research.analysis.person_tracker import track_scene_faces
 from research.analysis.pose_tracker import extract_pose_tracks
 from research.analysis.video_validator import (
@@ -62,6 +63,7 @@ def run_autonomous_analysis(
     child_name: Optional[str] = None,
     sample_fps: float = 4.0,
     asr_device: str = "cpu",
+    gaze_device: str = "auto",
     max_duration_s: float = DEFAULT_MAX_DURATION_S,
     review_sheet_path: Optional[str | Path] = None,
 ) -> dict[str, Any]:
@@ -182,6 +184,17 @@ def run_autonomous_analysis(
                 f"Çocuk yüzü tespit edildi; yan profildeki {pose_adult_count} yetişkin iskelet takibiyle doğrulandı."
             )
 
+    t_gaze0 = time.perf_counter()
+    gaze_fps = sample_fps if tracking.duration_s <= 30.0 else min(sample_fps, 2.5)
+    gaze_tracks = extract_gaze_tracks(
+        video_path,
+        tracking,
+        pose_tracks,
+        sample_fps=gaze_fps,
+        device=gaze_device,
+    )
+    gaze_s = time.perf_counter() - t_gaze0
+
     t_eval0 = time.perf_counter()
     findings: list[CardFinding] = []
     # Çok yetişkinli sahnede D01 çağrısının hangi yetişkinden geldiğini Mustafa dudak-ses korelasyonuyla kontrol et
@@ -204,14 +217,15 @@ def run_autonomous_analysis(
         stimuli,
         video_path=video_path,
         hand_model_path=hand_model_path,
+        gaze_tracks=gaze_tracks,
     )
     d08_res = evaluate_d08(video_path, tracking, stimuli, pose_tracks=pose_tracks)
     d10_res = evaluate_d10(video_path, tracking)
     for cand in (
-        evaluate_d01(tracking, stimuli, pose_tracks=pose_tracks, speaker_info=d01_speaker),
-        evaluate_d02(tracking, stimuli, pose_tracks=pose_tracks),
+        evaluate_d01(tracking, stimuli, pose_tracks=pose_tracks, speaker_info=d01_speaker, gaze_tracks=gaze_tracks),
+        evaluate_d02(tracking, stimuli, pose_tracks=pose_tracks, gaze_tracks=gaze_tracks),
         d03_res,
-        evaluate_d05(tracking, pose_tracks, stimuli, d03_finding=d03_res),
+        evaluate_d05(tracking, pose_tracks, stimuli, d03_finding=d03_res, gaze_tracks=gaze_tracks),
         evaluate_d06(
             tracking,
             pose_tracks,
@@ -269,6 +283,7 @@ def run_autonomous_analysis(
             "duration_s": round(tracking.duration_s, 3),
         },
         "scene": scene_summary,
+        "gaze": gaze_tracks.summary() if gaze_tracks is not None else {"status": "unavailable", "device": gaze_device},
         "speech": {
             "status": speech.get("status"),
             "word_count": speech.get("word_count", 0),
@@ -281,6 +296,7 @@ def run_autonomous_analysis(
             "tracking_s": round(track_s, 2),
             "pose_s": round(pose_s, 2),
             "asr_s": round(asr_s, 2),
+            "gaze_s": round(gaze_s, 2),
             "evaluation_s": round(eval_s, 2),
         },
         "limitations": [
@@ -323,6 +339,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--sample-fps", type=float, default=4.0, help="Görsel takip örnekleme hızı (FPS)")
     parser.add_argument("--max-duration-s", type=float, default=DEFAULT_MAX_DURATION_S, help="İzin verilen maksimum video süresi (sn)")
     parser.add_argument("--asr-device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--gaze-device", choices=("auto", "cuda", "cpu", "off"), default="auto", help="PaGE bakış hedefi cihazı")
     parser.add_argument("--output", default=None, help="Çıktı JSON dosya yolu")
     parser.add_argument("--review-sheet", default=None, help="Görsel doğrulama contact-sheet PNG çıktı yolu")
     parser.add_argument("--json-stdout", action="store_true", help="Tam JSON çıktısını stdout'a yaz")
@@ -340,6 +357,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         child_name=args.child_name,
         sample_fps=args.sample_fps,
         asr_device=args.asr_device,
+        gaze_device=args.gaze_device,
         max_duration_s=args.max_duration_s,
         review_sheet_path=args.review_sheet,
     )
