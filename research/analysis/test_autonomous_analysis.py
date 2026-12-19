@@ -17,6 +17,7 @@ from research.analysis.evaluators import (
     STATUS_NOT_OBSERVED,
     STATUS_OBSERVED,
     STATUS_UNCERTAIN,
+    _cluster_d09_visits,
     detect_white_paper_roi,
     evaluate_d01,
     evaluate_d02,
@@ -25,6 +26,7 @@ from research.analysis.evaluators import (
     evaluate_d06,
     evaluate_d07,
     evaluate_d08,
+    evaluate_d09,
 )
 from research.analysis.pose_tracker import PoseTrackResult, mp_pose_to_coco133, observe_pointing_hand
 from research.analysis.person_tracker import (
@@ -408,6 +410,80 @@ class TestStep2CD02D03D05(unittest.TestCase):
         self.assertIsNotNone(f_d05)
         self.assertEqual(f_d05.status, STATUS_OBSERVED)
         self.assertGreaterEqual(f_d05.start_s, 6.5)  # D03 aralığını (2.0-3.5) dışladı
+
+
+class TestFaz2DirectionAndD09(unittest.TestCase):
+    def _tracking_with_side(self, child_obs, adult_cx: float, duration_s: float = 12.0) -> SceneTrackingResult:
+        child = PersonTrack("child", "child", (0.25, 0.38, 0.33, 0.50), child_obs, len(child_obs))
+        adult_obs = [FaceObservation(i * 6, i * 0.25, (adult_cx - 0.04, 0.15, adult_cx + 0.04, 0.28), 55.0) for i in range(len(child_obs))]
+        adult = PersonTrack("adult_1", "adult", (adult_cx - 0.04, 0.15, adult_cx + 0.04, 0.28), adult_obs, len(child_obs))
+        return SceneTrackingResult("ok", "test", 854, 480, 24.0, duration_s, 4.0, len(child_obs), child, [adult], [child, adult])
+
+    def test_d01_rejects_opposite_direction_turn_away_from_single_adult(self):
+        # Yetişkin SAĞDA (0.75), çocuk SOLDA (0.29): sağa dönmek +yaw, sola (ters) dönmek -yaw
+        obs_away = []
+        for i in range(40):
+            t = i * 0.25
+            yaw = 2.0 if t < 3.5 else -45.0 if t < 6.0 else 0.0
+            obs_away.append(FaceObservation(i * 6, t, (0.25, 0.38, 0.33, 0.50), 50.0, yaw_deg=yaw, rotation_matrix=_rot_y(yaw)))
+        tr = self._tracking_with_side(obs_away, adult_cx=0.75)
+        f = evaluate_d01(tr, [SpeechStimulus("D01", 2.5, 2.9, "Deniz", 0.95)])
+        self.assertIsNotNone(f)
+        self.assertEqual(f.status, STATUS_NOT_OBSERVED)
+        self.assertEqual(f.metrics["turn_direction"], "opposite_away_from_adult")
+
+    def test_d02_already_on_target_and_opposite_pointing_return_uncertain(self):
+        fps, n = 6.0, 6 * 12
+        child_frames = np.stack([_synth_person_k133(300.0, 1.0, raise_torso=0.3) for _ in range(n)])
+        adult_frames = np.stack([_synth_person_k133(650.0, 1.0, raise_torso=0.3) for _ in range(n)])
+        # Yetişkin 3.0–5.0 sn arasında SAĞA (+x) işaret ediyor
+        for i in range(18, 30):
+            adult_frames[i, 5] = [600.0, 200.0]
+            adult_frames[i, 7] = [660.0, 200.0]
+            adult_frames[i, 9] = [720.0, 200.0]
+        pt = PoseTrackResult(fps=24.0, sample_fps=fps, frame_count=n, child=child_frames, adults=[adult_frames], adult_anchors_x=[0.76])
+
+        # 1) Çocuk işaret öncesi zaten +36° sağa dönük (Mustafa already_on_target) -> uncertain
+        obs_pre = [FaceObservation(i * 6, i * 0.25, (0.25, 0.38, 0.33, 0.50), 50.0, yaw_deg=36.0, rotation_matrix=_rot_y(36.0)) for i in range(48)]
+        f_pre = evaluate_d02(self._tracking_with_side(obs_pre, 0.76), [], pose_tracks=pt)
+        self.assertEqual(f_pre.status, STATUS_UNCERTAIN)
+        self.assertTrue(f_pre.metrics["already_on_target"])
+
+        # 2) Çocuk işaret sonrası sola (-38°, işaret yönünün tersi) dönüyor -> uncertain (direction_match=False)
+        obs_opp = [
+            FaceObservation(i * 6, i * 0.25, (0.25, 0.38, 0.33, 0.50), 50.0, yaw_deg=(0.0 if i * 0.25 < 4.0 else -38.0), rotation_matrix=_rot_y(0.0 if i * 0.25 < 4.0 else -38.0))
+            for i in range(48)
+        ]
+        f_opp = evaluate_d02(self._tracking_with_side(obs_opp, 0.76), [], pose_tracks=pt)
+        self.assertEqual(f_opp.status, STATUS_UNCERTAIN)
+        self.assertFalse(f_opp.metrics["direction_match"])
+
+    def test_d09_visit_clustering_accepts_localized_repeats_and_rejects_body_shifts(self):
+        # Elif tipi 3 tekrarlı bırakma (aynı sabit bölge, düşük glob) -> kabul
+        good = [
+            {"t0": 119.7, "t1": 121.7, "xy": (581.0, 269.0), "withdrew": True, "d_post": 25.7, "d_late": 25.5, "glob": 5.6},
+            {"t0": 128.7, "t1": 129.7, "xy": (610.0, 269.0), "withdrew": True, "d_post": 7.1, "d_late": 8.5, "glob": 6.1},
+            {"t0": 130.5, "t1": 131.0, "xy": (568.0, 275.0), "withdrew": True, "d_post": 10.9, "d_late": 7.6, "glob": 4.6},
+        ]
+        cl = _cluster_d09_visits(good)
+        self.assertIsNotNone(cl)
+        self.assertEqual(len(cl), 3)
+
+        # Deniz tipi tekil sürekli bırakma (3.2 sn, yerel/genel oran >= 1.8) -> kabul
+        sustained = [
+            {"t0": 101.2, "t1": 104.3, "xy": (443.0, 337.0), "withdrew": True, "d_post": 13.5, "d_late": 31.3, "glob": 5.9}
+        ]
+        cl_s = _cluster_d09_visits(sustained)
+        self.assertIsNotNone(cl_s)
+        self.assertEqual(len(cl_s), 1)
+
+        # Büyük sahne kayması (glob > 9.0), düşük yerel/genel oran (11.4 / 7.9 < 1.8) veya kısa dokunuş -> red (None)
+        noisy = [
+            {"t0": 9.0, "t1": 9.5, "xy": (367.0, 259.0), "withdrew": True, "d_post": 18.9, "d_late": 17.7, "glob": 12.1},
+            {"t0": 40.2, "t1": 42.0, "xy": (303.0, 280.0), "withdrew": True, "d_post": 11.4, "d_late": 11.3, "glob": 7.9},
+            {"t0": 43.0, "t1": 43.3, "xy": (362.0, 248.0), "withdrew": True, "d_post": 6.7, "d_late": 32.0, "glob": 5.1},
+        ]
+        self.assertIsNone(_cluster_d09_visits(noisy))
 
 
 if __name__ == "__main__":

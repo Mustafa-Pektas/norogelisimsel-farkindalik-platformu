@@ -35,6 +35,7 @@ from research.analysis.evaluators import (
     evaluate_d06,
     evaluate_d07,
     evaluate_d08,
+    evaluate_d09,
     evaluate_d10,
 )
 from research.analysis.person_tracker import track_scene_faces
@@ -185,8 +186,10 @@ def run_autonomous_analysis(
         video_path=video_path,
         hand_model_path=hand_model_path,
     )
+    d08_res = evaluate_d08(video_path, tracking, stimuli, pose_tracks=pose_tracks)
+    d10_res = evaluate_d10(video_path, tracking)
     for cand in (
-        evaluate_d01(tracking, stimuli),
+        evaluate_d01(tracking, stimuli, pose_tracks=pose_tracks),
         evaluate_d02(tracking, stimuli, pose_tracks=pose_tracks),
         d03_res,
         evaluate_d05(tracking, pose_tracks, stimuli, d03_finding=d03_res),
@@ -198,8 +201,9 @@ def run_autonomous_analysis(
             speech_words=speech.get("words", []),
         ),
         evaluate_d07(tracking),
-        evaluate_d08(video_path, tracking, stimuli, pose_tracks=pose_tracks),
-        evaluate_d10(video_path, tracking),
+        d08_res,
+        evaluate_d09(video_path, tracking, stimuli, pose_tracks=pose_tracks, d08_finding=d08_res, d10_finding=d10_res),
+        d10_res,
     ):
         if cand is not None:
             findings.append(cand)

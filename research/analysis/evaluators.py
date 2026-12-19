@@ -92,16 +92,78 @@ def _pose_delta_deg(baseline: FaceObservation, obs: FaceObservation) -> Optional
     return None
 
 
+def _single_sided_adult_sign(
+    tracking: SceneTrackingResult,
+    pose_tracks: Optional[PoseTrackResult] = None,
+) -> Optional[int]:
+    """Güvenilir yetişkinlerin tamamı çocuğun tek bir tarafındaysa görüntü yön işaretini döndürür.
+
+    MediaPipe yüz dönüş matrisi işareti (gerçek kliplerle doğrulandı):
+      +1 -> yetişkin görüntüde SAĞDA (+Δyaw sağa bakış)
+      -1 -> yetişkin görüntüde SOLDA (-Δyaw sola bakış)
+      None -> iki tarafta da yetişkin var (ör. 3 kişili Elif) veya yetişkin konumu belirsiz.
+    """
+    if tracking.child_track is None:
+        return None
+    cb = tracking.child_track.anchor_bbox
+    child_cx = 0.5 * (cb[0] + cb[2])
+    adult_xs: list[float] = []
+    for a in tracking.adult_tracks:
+        if a.coverage_ratio >= 0.25:
+            ab = a.anchor_bbox
+            adult_xs.append(0.5 * (ab[0] + ab[2]))
+    if pose_tracks is not None:
+        for ax in pose_tracks.adult_anchors_x:
+            if abs(ax - child_cx) >= 0.08:
+                adult_xs.append(float(ax))
+    if not adult_xs:
+        return None
+    all_right = all(ax > child_cx + 0.08 for ax in adult_xs)
+    all_left = all(ax < child_cx - 0.08 for ax in adult_xs)
+    if all_right:
+        return 1
+    if all_left:
+        return -1
+    return None
+
+
+def _is_opposite_horizontal_turn(
+    baseline: FaceObservation,
+    turn_obs: list[FaceObservation],
+    expected_sign: Optional[int],
+    *,
+    min_away_dyaw: float = 18.0,
+    min_away_abs_yaw: float = 15.0,
+    max_toward_dyaw: float = 8.0,
+) -> tuple[bool, Optional[float], Optional[float]]:
+    """Baş dönüşünün beklenen yatay yönün açıkça TERSİNE (`other_direction`) olup olmadığını ölçer."""
+    if expected_sign is None or baseline.yaw_deg is None or not turn_obs:
+        return False, None, None
+    yaws = [o.yaw_deg for o in turn_obs if o.yaw_deg is not None]
+    if not yaws:
+        return False, None, None
+    max_toward = max((y - baseline.yaw_deg) * expected_sign for y in yaws)
+    max_away = max((baseline.yaw_deg - y) * expected_sign for y in yaws)
+    max_away_abs = max(-y * expected_sign for y in yaws)
+    is_opposite = (
+        max_away >= min_away_dyaw
+        and max_away_abs >= min_away_abs_yaw
+        and max_toward < max_toward_dyaw
+    )
+    return is_opposite, round(max_toward, 1), round(max_away, 1)
+
+
 def evaluate_d01(
     tracking: SceneTrackingResult,
     stimuli: list[SpeechStimulus],
     *,
+    pose_tracks: Optional[PoseTrackResult] = None,
     window_s: float = 10.0,
     min_turn_deg: float = 14.0,
     min_hold_s: float = 0.35,
     min_coverage: float = 0.30,
 ) -> Optional[CardFinding]:
-    """D01 — İsme tepki verme (kalıcılık penceresi ve görünürlük korumalı)."""
+    """D01 — İsme tepki verme (kalıcılık penceresi, yön doğrulaması ve görünürlük korumalı)."""
     d01_calls = [s for s in stimuli if s.card_id == "D01"]
     if not d01_calls:
         return None
@@ -149,6 +211,8 @@ def evaluate_d01(
     # Kalıcılık penceresi: dönüş başladıktan sonra min_hold_s boyunca (veya ardışık >=2 örnekte)
     # açısal değişimin korunması aranır; tek karelik sıçrama elenir ama uzun dönüş kesilmez.
     run_start: Optional[FaceObservation] = None
+    run_obs: list[FaceObservation] = []
+    best_turn_obs: list[FaceObservation] = []
     best_latency: Optional[float] = None
     best_hold = 0.0
     peak_delta = 0.0
@@ -161,15 +225,25 @@ def evaluate_d01(
         if delta >= min_turn_deg:
             if run_start is None:
                 run_start = obs
+                run_obs = [obs]
+            else:
+                run_obs.append(obs)
             hold = obs.time_s - run_start.time_s
             if hold >= min_hold_s and best_latency is None:
                 best_latency = max(0.0, run_start.time_s - call.start_s)
             if best_latency is not None:
                 best_hold = max(best_hold, hold)
+                best_turn_obs = list(run_obs)
         else:
             if best_latency is not None:
                 break
             run_start = None
+            run_obs = []
+
+    expected_sign = _single_sided_adult_sign(tracking, pose_tracks)
+    is_opposite, max_toward_dyaw, max_away_dyaw = _is_opposite_horizontal_turn(
+        baseline, best_turn_obs, expected_sign
+    )
 
     metrics = {
         "call_text": call.text,
@@ -177,9 +251,27 @@ def evaluate_d01(
         "window_coverage": round(coverage, 3),
         "peak_delta_deg": round(peak_delta, 1),
         "hold_s": round(best_hold, 2),
+        "expected_adult_side": ("sag" if expected_sign == 1 else "sol") if expected_sign is not None else "unknown",
+        "max_toward_dyaw_deg": max_toward_dyaw,
+        "max_away_dyaw_deg": max_away_dyaw,
+        "turn_direction": "opposite_away_from_adult" if is_opposite else ("toward_adult" if best_latency is not None else "none"),
     }
 
     if best_latency is not None and best_latency <= 6.5:
+        if is_opposite:
+            return CardFinding(
+                code="D01",
+                name="İsme Tepki Verme",
+                status=STATUS_NOT_OBSERVED,
+                start_s=w_start,
+                end_s=min(w_end, call.start_s + best_latency + max(2.0, best_hold + 1.0)),
+                confidence=min(0.88, 0.50 + 0.35 * coverage),
+                explanation=(
+                    f"'{call.text}' seslenmesinden sonra baş hareketi gözlendi ancak çocuk "
+                    f"yetişkinin bulunduğu tarafa değil, ters yöne dönmüştür (ters sapma {max_away_dyaw:.1f}°)."
+                ),
+                metrics=metrics,
+            )
         return CardFinding(
             code="D01",
             name="İsme Tepki Verme",
@@ -316,6 +408,8 @@ def evaluate_d02(
     baseline = pre_obs[-1] if pre_obs else post_obs[0]
 
     run_start: Optional[FaceObservation] = None
+    run_obs: list[FaceObservation] = []
+    best_turn_obs: list[FaceObservation] = []
     best_latency: Optional[float] = None
     peak_delta = 0.0
     for obs in post_obs:
@@ -326,18 +420,41 @@ def evaluate_d02(
         if delta >= min_turn_deg:
             if run_start is None:
                 run_start = obs
+                run_obs = [obs]
+            else:
+                run_obs.append(obs)
             if obs.time_s - run_start.time_s >= min_hold_s and best_latency is None:
                 best_latency = max(0.0, run_start.time_s - w_start)
+            if best_latency is not None:
+                best_turn_obs = list(run_obs)
         else:
             if best_latency is not None:
                 break
             run_start = None
+            run_obs = []
+
+    # Mustafa hedefe_yonelme/bakis.py (already_on_target) + Celil d02 (pointing_side) yön uyumu
+    target_sign: Optional[int] = None
+    if pointing_det is not None and pointing_det.get("side") in ("sag", "sol"):
+        target_sign = 1 if pointing_det["side"] == "sag" else -1
+    already_on_target = bool(
+        target_sign is not None
+        and baseline.yaw_deg is not None
+        and (baseline.yaw_deg * target_sign) >= 30.0
+    )
+    is_opposite, max_toward_dyaw, max_away_dyaw = _is_opposite_horizontal_turn(
+        baseline, best_turn_obs, target_sign, min_away_dyaw=18.0, min_away_abs_yaw=15.0, max_toward_dyaw=6.0
+    )
 
     metrics = {
         "cue_text": cue_text,
         "cue_start_s": round(w_start, 2),
         "window_coverage": round(coverage, 3),
         "peak_delta_deg": round(peak_delta, 1),
+        "already_on_target": already_on_target,
+        "direction_match": (not is_opposite) if (target_sign is not None and best_latency is not None) else None,
+        "max_toward_dyaw_deg": max_toward_dyaw,
+        "max_away_dyaw_deg": max_away_dyaw,
         **pointing_metrics,
     }
     point_note = (
@@ -347,6 +464,20 @@ def evaluate_d02(
     )
 
     if best_latency is not None and best_latency <= 7.5:
+        if is_opposite:
+            return CardFinding(
+                code="D02",
+                name="İşaret Edilen Hedefe Yönelme",
+                status=STATUS_UNCERTAIN,
+                start_s=w_start,
+                end_s=w_end,
+                confidence=0.45,
+                explanation=(
+                    f"'{cue_text}' uyaranı sonrası baş hareketi gözlendi ancak işaret edilen "
+                    f"'{pointing_det['side']}' yönüyle tutarsız ({max_away_dyaw:.1f}° ters); sonuç belirsiz bırakıldı."
+                ),
+                metrics=metrics,
+            )
         return CardFinding(
             code="D02",
             name="İşaret Edilen Hedefe Yönelme",
@@ -358,6 +489,21 @@ def evaluate_d02(
             explanation=(
                 f"'{cue_text}' uyaranından {best_latency:.2f} sn sonra çocuğun baş yönelimi "
                 f"gözlendi ({peak_delta:.1f}°){point_note}. Not: kesin hedef nesne doğrulaması bakış modeliyle desteklenmelidir."
+            ),
+            metrics=metrics,
+        )
+
+    if already_on_target:
+        return CardFinding(
+            code="D02",
+            name="İşaret Edilen Hedefe Yönelme",
+            status=STATUS_UNCERTAIN,
+            start_s=w_start,
+            end_s=w_end,
+            confidence=0.42,
+            explanation=(
+                f"Çocuk işaret başlamadan önce zaten '{pointing_det['side']}' yönüne dönüktü "
+                f"(ön-bakış {baseline.yaw_deg:.1f}°); yeni hedefe yönelme belirsiz bırakıldı."
             ),
             metrics=metrics,
         )
@@ -1583,6 +1729,356 @@ def evaluate_d10(
         explanation=(
             "Kâğıt alanı tespit edildi ancak video sonunda kalıcı karalama izi eşik altında kaldı "
             f"(nihai kalıcı alan %{round(final_frac * 100, 1)})."
+        ),
+        metrics=metrics,
+    )
+
+
+def _cluster_d09_visits(
+    visits: list[dict[str, Any]],
+    *,
+    min_diff: float = 7.0,
+    max_post_diff: float = 30.0,
+    max_persist_diff: float = 35.0,
+    max_global_diff: float = 9.0,
+    min_single_ratio: float = 1.8,
+    max_time_gap_s: float = 15.0,
+    max_dist_px: float = 48.0,
+    min_single_duration_s: float = 1.5,
+) -> Optional[list[dict[str, Any]]]:
+    """Celil common/d09 INTERIOR_DIFF (≥ 7,0) ölçütüyle kalıcı kaba yerleştirme bırakmalarını seçer.
+
+    Tüm karede büyük kamera/sahne kayması olan (glob > max_global_diff) veya kalıcılık penceresinde
+    aşırı gövde kayması gösteren (d_persist > max_persist_diff) adayları eler. Aynı sabit kap
+    bölgesine ≥ 2 tekrarlı bırakmayı veya arka plana göre belirgin yerel fark (≥ 1,8×) oluşturan
+    ≥ 1,5 sn sürekli tekil bırakmayı kabul eder.
+    """
+    qualified: list[dict[str, Any]] = []
+    for v in visits:
+        if not v.get("withdrew"):
+            continue
+        d_post = float(v.get("d_post", -1.0))
+        d_persist = float(v.get("d_late", v.get("d_tail", -1.0)))
+        glob = float(v.get("glob", 0.0))
+        if not (min_diff <= d_post <= max_post_diff):
+            continue
+        if not (min_diff <= d_persist <= max_persist_diff):
+            continue
+        if glob > max_global_diff:
+            continue
+        qualified.append(v)
+
+    if not qualified:
+        return None
+    qualified.sort(key=lambda v: float(v["t0"]))
+
+    best_cluster: Optional[list[dict[str, Any]]] = None
+    for i, seed in enumerate(qualified):
+        cluster = [seed]
+        cx, cy = seed["xy"]
+        last_t = float(seed["t1"])
+        for cand in qualified[i + 1 :]:
+            if float(cand["t0"]) - last_t > max_time_gap_s:
+                continue
+            dx = float(cand["xy"][0]) - float(cx)
+            dy = float(cand["xy"][1]) - float(cy)
+            if math.hypot(dx, dy) <= max_dist_px:
+                cluster.append(cand)
+                last_t = float(cand["t1"])
+        if len(cluster) >= 2 and (best_cluster is None or len(cluster) > len(best_cluster)):
+            best_cluster = cluster
+
+    if best_cluster is not None:
+        return best_cluster
+
+    # Tekil sürekli bırakma (ör. Deniz 101,2–104,3 sn: kesintisiz uzanıp blokları kutuya bırakma)
+    sustained = [
+        v for v in qualified
+        if (float(v["t1"]) - float(v["t0"])) >= min_single_duration_s
+        and float(v.get("d_post", 0.0)) >= max(min_diff, float(v.get("glob", 0.0)) * min_single_ratio)
+    ]
+    if sustained:
+        best_single = max(sustained, key=lambda v: float(v["t1"]) - float(v["t0"]))
+        return [best_single]
+    return None
+
+
+def evaluate_d09(
+    video_path: str | Path,
+    tracking: SceneTrackingResult,
+    stimuli: list[SpeechStimulus],
+    *,
+    pose_tracks: Optional[PoseTrackResult] = None,
+    d08_finding: Optional[CardFinding] = None,
+    d10_finding: Optional[CardFinding] = None,
+    window_s: float = 10.0,
+) -> Optional[CardFinding]:
+    """D09 — Nesneyi bir kaba yerleştirme (ASR 'kutuya/kaba koy' veya uzak bırakma + Celil d09 INTERIOR_DIFF)."""
+    d09_calls = [s for s in stimuli if s.card_id == "D09"]
+    if pose_tracks is None or not pose_tracks.has_child:
+        if d09_calls:
+            cmd = d09_calls[0]
+            return CardFinding(
+                code="D09",
+                name="Nesneyi Kaba Yerleştirme",
+                status=STATUS_NOT_ASSESSABLE,
+                start_s=cmd.start_s,
+                end_s=min(tracking.duration_s, cmd.start_s + window_s),
+                explanation=f"'{cmd.text}' yönergesi bulundu ancak çocuk el/iskelet takibi olmadan kaba yerleştirme değerlendirilemedi.",
+                metrics={"instruction_text": cmd.text},
+            )
+        return None
+
+    from common import d03 as celil_d03, d06 as celil_d06, d09 as celil_d09, hands as celil_hands
+
+    pfps = pose_tracks.sample_fps
+    paper_box = (
+        d10_finding.metrics.get("paper_box_px")
+        if d10_finding is not None and isinstance(d10_finding.metrics, dict)
+        else None
+    )
+    if d08_finding is not None and d08_finding.start_s is not None and d08_finding.end_s is not None:
+        d08_wins = [(d08_finding.start_s - 0.5, d08_finding.end_s)]
+    else:
+        d08_wins = [(s.start_s - 0.5, s.start_s + 8.5) for s in stimuli if s.card_id == "D08"]
+
+    # Yalnız yetişkin bileği aktif hareket ederken (±0,5 sn içinde ≥ 0,25×ölçek yer değişimi)
+    # gerçekleşen el-ele teslim temaslarını dışla; kap yanında masada sabit duran yetişkin eli
+    # (ör. Elif'te teyze) bırakma ziyaretini bölmemelidir.
+    active_contact = np.zeros(pose_tracks.frame_count, dtype=bool)
+    win_half = max(1, int(round(0.5 * pfps)))
+    for adult_arr in pose_tracks.adults:
+        for fi in range(pose_tracks.frame_count):
+            c_k, a_k = pose_tracks.child[fi], adult_arr[fi]
+            if not np.all(np.isfinite(c_k[[5, 6, 11, 12]])):
+                continue
+            s_c = celil_d06.body_scale(c_k)
+            if s_c < 1e-3:
+                continue
+            ch = [c_k[w_i] for w_i in (9, 10) if np.all(np.isfinite(c_k[w_i]))]
+            for aw_i in (9, 10):
+                if not np.all(np.isfinite(a_k[aw_i])):
+                    continue
+                if any(float(np.linalg.norm(x - a_k[aw_i])) / s_c <= 0.30 for x in ch):
+                    lo = max(0, fi - win_half)
+                    hi = min(pose_tracks.frame_count - 1, fi + win_half)
+                    pts_a = [
+                        adult_arr[j, aw_i]
+                        for j in range(lo, hi + 1)
+                        if np.all(np.isfinite(adult_arr[j, aw_i]))
+                    ]
+                    if len(pts_a) >= 2:
+                        span = max(float(np.linalg.norm(p - pts_a[0])) for p in pts_a)
+                        if span >= 0.25 * s_c:
+                            active_contact[fi] = True
+
+    # 1) Çocuğun gövdesinden dışa doğru oyun yüzeyindeki kaba uzak uzanıp geri çekildiği ziyaretleri topla
+    #    (horiz_ext >= 1.35: yakın kucak/bebek oyununu eler; raise_ <= 0.85: Celil MOUTH_ABOVE_CHILD
+    #    mantığıyla yüksek kenarlı kapların üstünden bırakmayı kapsar)
+    raw_visits: list[dict[str, Any]] = []
+    for side, wr_idx in (("sol", 9), ("sag", 10)):
+        flags: list[bool] = []
+        pts_xy: list[Optional[tuple[float, float]]] = []
+        scales: list[float] = []
+        for i, k in enumerate(pose_tracks.child):
+            r = celil_hands.arm_reach(k, side)
+            ok = False
+            xy = None
+            s = float("nan")
+            if r is not None and np.all(np.isfinite(k[[5, 6, 11, 12]])) and not active_contact[i]:
+                s = celil_d06.body_scale(k)
+                wx, wy = float(k[wr_idx, 0]), float(k[wr_idx, 1])
+                sh_mid_x = float((k[5, 0] + k[6, 0]) / 2.0)
+                horiz_ext = abs(wx - sh_mid_x) / max(s, 1e-3)
+                if horiz_ext >= 1.35 and r["straight"] >= 0.78 and -0.35 <= r["raise_"] <= 0.85:
+                    in_paper = False
+                    if paper_box is not None and len(paper_box) == 4:
+                        px, py, pw, ph = paper_box
+                        if (px - 25) <= wx <= (px + pw + 25) and (py - 25) <= wy <= (py + ph + 25):
+                            in_paper = True
+                    if not in_paper:
+                        ok = True
+                        xy = (wx, wy)
+            flags.append(ok)
+            pts_xy.append(xy)
+            scales.append(s)
+
+        for a_i, b_i in celil_d03._runs(flags, pfps, celil_d09.MIN_VISIT_S, 0.45):
+            t0, t1 = a_i / pfps, b_i / pfps
+            if any(w0 <= t0 <= w1 or w0 <= t1 <= w1 for w0, w1 in d08_wins):
+                continue
+            valid_pts = [pts_xy[j] for j in range(a_i, b_i + 1) if pts_xy[j] is not None]
+            if not valid_pts:
+                continue
+            med_xy = (float(np.median([p[0] for p in valid_pts])), float(np.median([p[1] for p in valid_pts])))
+            med_s = float(np.nanmedian([scales[j] for j in range(a_i, b_i + 1)]))
+            clear_t: Optional[float] = None
+            for j in range(b_i + 1, min(pose_tracks.frame_count, b_i + int(4.0 * pfps))):
+                wxy = pose_tracks.child[j, wr_idx]
+                if np.all(np.isfinite(wxy)) and math.hypot(float(wxy[0]) - med_xy[0], float(wxy[1]) - med_xy[1]) >= 0.45 * med_s:
+                    clear_t = j / pfps
+                    break
+            raw_visits.append({
+                "side": side,
+                "t0": round(t0, 2),
+                "t1": round(t1, 2),
+                "xy": (round(med_xy[0], 1), round(med_xy[1], 1)),
+                "scale": round(med_s, 1),
+                "withdrew": clear_t is not None,
+                "clear_t": round(clear_t, 2) if clear_t is not None else None,
+            })
+
+    # 2) Her ziyaret bölgesinde Celil INTERIOR_DIFF (ziyaret öncesi vs elin kap ağzından çekildiği
+    #    ilk açık kare ve 2,5 sn sonrası kalıcılık karesi + tüm sahne sabitliği) ölç
+    if raw_visits:
+        cap = cv2.VideoCapture(str(video_path))
+        if cap.isOpened():
+            try:
+                fps = tracking.fps
+                w, h = tracking.video_width, tracking.video_height
+                max_f = max(1, int(round(tracking.duration_s * fps)) - 1)
+                frame_cache: dict[int, np.ndarray] = {}
+
+                def _get_frame(t_sec: float) -> Optional[np.ndarray]:
+                    fi = max(0, min(max_f, int(round(t_sec * fps))))
+                    if fi not in frame_cache:
+                        cap.set(cv2.CAP_PROP_POS_FRAMES, fi)
+                        ok, fr = cap.read()
+                        if not ok:
+                            return None
+                        frame_cache[fi] = fr
+                    return frame_cache[fi]
+
+                def _patch_from(fr: Optional[np.ndarray], cx: float, cy: float) -> Optional[np.ndarray]:
+                    if fr is None:
+                        return None
+                    # Kap ağzı bırakma anında çocuk bileğinin hafif altında kalır (+12 px)
+                    y1, y2 = max(0, int(cy - 28 + 12)), min(h, int(cy + 28 + 12))
+                    x1, x2 = max(0, int(cx - 38)), min(w, int(cx + 38))
+                    if x2 - x1 < 20 or y2 - y1 < 16:
+                        return None
+                    return fr[y1:y2, x1:x2].astype(np.float32)
+
+                for v in raw_visits:
+                    cx, cy = v["xy"]
+                    pre_t = max(0.5, v["t0"] - 1.5)
+                    clear_t_val = v.get("clear_t")
+                    post_t = min(tracking.duration_s - 0.3, (clear_t_val + 0.5) if clear_t_val is not None else (v["t1"] + 1.5))
+                    late_t = min(tracking.duration_s - 0.3, (clear_t_val + 2.5) if clear_t_val is not None else (v["t1"] + 3.0))
+                    f_pre = _get_frame(pre_t)
+                    f_post = _get_frame(post_t)
+                    f_late = _get_frame(late_t)
+                    p_pre = _patch_from(f_pre, cx, cy)
+                    p_post = _patch_from(f_post, cx, cy)
+                    p_late = _patch_from(f_late, cx, cy)
+                    v["d_post"] = (
+                        round(float(np.mean(np.abs(p_post - p_pre))), 2)
+                        if p_pre is not None and p_post is not None and p_pre.shape == p_post.shape
+                        else -1.0
+                    )
+                    v["d_late"] = (
+                        round(float(np.mean(np.abs(p_late - p_pre))), 2)
+                        if p_pre is not None and p_late is not None and p_pre.shape == p_late.shape
+                        else -1.0
+                    )
+                    v["glob"] = (
+                        round(float(np.mean(np.abs(f_post.astype(np.float32) - f_pre.astype(np.float32)))), 2)
+                        if f_pre is not None and f_post is not None and f_pre.shape == f_post.shape
+                        else 99.0
+                    )
+            finally:
+                cap.release()
+
+    min_diff = float(celil_d09.INTERIOR_DIFF)  # 7.0
+
+    # Yol A: Açık sözel D09 yönergesi ("kutuya/kaba koy") varsa o pencerede değerlendir
+    if d09_calls:
+        cmd = d09_calls[0]
+        w_start = cmd.start_s
+        w_end = min(tracking.duration_s, cmd.start_s + window_s)
+        in_win = [v for v in raw_visits if w_start - 0.5 <= v["t0"] <= w_end]
+        confirmed = [
+            v for v in in_win
+            if v.get("withdrew")
+            and min_diff <= v.get("d_post", -1.0) <= 30.0
+            and float(v.get("glob", 0.0)) <= 9.0
+        ]
+        metrics = {
+            "trigger": "spoken_instruction",
+            "instruction_text": cmd.text,
+            "visits_in_window": len(in_win),
+            "confirmed_placements": len(confirmed),
+            "peak_interior_diff": max((v.get("d_post", 0.0) for v in in_win), default=0.0),
+        }
+        if confirmed:
+            lat = max(0.0, round(confirmed[0]["t0"] - cmd.end_s, 2))
+            return CardFinding(
+                code="D09",
+                name="Nesneyi Kaba Yerleştirme",
+                status=STATUS_OBSERVED,
+                start_s=w_start,
+                end_s=min(tracking.duration_s, confirmed[-1]["t1"] + 1.5),
+                latency_s=lat,
+                confidence=0.76,
+                explanation=(
+                    f"'{cmd.text}' yönergesinden {lat:.2f} sn sonra çocuk elinin bırakma bölgesine "
+                    f"uzanıp geri çekildiği ve kalıcı görünüm değişimi oluşturduğu gözlendi (Δ={confirmed[0]['d_post']:.1f})."
+                ),
+                metrics=metrics,
+            )
+        if in_win:
+            return CardFinding(
+                code="D09",
+                name="Nesneyi Kaba Yerleştirme",
+                status=STATUS_UNCERTAIN,
+                start_s=w_start,
+                end_s=w_end,
+                confidence=0.45,
+                explanation=(
+                    f"'{cmd.text}' yönergesi sonrası el hareketi gözlendi ancak kap içi kalıcı "
+                    "görünüm farkı eşik altında kaldı; sonuç belirsiz bırakıldı."
+                ),
+                metrics=metrics,
+            )
+        return CardFinding(
+            code="D09",
+            name="Nesneyi Kaba Yerleştirme",
+            status=STATUS_NOT_OBSERVED,
+            start_s=w_start,
+            end_s=w_end,
+            confidence=0.70,
+            explanation=f"'{cmd.text}' yönergesini izleyen 10 sn pencerede kaba yerleştirme hareketi gözlenmedi.",
+            metrics=metrics,
+        )
+
+    # Yol B: Sessiz / kendiliğinden kaba yerleştirme (aynı sabit kap bölgesine ≥ 2 kalıcı bırakma veya ≥ 1,5 sn sürekli bırakma)
+    cluster = _cluster_d09_visits(raw_visits, min_diff=min_diff)
+    if cluster is None:
+        return None
+
+    ev_start = float(cluster[0]["t0"])
+    ev_end = min(tracking.duration_s, float(cluster[-1]["t1"]) + 1.5)
+    mean_cx = round(float(np.mean([v["xy"][0] for v in cluster])), 1)
+    mean_cy = round(float(np.mean([v["xy"][1] for v in cluster])), 1)
+    mean_diff = round(float(np.mean([v["d_post"] for v in cluster])), 2)
+    metrics = {
+        "trigger": "spontaneous_repeated_placement",
+        "confirmed_placements": len(cluster),
+        "drop_center_px": [mean_cx, mean_cy],
+        "mean_interior_diff": mean_diff,
+        "visit_times_s": [[v["t0"], v["t1"]] for v in cluster],
+    }
+    return CardFinding(
+        code="D09",
+        name="Nesneyi Kaba Yerleştirme",
+        status=STATUS_OBSERVED,
+        start_s=ev_start,
+        end_s=ev_end,
+        confidence=0.74,
+        explanation=(
+            f"Çocuğun {ev_start:.1f}–{ev_end:.1f} sn aralığında sabit bir bırakma bölgesine "
+            f"{len(cluster)} kez uzanıp elini çektiği ve kalıcı nesne yerleşimi görünüm farkı oluşturduğu gözlendi "
+            f"(ort. Δ={mean_diff:.1f}; kap sınırı nesne tespitiyle pekiştirilebilir)."
         ),
         metrics=metrics,
     )
