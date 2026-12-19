@@ -1,0 +1,457 @@
+"""Açık-sözlüklü (Grounding DINO tiny) gerçek nesne doğrulayıcısı (D05, D08, D09, D10).
+
+Celil'in `headpose_benchmark/estimators/open_vocab.py` ve `tools/ortak_cikarim.py`
+yaklaşımını otonom analiz hattına pencereli (hız dostu) biçimde bağlar:
+  - Tüm videoyu taramak yerine YALNIZCA D05/D08/D09/D10 aday bulgularının aktif
+    zaman pencerelerinden 3 temsili kare örnekler (video başına ~2–4 sn).
+  - Hiç D05/D08/D09/D10 bulgusu yoksa model hiç yüklenmez (0 sn ek yük).
+  - GPU / model yoksa veya çevrimdışı ortamda önbellek bulunmazsa sessizce `None`
+    döner; çekirdek analizi asla kırmaz.
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import math
+import os
+import sys
+from pathlib import Path
+from typing import Any, Optional
+
+import cv2
+import numpy as np
+
+from .person_tracker import SceneTrackingResult
+from .pose_tracker import PoseTrackResult
+
+DEFAULT_GDINO_MODEL = "IDEA-Research/grounding-dino-tiny"
+
+_HP_BENCH_DIR = str(Path(__file__).resolve().parents[2] / "headpose_benchmark")
+if _HP_BENCH_DIR not in sys.path:
+    sys.path.insert(0, _HP_BENCH_DIR)
+
+_GDINO_SINGLETON: dict[str, Any] = {}
+
+
+def _default_hf_cache_dir() -> Path:
+    env_cache = os.environ.get("ANALYSIS_HF_CACHE") or os.environ.get("HF_HOME")
+    if env_cache:
+        return Path(env_cache)
+    repo_parent = Path(__file__).resolve().parents[3]
+    return repo_parent / "calisma" / "models" / "hf_cache"
+
+
+def _resolve_local_gdino_dir(model_name: str, hf_cache: Path) -> Optional[str]:
+    """Celil GROUNDING_DINO_DIR veya yerel HF snapshot klasöründe tamamlanmış ağırlık arar."""
+    for env_dir in (
+        os.environ.get("GROUNDING_DINO_DIR"),
+        os.path.join(os.environ.get("NOROGELISIM_MODELS", r"C:\Norogelisim_GPU\models"), "grounding_dino_tiny"),
+    ):
+        if env_dir and Path(env_dir).is_dir():
+            p = Path(env_dir)
+            if (p / "model.safetensors").is_file() or (p / "pytorch_model.bin").is_file():
+                return str(p)
+    slug = f"models--{model_name.replace('/', '--')}"
+    snaps = hf_cache / "hub" / slug / "snapshots"
+    if snaps.is_dir():
+        for d in sorted(snaps.iterdir(), reverse=True):
+            if d.is_dir() and ((d / "model.safetensors").is_file() or (d / "pytorch_model.bin").is_file()):
+                return str(d)
+    return None
+
+
+def _load_gdino_model(model_name: str, device: str, hf_cache: Path, *, allow_download: bool = False):
+    key = f"{model_name}@{device}"
+    if key in _GDINO_SINGLETON:
+        return _GDINO_SINGLETON[key]
+
+    local_dir = _resolve_local_gdino_dir(model_name, hf_cache)
+    if local_dir is None and not allow_download:
+        raise FileNotFoundError(
+            "Grounding DINO ağırlıkları yerel önbellekte bulunamadı "
+            "(indirmek için: python research/analysis/object_verifier.py --download)."
+        )
+
+    hf_cache.mkdir(parents=True, exist_ok=True)
+    hub_dir = hf_cache / "hub"
+    hub_dir.mkdir(parents=True, exist_ok=True)
+    cache_str = str(hub_dir)
+    os.environ["HF_HOME"] = str(hf_cache)
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+
+    prev_offline = os.environ.get("HF_HUB_OFFLINE")
+    if local_dir is not None:
+        os.environ["HF_HUB_OFFLINE"] = "1"
+
+    import torch
+    from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
+    from transformers.utils import logging as hf_logging
+
+    hf_logging.set_verbosity_error()
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            src = local_dir or model_name
+            kw: dict[str, Any] = {"local_files_only": local_dir is not None}
+            if local_dir is None:
+                kw["cache_dir"] = cache_str
+            proc = AutoProcessor.from_pretrained(src, **kw)
+            model = AutoModelForZeroShotObjectDetection.from_pretrained(src, **kw).to(device).eval()
+        finally:
+            if prev_offline is None:
+                os.environ.pop("HF_HUB_OFFLINE", None)
+            else:
+                os.environ["HF_HUB_OFFLINE"] = prev_offline
+
+    _GDINO_SINGLETON[key] = (torch, model, proc)
+    return torch, model, proc
+
+
+def prompt_for_d08_instruction(instruction_text: str) -> str:
+    """Türkçe D08 sözel yönergesindeki nesneyi Grounding DINO İngilizce istemine eşler."""
+    low = (instruction_text or "").lower()
+    if any(k in low for k in ("araba", "kamyon", "otobüs", "otobus")):
+        return "a toy car. a red toy car. a small car."
+    if any(k in low for k in ("blok", "küp", "kup", "tahta")):
+        return "a wooden block. a toy block."
+    if any(k in low for k in ("top",)):
+        return "a ball. a toy ball."
+    if any(k in low for k in ("bardak", "fincan", "kupa")):
+        return "a cup. a mug."
+    if any(k in low for k in ("bebek", "ayı", "ayi", "oyuncak")):
+        return "a toy. a doll. a teddy bear."
+    if any(k in low for k in ("kalem", "boya")):
+        return "a crayon. a pencil. a marker."
+    return "a small toy. a toy car. a block. a cup."
+
+
+def _detect_batch(
+    torch_mod: Any,
+    model: Any,
+    proc: Any,
+    device: str,
+    images_bgr: list[np.ndarray],
+    text: str,
+    *,
+    threshold: float = 0.28,
+    text_threshold: float = 0.24,
+) -> list[list[dict[str, Any]]]:
+    if not images_bgr:
+        return []
+    rgb = [cv2.cvtColor(im, cv2.COLOR_BGR2RGB) for im in images_bgr]
+    inp = proc(images=rgb, text=[text] * len(rgb), return_tensors="pt").to(device)
+    with torch_mod.inference_mode():
+        if device == "cuda":
+            with torch_mod.amp.autocast("cuda", dtype=torch_mod.float16):
+                out = model(**inp)
+        else:
+            out = model(**inp)
+    res = proc.post_process_grounded_object_detection(
+        out,
+        inp.input_ids,
+        threshold=threshold,
+        text_threshold=text_threshold,
+        target_sizes=[im.shape[:2] for im in rgb],
+    )
+    all_out: list[list[dict[str, Any]]] = []
+    for r in res:
+        labels = r.get("text_labels", r.get("labels"))
+        items = []
+        for b, s, l in zip(r["boxes"].cpu().numpy(), r["scores"].cpu().numpy(), labels):
+            items.append(
+                {
+                    "label": str(l).strip(),
+                    "box": [round(float(v), 1) for v in b],
+                    "score": round(float(s), 3),
+                }
+            )
+        items.sort(key=lambda x: x["score"], reverse=True)
+        all_out.append(items)
+    return all_out
+
+
+def _read_frames_at_times(video_path: str | Path, times_s: list[float], fps: float) -> dict[float, np.ndarray]:
+    if not times_s:
+        return {}
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        return {}
+    out: dict[float, np.ndarray] = {}
+    try:
+        actual_fps = float(cap.get(cv2.CAP_PROP_FPS) or fps or 24.0)
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        targets = sorted(set(round(max(0.0, t), 3) for t in times_s))
+        for t in targets:
+            idx = int(round(t * actual_fps))
+            if total > 0:
+                idx = min(total - 1, max(0, idx))
+            cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+            ok, fr = cap.read()
+            if ok and fr is not None:
+                out[t] = fr
+    finally:
+        cap.release()
+    return out
+
+
+def _sample_window_times(start_s: float, end_s: float, duration_s: float, n: int = 3) -> list[float]:
+    a = max(0.0, min(duration_s, float(start_s)))
+    b = max(a, min(duration_s, float(end_s)))
+    if b - a < 0.25:
+        return [round(a, 3)]
+    if n <= 1:
+        return [round(0.5 * (a + b), 3)]
+    return [round(a + (b - a) * (i + 0.5) / n, 3) for i in range(n)]
+
+
+def _box_center(box: list[float]) -> tuple[float, float]:
+    return (0.5 * (box[0] + box[2]), 0.5 * (box[1] + box[3]))
+
+
+def verify_objects_for_findings(
+    video_path: str | Path,
+    findings: list[Any],
+    tracking: SceneTrackingResult,
+    pose_tracks: Optional[PoseTrackResult] = None,
+    *,
+    device: str = "auto",
+    model_name: str = DEFAULT_GDINO_MODEL,
+    hf_cache_dir: Optional[str | Path] = None,
+    detector_fn: Optional[Any] = None,
+) -> dict[str, Any]:
+    """D05, D08, D09 ve D10 bulguları için pencereli Grounding DINO nesne doğrulaması çalıştırır."""
+    target_codes = {"D05", "D08", "D09", "D10"}
+    relevant = [f for f in findings if getattr(f, "code", None) in target_codes]
+    if not relevant:
+        return {"status": "skipped", "reason": "no_object_cards", "verified_cards": []}
+    if device == "off":
+        return {"status": "off", "verified_cards": []}
+
+    resolved_device = "custom"
+    if detector_fn is None:
+        try:
+            import torch
+            import transformers  # noqa: F401
+        except ImportError:
+            return {"status": "unavailable", "reason": "torch_or_transformers_missing", "verified_cards": []}
+
+        if device == "auto":
+            resolved_device = "cuda" if torch.cuda.is_available() else "off"
+            if resolved_device == "off":
+                return {"status": "unavailable", "reason": "cuda_unavailable", "verified_cards": []}
+        else:
+            if device == "cuda" and not torch.cuda.is_available():
+                return {"status": "unavailable", "reason": "cuda_unavailable", "verified_cards": []}
+            resolved_device = device
+
+        cache_path = Path(hf_cache_dir) if hf_cache_dir else _default_hf_cache_dir()
+        try:
+            torch_mod, model, proc = _load_gdino_model(model_name, resolved_device, cache_path, allow_download=False)
+        except FileNotFoundError as exc:
+            return {"status": "model_not_cached", "reason": str(exc), "verified_cards": []}
+        except Exception as exc:
+            return {"status": "unavailable", "reason": str(exc)[:180], "verified_cards": []}
+
+        def _run_det(images_bgr: list[np.ndarray], prompt_text: str, threshold: float) -> list[list[dict[str, Any]]]:
+            return _detect_batch(torch_mod, model, proc, resolved_device, images_bgr, prompt_text, threshold=threshold)
+    else:
+        _run_det = detector_fn
+
+    from estimators.open_vocab import square_crop
+    from common import d06 as celil_d06, hands as celil_hands
+
+    dur = max(0.1, float(tracking.duration_s))
+    card_times: dict[str, list[float]] = {}
+    all_times: list[float] = []
+    for f in relevant:
+        ts = _sample_window_times(
+            f.start_s if f.start_s is not None else 0.0,
+            f.end_s if f.end_s is not None else dur,
+            dur,
+            n=3,
+        )
+        card_times[f.code] = ts
+        all_times.extend(ts)
+
+    frames_map = _read_frames_at_times(video_path, all_times, tracking.fps)
+    verified_cards: list[str] = []
+
+    for f in relevant:
+        ts = card_times.get(f.code) or []
+        frames = [(t, frames_map[t]) for t in ts if t in frames_map]
+        if not frames:
+            continue
+
+        if f.code == "D05":
+            prompt = "a small toy. a toy car. a block. a cup. a doll."
+            crops: list[np.ndarray] = []
+            offsets: list[tuple[int, int]] = []
+            for t, fr in frames:
+                added = False
+                if pose_tracks is not None and pose_tracks.frame_count > 0:
+                    pi = min(pose_tracks.frame_count - 1, max(0, int(round(t * pose_tracks.sample_fps))))
+                    k = pose_tracks.child[pi]
+                    scale = celil_d06.body_scale(k) if np.all(np.isfinite(k[[5, 6, 11, 12]])) else 80.0
+                    for side in ("sol", "sag"):
+                        c = celil_hands.hand_center(k, side)
+                        if c is not None and np.all(np.isfinite(c)):
+                            im_c, off = square_crop(fr, c, max(120.0, 2.4 * scale))
+                            crops.append(im_c)
+                            offsets.append(off)
+                            added = True
+                if not added:
+                    crops.append(fr)
+                    offsets.append((0, 0))
+            dets = _run_det(crops, prompt, 0.26)
+            best_obj: Optional[dict[str, Any]] = None
+            hits = 0
+            for off, items in zip(offsets, dets):
+                if items:
+                    hits += 1
+                    top = items[0]
+                    bx = top["box"]
+                    gbox = [round(bx[0] + off[0], 1), round(bx[1] + off[1], 1), round(bx[2] + off[0], 1), round(bx[3] + off[1], 1)]
+                    cand = {**top, "box": gbox}
+                    if best_obj is None or cand["score"] > best_obj["score"]:
+                        best_obj = cand
+            ok_v = best_obj is not None
+            f.metrics["object_in_hand_verified"] = ok_v
+            f.metrics["object_verification"] = {
+                "model": model_name,
+                "prompt": prompt,
+                "verified": ok_v,
+                "hits": hits,
+                "samples": len(crops),
+                "best_label": best_obj["label"] if best_obj else None,
+                "best_score": best_obj["score"] if best_obj else None,
+                "best_box_px": best_obj["box"] if best_obj else None,
+            }
+            if ok_v:
+                verified_cards.append("D05")
+                if "Grounding DINO" not in f.explanation:
+                    f.explanation = (
+                        f.explanation.replace(
+                            "(eldeki nesne detayı insan doğrulamasıyla pekiştirilebilir)",
+                            f"(eldeki nesne Grounding DINO ile doğrulandı: {best_obj['label']}, skor {best_obj['score']:.2f})",
+                        )
+                    )
+
+        elif f.code == "D08":
+            instr = str(f.metrics.get("instruction_text") or "")
+            prompt = prompt_for_d08_instruction(instr)
+            dets = _run_det([fr for _, fr in frames], prompt, 0.26)
+            best_obj = None
+            hits = 0
+            for items in dets:
+                if items:
+                    hits += 1
+                    if best_obj is None or items[0]["score"] > best_obj["score"]:
+                        best_obj = items[0]
+            ok_v = best_obj is not None
+            f.metrics["object_verification"] = {
+                "model": model_name,
+                "prompt": prompt,
+                "verified": ok_v,
+                "hits": hits,
+                "samples": len(frames),
+                "best_label": best_obj["label"] if best_obj else None,
+                "best_score": best_obj["score"] if best_obj else None,
+                "best_box_px": best_obj["box"] if best_obj else None,
+            }
+            if ok_v:
+                verified_cards.append("D08")
+
+        elif f.code == "D09":
+            prompt = "an open box. a plastic bin. a bowl. a basket. a container."
+            dets = _run_det([fr for _, fr in frames], prompt, 0.25)
+            drop_xy = f.metrics.get("drop_center_px")
+            best_obj = None
+            near_drop = False
+            hits = 0
+            for items in dets:
+                if items:
+                    hits += 1
+                    for it in items:
+                        if drop_xy and len(drop_xy) == 2:
+                            cx, cy = _box_center(it["box"])
+                            if math.hypot(cx - float(drop_xy[0]), cy - float(drop_xy[1])) <= 180.0:
+                                near_drop = True
+                        if best_obj is None or it["score"] > best_obj["score"]:
+                            best_obj = it
+            ok_v = best_obj is not None
+            f.metrics["object_verification"] = {
+                "model": model_name,
+                "prompt": prompt,
+                "verified": ok_v,
+                "near_drop_zone": near_drop,
+                "hits": hits,
+                "samples": len(frames),
+                "best_label": best_obj["label"] if best_obj else None,
+                "best_score": best_obj["score"] if best_obj else None,
+                "best_box_px": best_obj["box"] if best_obj else None,
+            }
+            if ok_v:
+                verified_cards.append("D09")
+
+        elif f.code == "D10":
+            prompt = "a crayon. a pencil. a pen. a marker. a sheet of white paper."
+            dets = _run_det([fr for _, fr in frames], prompt, 0.24)
+            best_tool: Optional[dict[str, Any]] = None
+            best_paper: Optional[dict[str, Any]] = None
+            hits = 0
+            for items in dets:
+                if items:
+                    hits += 1
+                for it in items:
+                    lbl = it["label"].lower()
+                    if "paper" in lbl or "sheet" in lbl:
+                        if best_paper is None or it["score"] > best_paper["score"]:
+                            best_paper = it
+                    else:
+                        if best_tool is None or it["score"] > best_tool["score"]:
+                            best_tool = it
+            best_obj = best_tool or best_paper
+            ok_v = best_obj is not None
+            f.metrics["object_verification"] = {
+                "model": model_name,
+                "prompt": prompt,
+                "verified": ok_v,
+                "tool_verified": best_tool is not None,
+                "paper_verified": best_paper is not None,
+                "hits": hits,
+                "samples": len(frames),
+                "best_label": best_obj["label"] if best_obj else None,
+                "best_score": best_obj["score"] if best_obj else None,
+                "best_box_px": best_obj["box"] if best_obj else None,
+            }
+            if ok_v:
+                verified_cards.append("D10")
+
+    return {
+        "status": "ok",
+        "model": model_name,
+        "device": resolved_device,
+        "verified_cards": verified_cards,
+    }
+
+
+def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Grounding DINO tiny yerel önbellek hazırlayıcı")
+    parser.add_argument("--download", action="store_true", help="IDEA-Research/grounding-dino-tiny modelini yerel önbelleğe indir")
+    parser.add_argument("--model", default=DEFAULT_GDINO_MODEL)
+    parser.add_argument("--cache-dir", default=None)
+    args = parser.parse_args()
+    cache = Path(args.cache_dir) if args.cache_dir else _default_hf_cache_dir()
+    if args.download:
+        os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+        _load_gdino_model(args.model, "cpu", cache, allow_download=True)
+        print(f"Hazır: {args.model} -> {cache}")
+        return 0
+    found = _resolve_local_gdino_dir(args.model, cache)
+    print(f"Yerel Grounding DINO: {found or 'BULUNAMADI (--download ile indirebilirsiniz)'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

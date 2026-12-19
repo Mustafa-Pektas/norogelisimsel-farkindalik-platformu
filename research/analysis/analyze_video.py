@@ -40,6 +40,7 @@ from research.analysis.evaluators import (
     evaluate_d10,
 )
 from research.analysis.gaze_tracker import extract_gaze_tracks
+from research.analysis.object_verifier import verify_objects_for_findings
 from research.analysis.person_tracker import track_scene_faces
 from research.analysis.pose_tracker import extract_pose_tracks
 from research.analysis.video_validator import (
@@ -65,6 +66,7 @@ def run_autonomous_analysis(
     sample_fps: float = 4.0,
     asr_device: str = "auto",
     gaze_device: str = "auto",
+    object_device: str = "auto",
     max_duration_s: float = DEFAULT_MAX_DURATION_S,
     review_sheet_path: Optional[str | Path] = None,
     annotated_video_path: Optional[str | Path] = None,
@@ -259,6 +261,17 @@ def run_autonomous_analysis(
         if cand is not None:
             findings.append(cand)
     eval_s = time.perf_counter() - t_eval0
+
+    # Pencereli açık-sözlük nesne doğrulaması (Celil Grounding DINO tiny — yalnızca D05/D08/D09/D10 varsa çalışır)
+    t_obj0 = time.perf_counter()
+    obj_summary = verify_objects_for_findings(
+        video_path,
+        findings,
+        tracking,
+        pose_tracks=pose_tracks,
+        device=object_device,
+    )
+    obj_s = time.perf_counter() - t_obj0
     total_s = time.perf_counter() - t0
 
     post_check = check_post_analysis_relevance(tracking, stimuli, findings, pose_adult_count=pose_adult_count)
@@ -302,8 +315,10 @@ def run_autonomous_analysis(
         },
         "scene": scene_summary,
         "gaze": gaze_tracks.summary() if gaze_tracks is not None else {"status": "unavailable", "device": gaze_device},
+        "objects": obj_summary,
         "speech": {
             "status": speech.get("status"),
+            "device": speech.get("device"),
             "word_count": speech.get("word_count", 0),
             "stimuli": speech.get("stimuli", []),
             "words": speech.get("words", []),
@@ -316,6 +331,7 @@ def run_autonomous_analysis(
             "asr_s": round(asr_s, 2),
             "gaze_s": round(gaze_s, 2),
             "evaluation_s": round(eval_s, 2),
+            "object_s": round(obj_s, 2),
         },
         "limitations": [
             "Bu çıktı mühendislik prototipi olup klinik tanı veya klinik geçerlilik iddiası taşımaz.",
@@ -372,6 +388,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--max-duration-s", type=float, default=DEFAULT_MAX_DURATION_S, help="İzin verilen maksimum video süresi (sn)")
     parser.add_argument("--asr-device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--gaze-device", choices=("auto", "cuda", "cpu", "off"), default="auto", help="PaGE bakış hedefi cihazı")
+    parser.add_argument("--object-device", choices=("auto", "cuda", "cpu", "off"), default="auto", help="Grounding DINO nesne doğrulama cihazı")
     parser.add_argument("--output", default=None, help="Çıktı JSON dosya yolu")
     parser.add_argument("--review-sheet", default=None, help="Görsel doğrulama contact-sheet PNG çıktı yolu")
     parser.add_argument("--annotated-video", default=None, help="Sesli işaretli analiz videosu MP4 çıktı yolu")
@@ -391,6 +408,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         sample_fps=args.sample_fps,
         asr_device=args.asr_device,
         gaze_device=args.gaze_device,
+        object_device=args.object_device,
         max_duration_s=args.max_duration_s,
         review_sheet_path=args.review_sheet,
         annotated_video_path=args.annotated_video,

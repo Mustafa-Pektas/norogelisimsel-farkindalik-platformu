@@ -474,6 +474,17 @@ def render_annotated_video(
                     cv2.rectangle(bgr, (x1, y1), (x2, y2), (235, 235, 235), 2, cv2.LINE_AA)
                     labels_to_draw.append(((x1, max(44, y1 - 16)), "D10 Kâğıt Alanı (Lab ΔE)", (235, 245, 255)))
 
+                # Grounding DINO doğrulanan nesne kutuları (D05, D08, D09, D10)
+                for af in active_findings:
+                    ov = (af.get("metrics") or {}).get("object_verification")
+                    if isinstance(ov, dict) and ov.get("verified") and isinstance(ov.get("best_box_px"), list) and len(ov["best_box_px"]) == 4:
+                        ox1, oy1, ox2, oy2 = [float(v) for v in ov["best_box_px"]]
+                        bx1, by1 = int(round(ox1 * sx)), int(round(oy1 * sy))
+                        bx2, by2 = int(round(ox2 * sx)), int(round(oy2 * sy))
+                        _draw_corner_box(bgr, bx1, by1, bx2, by2, (255, 220, 40), thick=2)
+                        olbl = f"{af['code']} NESNE: {ov.get('best_label', '')} ({int(round(float(ov.get('best_score') or 0) * 100))}%)"
+                        labels_to_draw.append(((max(6, bx1), max(44, by1 - 16)), olbl, (80, 235, 255)))
+
                 # 5) Hızlı OpenCV yarı-saydam paneller + PIL RGB Türkçe metin (sıfır tam-kare RGBA kopyası)
                 top_lines = 1 + min(2, len(active_findings))
                 top_h = min(out_h, int(round((28 + 20 * (top_lines - 1)) * f_scale)))

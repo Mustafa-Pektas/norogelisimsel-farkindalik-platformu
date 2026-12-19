@@ -852,5 +852,82 @@ class TestMultiTrialAndSettlingD01(unittest.TestCase):
         self.assertFalse(f.metrics["settling_confirmed"])
 
 
+class TestObjectVerifier(unittest.TestCase):
+    def test_d08_turkish_instruction_prompt_mapping(self):
+        from research.analysis.object_verifier import prompt_for_d08_instruction
+
+        self.assertIn("car", prompt_for_d08_instruction("Arabayı bana ver."))
+        self.assertIn("block", prompt_for_d08_instruction("Tahta küpü ver."))
+        self.assertIn("ball", prompt_for_d08_instruction("Topu bana ver."))
+        self.assertIn("cup", prompt_for_d08_instruction("Bardağı ver."))
+
+    def test_verify_objects_skips_when_no_object_cards_or_off(self):
+        from research.analysis.evaluators import CardFinding
+        from research.analysis.object_verifier import verify_objects_for_findings
+
+        tr = SceneTrackingResult("ok", "test", 640, 360, 24.0, 10.0, 4.0, 40, None, [], [])
+        r1 = verify_objects_for_findings("dummy.mp4", [CardFinding("D01", "İsme", "observed", 1.0, 4.0)], tr)
+        self.assertEqual(r1["status"], "skipped")
+        r2 = verify_objects_for_findings(
+            "dummy.mp4", [CardFinding("D08", "Yönerge", "observed", 1.0, 4.0)], tr, device="off"
+        )
+        self.assertEqual(r2["status"], "off")
+
+    def test_verify_objects_end_to_end_d05_d08_d09_d10_with_mock_detector(self):
+        import os, tempfile, cv2
+        from research.analysis.evaluators import CardFinding
+        from research.analysis.object_verifier import verify_objects_for_findings
+
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, "obj.mp4")
+            vw = cv2.VideoWriter(src, cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (480, 270))
+            for _ in range(30):
+                vw.write(np.full((270, 480, 3), 140, dtype=np.uint8))
+            vw.release()
+
+            tr = SceneTrackingResult("ok", "test", 480, 270, 10.0, 3.0, 4.0, 12, None, [], [])
+            findings = [
+                CardFinding("D05", "Nesne Gösterme", "observed", 0.2, 1.0, explanation="Gösterdi (eldeki nesne detayı insan doğrulamasıyla pekiştirilebilir).", metrics={}),
+                CardFinding("D08", "Sözel Yönerge", "observed", 1.0, 1.8, metrics={"instruction_text": "Arabayı bana ver."}),
+                CardFinding("D09", "Kaba Yerleştirme", "observed", 1.8, 2.4, metrics={"drop_center_px": [200.0, 150.0]}),
+                CardFinding("D10", "Kalemle Karalama", "observed", 2.2, 2.9, metrics={}),
+            ]
+
+            def fake_det(images, prompt, threshold):
+                if "toy car" in prompt and "red" in prompt:
+                    return [[{"label": "red toy car", "box": [120.0, 100.0, 200.0, 160.0], "score": 0.72}] for _ in images]
+                if "plastic bin" in prompt:
+                    return [[{"label": "plastic bin", "box": [160.0, 110.0, 250.0, 190.0], "score": 0.65}] for _ in images]
+                if "crayon" in prompt:
+                    return [
+                        [
+                            {"label": "crayon", "box": [210.0, 130.0, 240.0, 170.0], "score": 0.58},
+                            {"label": "white paper", "box": [150.0, 120.0, 300.0, 220.0], "score": 0.81},
+                        ]
+                        for _ in images
+                    ]
+                return [[{"label": "small toy", "box": [80.0, 80.0, 130.0, 130.0], "score": 0.61}] for _ in images]
+
+            summary = verify_objects_for_findings(src, findings, tr, detector_fn=fake_det)
+            self.assertEqual(summary["status"], "ok")
+            self.assertEqual(summary["verified_cards"], ["D05", "D08", "D09", "D10"])
+            self.assertTrue(findings[0].metrics["object_in_hand_verified"])
+            self.assertIn("Grounding DINO", findings[0].explanation)
+            self.assertEqual(findings[1].metrics["object_verification"]["best_label"], "red toy car")
+            self.assertTrue(findings[2].metrics["object_verification"]["near_drop_zone"])
+            self.assertTrue(findings[3].metrics["object_verification"]["tool_verified"])
+            self.assertTrue(findings[3].metrics["object_verification"]["paper_verified"])
+
+            # Yerel önbellek boşken internete çıkıp takılmamalı -> model_not_cached
+            empty_cache = os.path.join(td, "empty_hf")
+            prev = os.environ.pop("GROUNDING_DINO_DIR", None)
+            try:
+                res_nc = verify_objects_for_findings(src, [findings[1]], tr, hf_cache_dir=empty_cache)
+                self.assertIn(res_nc["status"], ("model_not_cached", "unavailable"))
+            finally:
+                if prev is not None:
+                    os.environ["GROUNDING_DINO_DIR"] = prev
+
+
 if __name__ == "__main__":
     unittest.main()

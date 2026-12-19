@@ -523,6 +523,20 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
       out.add(('Kalıcı Çizim Alanı', '%${(inkFrac * 100).toStringAsFixed(1)}'));
     }
 
+    // 6b. Grounding DINO gerçek nesne doğrulaması (D05, D08, D09, D10)
+    final objVer = m['object_verification'];
+    if (objVer is Map) {
+      if (objVer['verified'] == true) {
+        final lbl = (objVer['best_label'] ?? 'nesne').toString();
+        final sc = objVer['best_score'] is num
+            ? ' (%${((objVer['best_score'] as num) * 100).round()})'
+            : '';
+        out.add(('Grounding DINO Nesne', '$lbl$sc'));
+      } else if (objVer['samples'] is num && (objVer['samples'] as num) > 0) {
+        out.add(('Grounding DINO Nesne', 'Doğrulanamadı'));
+      }
+    }
+
     // 7. Yüz görünürlüğü (tüm kartlar için ortak kalite ölçütü)
     final cov = m['window_coverage'] ?? m['child_coverage'];
     if (cov is num) {
