@@ -357,3 +357,137 @@ def extract_child_crop_window_poses(
         return f0 / fps, actual_fps, np.stack(frames, axis=0)
     finally:
         cap.release()
+
+
+def _finger_extension(chain: np.ndarray) -> float:
+    """Mustafa hedefe_yonelme/isaret.py parmak düzlük ölçütü (uç-kök / eklem toplamı)."""
+    length = float(np.linalg.norm(np.diff(chain, axis=0), axis=1).sum())
+    return float(np.linalg.norm(chain[-1] - chain[0]) / max(length, 1e-6))
+
+
+def observe_pointing_hand(
+    hand_landmarks_px: np.ndarray,
+    forearm_vec: np.ndarray,
+    *,
+    min_index_ext: float = 0.92,
+    max_folded_ext: float = 0.82,
+    min_folded_count: int = 2,
+    min_alignment: float = 0.50,
+) -> Optional[dict[str, Any]]:
+    """21-noktalı el geometrisinden işaret parmağı jestini doğrular (Mustafa isaret.py uyarlaması).
+
+    İşaret parmağı düz, diğer üç parmaktan en az ikisi kıvrık ve işaret yönü ön kol
+    doğrultusuyla uyumlu ise yön vektörü ve ölçütleri döndürür; değilse None.
+    """
+    pts = np.asarray(hand_landmarks_px, dtype=float)
+    forearm = np.asarray(forearm_vec, dtype=float)
+    if pts.shape[0] < 21 or not np.all(np.isfinite(pts[:21, :2])) or not np.all(np.isfinite(forearm[:2])):
+        return None
+    pts2 = pts[:21, :2]
+    index_axis = pts2[8] - pts2[5]
+    index_len = float(np.linalg.norm(index_axis))
+    palm_len = float(np.linalg.norm(pts2[9] - pts2[0]))
+    fnorm = float(np.linalg.norm(forearm[:2]))
+    if index_len < max(4.0, 0.42 * palm_len) or fnorm < 1.0:
+        return None
+
+    direction = index_axis / index_len
+    ext = _finger_extension(pts2[5:9])
+    folded = sum(_finger_extension(pts2[s : s + 4]) <= max_folded_ext for s in (9, 13, 17))
+    alignment = float(np.dot(direction, forearm[:2] / fnorm))
+    if ext >= min_index_ext and folded >= min_folded_count and alignment >= min_alignment:
+        return {
+            "direction": (float(direction[0]), float(direction[1])),
+            "index_extension": round(ext, 3),
+            "folded_fingers": int(folded),
+            "forearm_alignment": round(alignment, 3),
+        }
+    return None
+
+
+def detect_child_pointing_with_hand_model(
+    video_path: str | Path,
+    hand_model_path: str | Path,
+    pose_tracks: PoseTrackResult,
+    candidate_runs: list[tuple[int, int, str]],
+    *,
+    min_hits_per_run: int = 2,
+    min_hand_confidence: float = 0.25,
+) -> list[dict[str, Any]]:
+    """Aday düz-kol aralıklarında çocuk bileği kırpımıyla MediaPipe HandLandmarker çalıştırır."""
+    hand_model_path = Path(hand_model_path)
+    if not candidate_runs or not hand_model_path.is_file():
+        return []
+
+    import mediapipe as mp
+    from mediapipe.tasks.python import BaseOptions
+    from mediapipe.tasks.python.vision import HandLandmarker, HandLandmarkerOptions, RunningMode
+
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        return []
+
+    try:
+        fps = pose_tracks.fps
+        pfps = pose_tracks.sample_fps
+        w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        if w <= 0 or h <= 0:
+            return []
+
+        opts = HandLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(hand_model_path)),
+            running_mode=RunningMode.IMAGE,
+            num_hands=2,
+            min_hand_detection_confidence=min_hand_confidence,
+            min_hand_presence_confidence=min_hand_confidence,
+        )
+
+        confirmed: list[dict[str, Any]] = []
+        with HandLandmarker.create_from_options(opts) as hlm:
+            for a_i, b_i, side in candidate_runs:
+                el_idx, wr_idx = (7, 9) if side == "sol" else (8, 10)
+                run_hits: list[dict[str, Any]] = []
+                # Uzun aralıklarda performansı korumak için en fazla 30 örnek kontrol et
+                step = max(1, (b_i - a_i + 1) // 30)
+                for idx in range(a_i, b_i + 1, step):
+                    k = pose_tracks.child[idx]
+                    if not np.all(np.isfinite(k[[el_idx, wr_idx]])):
+                        continue
+                    wx, wy = float(k[wr_idx, 0]), float(k[wr_idx, 1])
+                    forearm = k[wr_idx] - k[el_idx]
+                    rad = 75
+                    x1, y1 = max(0, int(wx - rad)), max(0, int(wy - rad))
+                    x2, y2 = min(w, int(wx + rad)), min(h, int(wy + rad))
+                    if x2 - x1 < 24 or y2 - y1 < 24:
+                        continue
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, int(round((idx / pfps) * fps)))
+                    ok, fr = cap.read()
+                    if not ok:
+                        continue
+                    crop = cv2.resize(fr[y1:y2, x1:x2], None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+                    res = hlm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)))
+                    for hl in (res.hand_landmarks or []):
+                        pts = np.array([[p.x * (x2 - x1), p.y * (y2 - y1)] for p in hl], dtype=float)
+                        obs = observe_pointing_hand(pts, forearm)
+                        if obs is not None:
+                            obs["time_s"] = round(idx / pfps, 3)
+                            run_hits.append(obs)
+                            break
+                if len(run_hits) >= min_hits_per_run:
+                    dirs = np.array([h_item["direction"] for h_item in run_hits], dtype=float)
+                    mean_dir = dirs.mean(axis=0)
+                    confirmed.append({
+                        "start_s": run_hits[0]["time_s"],
+                        "end_s": run_hits[-1]["time_s"],
+                        "run_start_s": round(a_i / pfps, 3),
+                        "run_end_s": round(b_i / pfps, 3),
+                        "side": side,
+                        "hits": len(run_hits),
+                        "dir_x": round(float(mean_dir[0]), 3),
+                        "dir_y": round(float(mean_dir[1]), 3),
+                        "mean_index_extension": round(float(np.mean([h_item["index_extension"] for h_item in run_hits])), 3),
+                    })
+        return confirmed
+    finally:
+        cap.release()

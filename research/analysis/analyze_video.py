@@ -29,6 +29,8 @@ from research.analysis.evaluators import (
     CardFinding,
     evaluate_d01,
     evaluate_d02,
+    evaluate_d03,
+    evaluate_d05,
     evaluate_d06,
     evaluate_d07,
     evaluate_d08,
@@ -54,6 +56,7 @@ def run_autonomous_analysis(
     whisper_model_dir: Optional[str | Path] = None,
     *,
     pose_model_path: Optional[str | Path] = None,
+    hand_model_path: Optional[str | Path] = None,
     child_name: Optional[str] = None,
     sample_fps: float = 4.0,
     asr_device: str = "cpu",
@@ -147,9 +150,18 @@ def run_autonomous_analysis(
 
     t_eval0 = time.perf_counter()
     findings: list[CardFinding] = []
+    d03_res = evaluate_d03(
+        tracking,
+        pose_tracks,
+        stimuli,
+        video_path=video_path,
+        hand_model_path=hand_model_path,
+    )
     for cand in (
         evaluate_d01(tracking, stimuli),
-        evaluate_d02(tracking, stimuli),
+        evaluate_d02(tracking, stimuli, pose_tracks=pose_tracks),
+        d03_res,
+        evaluate_d05(tracking, pose_tracks, stimuli, d03_finding=d03_res),
         evaluate_d06(
             tracking,
             pose_tracks,
@@ -249,7 +261,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument(
         "--pose-model",
         default=os.environ.get("ANALYSIS_POSE_MODEL", ""),
-        help="Yerel MediaPipe pose_landmarker_lite.task yolu (D06/D08 için opsiyonel)",
+        help="Yerel MediaPipe pose_landmarker_lite.task yolu (D02/D03/D05/D06/D08 için opsiyonel)",
+    )
+    parser.add_argument(
+        "--hand-model",
+        default=os.environ.get("ANALYSIS_HAND_MODEL", ""),
+        help="Yerel MediaPipe hand_landmarker.task yolu (D03 işaret parmağı doğrulaması için opsiyonel)",
     )
     parser.add_argument("--child-name", default=None, help="Opsiyonel çocuk adı ipucu")
     parser.add_argument("--sample-fps", type=float, default=4.0, help="Görsel takip örnekleme hızı (FPS)")
@@ -268,6 +285,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         args.face_model,
         args.whisper_model or None,
         pose_model_path=args.pose_model or None,
+        hand_model_path=args.hand_model or None,
         child_name=args.child_name,
         sample_fps=args.sample_fps,
         asr_device=args.asr_device,

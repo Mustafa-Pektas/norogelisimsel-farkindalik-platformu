@@ -20,11 +20,13 @@ from research.analysis.evaluators import (
     detect_white_paper_roi,
     evaluate_d01,
     evaluate_d02,
+    evaluate_d03,
+    evaluate_d05,
     evaluate_d06,
     evaluate_d07,
     evaluate_d08,
 )
-from research.analysis.pose_tracker import PoseTrackResult, mp_pose_to_coco133
+from research.analysis.pose_tracker import PoseTrackResult, mp_pose_to_coco133, observe_pointing_hand
 from research.analysis.person_tracker import (
     FaceObservation,
     PersonTrack,
@@ -313,6 +315,96 @@ class TestPoseAndD06Evaluator(unittest.TestCase):
         self.assertIsNotNone(finding)
         self.assertEqual(finding.status, STATUS_NOT_ASSESSABLE)
         self.assertEqual(finding.metrics["validity"], "gecersiz")
+
+
+def _synth_hand21(pointing: bool = True) -> np.ndarray:
+    """21 noktalı el iskeleti: pointing=True -> işaret parmağı düz (+x), diğer 3 parmak kıvrık."""
+    pts = np.zeros((21, 2), dtype=np.float32)
+    pts[0] = [0.0, 0.0]
+    pts[9] = [20.0, 0.0]  # palm_len = 20
+    # İşaret parmağı (5..8): +x yönünde düz (uzunluk 30 >= 0.42*20)
+    pts[5], pts[6], pts[7], pts[8] = [18.0, -4.0], [28.0, -4.0], [38.0, -4.0], [48.0, -4.0]
+    for base_y, start in ((0.0, 9), (4.0, 13), (8.0, 17)):
+        if pointing:
+            # Kıvrık parmak: ileri çıkıp geri dönen zincir (extension ~0.35 <= 0.82)
+            pts[start] = [20.0, base_y]
+            pts[start + 1] = [32.0, base_y]
+            pts[start + 2] = [25.0, base_y + 4.0]
+            pts[start + 3] = [15.0, base_y + 2.0]
+        else:
+            # Açık el: tüm parmaklar düz (+x)
+            pts[start] = [20.0, base_y]
+            pts[start + 1] = [30.0, base_y]
+            pts[start + 2] = [40.0, base_y]
+            pts[start + 3] = [50.0, base_y]
+    return pts
+
+
+class TestStep2CD02D03D05(unittest.TestCase):
+    def _tracking(self, child_obs=None, duration_s: float = 12.0) -> SceneTrackingResult:
+        obs = child_obs or [FaceObservation(i * 6, i * 0.25, (0.35, 0.40, 0.43, 0.50), 50.0, yaw_deg=0.0, rotation_matrix=_rot_y(0.0)) for i in range(int(duration_s * 4))]
+        child = PersonTrack("child", "child", (0.35, 0.40, 0.43, 0.50), obs, len(obs))
+        adult = PersonTrack("adult_1", "adult", (0.65, 0.15, 0.75, 0.28), obs[:4], len(obs))
+        return SceneTrackingResult("ok", "test", 854, 480, 24.0, duration_s, 4.0, len(obs), child, [adult], [child, adult])
+
+    def test_mustafa_observe_pointing_hand_distinguishes_index_from_open_hand(self):
+        forearm = np.array([40.0, 0.0])
+        yes = observe_pointing_hand(_synth_hand21(pointing=True), forearm)
+        no_open = observe_pointing_hand(_synth_hand21(pointing=False), forearm)
+        no_wrong_dir = observe_pointing_hand(_synth_hand21(pointing=True), np.array([-40.0, 0.0]))
+        self.assertIsNotNone(yes)
+        self.assertGreaterEqual(yes["index_extension"], 0.95)
+        self.assertGreaterEqual(yes["folded_fingers"], 2)
+        self.assertIsNone(no_open)
+        self.assertIsNone(no_wrong_dir)
+
+    def test_d02_silent_adult_pointing_triggers_and_records_side(self):
+        fps, n = 6.0, 6 * 12
+        child_frames = np.stack([_synth_person_k133(300.0, 1.0, raise_torso=0.3) for _ in range(n)])
+        adult_frames = np.stack([_synth_person_k133(650.0, 1.0, raise_torso=0.3) for _ in range(n)])
+        # Yetişkin 3.0–5.0 sn arasında sol kolunu sağa (+x) düz işaret ediyor
+        for i in range(18, 30):
+            k = adult_frames[i]
+            k[5] = [600.0, 200.0]
+            k[7] = [660.0, 200.0]
+            k[9] = [720.0, 200.0]
+        obs = []
+        for i in range(48):
+            t = i * 0.25
+            yaw = 0.0 if t < 4.0 else 28.0 if t < 7.0 else 5.0
+            obs.append(FaceObservation(i * 6, t, (0.35, 0.40, 0.43, 0.50), 50.0, yaw_deg=yaw, rotation_matrix=_rot_y(yaw)))
+        pt = PoseTrackResult(fps=24.0, sample_fps=fps, frame_count=n, child=child_frames, adults=[adult_frames], adult_anchors_x=[0.76])
+        finding = evaluate_d02(self._tracking(obs, 12.0), [], pose_tracks=pt)
+        self.assertIsNotNone(finding)
+        self.assertEqual(finding.status, STATUS_OBSERVED)
+        self.assertEqual(finding.metrics["pointing_side"], "sag")
+
+    def test_d03_confirmed_index_pointing_and_d05_excludes_d03_and_handover(self):
+        fps, n = 6.0, 6 * 12
+        child_frames = np.stack([_synth_person_k133(300.0, 1.0, raise_torso=0.25) for _ in range(n)])
+        adult_frames = np.stack([_synth_person_k133(650.0, 1.0, raise_torso=0.25) for _ in range(n)])
+        # 2.0–3.5 sn: çocuk sağa (+x) yatay düz kol + işaret parmağı -> D03
+        hand21 = _synth_hand21(pointing=True)
+        for i in range(12, 22):
+            k = child_frames[i]
+            k[5], k[7], k[9] = [250.0, 200.0], [310.0, 200.0], [370.0, 200.0]
+            k[91:112] = hand21 + np.array([370.0, 200.0], dtype=np.float32)
+        # 7.0–8.5 sn: çocuk yetişkin yüzüne doğru kolunu uzatıyor, el teması yok -> D05
+        for i in range(42, 52):
+            k = child_frames[i]
+            k[5], k[7], k[9] = [250.0, 200.0], [310.0, 192.0], [370.0, 184.0]
+        pt = PoseTrackResult(fps=24.0, sample_fps=fps, frame_count=n, child=child_frames, adults=[adult_frames], adult_anchors_x=[0.76])
+        tr = self._tracking(duration_s=12.0)
+
+        f_d03 = evaluate_d03(tr, pt, [])
+        self.assertIsNotNone(f_d03)
+        self.assertEqual(f_d03.status, STATUS_OBSERVED)
+        self.assertEqual(f_d03.metrics["gesture_type"], "isaret_parmagi")
+
+        f_d05 = evaluate_d05(tr, pt, [], d03_finding=f_d03)
+        self.assertIsNotNone(f_d05)
+        self.assertEqual(f_d05.status, STATUS_OBSERVED)
+        self.assertGreaterEqual(f_d05.start_s, 6.5)  # D03 aralığını (2.0-3.5) dışladı
 
 
 if __name__ == "__main__":

@@ -24,8 +24,10 @@ from .audio_events import SpeechStimulus
 from .person_tracker import FaceObservation, PersonTrack, SceneTrackingResult
 from .pose_tracker import (
     PoseTrackResult,
+    detect_child_pointing_with_hand_model,
     extract_adult_window_poses,
     extract_child_crop_window_poses,
+    observe_pointing_hand,
 )
 
 
@@ -227,19 +229,60 @@ def evaluate_d02(
     tracking: SceneTrackingResult,
     stimuli: list[SpeechStimulus],
     *,
+    pose_tracks: Optional[PoseTrackResult] = None,
     window_s: float = 10.0,
     min_turn_deg: float = 12.0,
     min_hold_s: float = 0.35,
     min_coverage: float = 0.30,
 ) -> Optional[CardFinding]:
-    """D02 — Yetişkinin işaret ettiği hedefe yönelme (ses uyaranı + baş yönelimi)."""
+    """D02 — Yetişkinin işaret ettiği hedefe yönelme (ASR + Celil d02 işaret kolu + baş yönelimi)."""
     d02_calls = [s for s in stimuli if s.card_id == "D02"]
-    if not d02_calls:
+
+    # Celil common/d02.arm_signal + detect_pointing ile yetişkinin işaret kolunu ve yönünü bul
+    pointing_det: Optional[dict[str, Any]] = None
+    if pose_tracks is not None and pose_tracks.adults:
+        try:
+            from common import d02 as celil_d02
+            pfps = pose_tracks.sample_fps
+            for a_idx, adult_arr in enumerate(pose_tracks.adults):
+                sigs = [celil_d02.arm_signal(k) for k in adult_arr]
+                on_count = sum(1 for s in sigs if s["pointing"])
+                det = celil_d02.detect_pointing(sigs, pfps)
+                if det.get("status") == "tetik_bulundu" and on_count >= 2:
+                    cand = dict(det, adult_index=a_idx, pointing_frames=on_count)
+                    if pointing_det is None or on_count > pointing_det["pointing_frames"]:
+                        pointing_det = cand
+        except Exception:
+            pointing_det = None
+
+    if not d02_calls and pointing_det is None:
         return None
 
-    cue = d02_calls[0]
-    w_start = cue.start_s
-    w_end = min(tracking.duration_s, cue.start_s + window_s)
+    cue = d02_calls[0] if d02_calls else None
+    cue_text = cue.text if cue is not None else "Sessiz işaret"
+    anchor_s = cue.start_s if cue is not None else float(pointing_det["trigger_s"])
+    w_start = anchor_s
+    # Yetişkin işareti "Bak" sesinden hemen sonra (≤ 6 sn) başlıyorsa pencereyi işarete kadar uzat
+    if cue is not None and pointing_det is not None:
+        trig = float(pointing_det["trigger_s"])
+        if cue.start_s - 1.5 <= trig <= cue.start_s + 6.0:
+            w_start = min(cue.start_s, trig)
+            w_end = min(tracking.duration_s, max(cue.start_s, trig) + window_s)
+        else:
+            w_end = min(tracking.duration_s, cue.start_s + window_s)
+    else:
+        w_end = min(tracking.duration_s, anchor_s + window_s)
+
+    pointing_metrics: dict[str, Any] = {}
+    if pointing_det is not None:
+        pointing_metrics = {
+            "pointing_trigger_s": pointing_det.get("trigger_s"),
+            "pointing_end_s": pointing_det.get("point_end_s"),
+            "pointing_side": pointing_det.get("side"),
+            "pointing_arm": pointing_det.get("arm"),
+            "pointing_frames": pointing_det.get("pointing_frames"),
+        }
+
     if tracking.child_track is None:
         return CardFinding(
             code="D02",
@@ -247,12 +290,12 @@ def evaluate_d02(
             status=STATUS_NOT_ASSESSABLE,
             start_s=w_start,
             end_s=w_end,
-            explanation=f"'{cue.text}' dikkat çağrısı bulundu ancak çocuk yüzü ayrıştırılamadı.",
-            metrics={"cue_text": cue.text},
+            explanation=f"'{cue_text}' uyaranı bulundu ancak çocuk yüzü ayrıştırılamadı.",
+            metrics={"cue_text": cue_text, **pointing_metrics},
         )
 
     expected = max(1.0, (w_end - w_start) * tracking.sample_fps)
-    post_obs = _window_obs(tracking.child_track, cue.start_s + 0.15, w_end)
+    post_obs = _window_obs(tracking.child_track, w_start + 0.15, w_end)
     coverage = min(1.0, len(post_obs) / expected)
     if len(post_obs) < 4 or coverage < min_coverage:
         return CardFinding(
@@ -262,13 +305,13 @@ def evaluate_d02(
             start_s=w_start,
             end_s=w_end,
             explanation=(
-                f"'{cue.text}' uyaranından sonra çocuk yüzü görünürlüğü yetersiz "
+                f"'{cue_text}' uyaranından sonra çocuk yüzü görünürlüğü yetersiz "
                 f"(%{round(coverage * 100)}); hedefe yönelme değerlendirilemedi."
             ),
-            metrics={"cue_text": cue.text, "window_coverage": round(coverage, 3)},
+            metrics={"cue_text": cue_text, "window_coverage": round(coverage, 3), **pointing_metrics},
         )
 
-    pre_obs = _window_obs(tracking.child_track, max(0.0, cue.start_s - 1.8), cue.start_s + 0.10)
+    pre_obs = _window_obs(tracking.child_track, max(0.0, w_start - 1.8), w_start + 0.10)
     baseline = pre_obs[-1] if pre_obs else post_obs[0]
 
     run_start: Optional[FaceObservation] = None
@@ -283,31 +326,37 @@ def evaluate_d02(
             if run_start is None:
                 run_start = obs
             if obs.time_s - run_start.time_s >= min_hold_s and best_latency is None:
-                best_latency = max(0.0, run_start.time_s - cue.start_s)
+                best_latency = max(0.0, run_start.time_s - w_start)
         else:
             if best_latency is not None:
                 break
             run_start = None
 
     metrics = {
-        "cue_text": cue.text,
-        "cue_start_s": round(cue.start_s, 2),
+        "cue_text": cue_text,
+        "cue_start_s": round(w_start, 2),
         "window_coverage": round(coverage, 3),
         "peak_delta_deg": round(peak_delta, 1),
+        **pointing_metrics,
     }
+    point_note = (
+        f" (yetişkin işaret kolu: {pointing_det['side']}, {pointing_det['trigger_s']:.1f} sn)"
+        if pointing_det is not None and pointing_det.get("side")
+        else ""
+    )
 
-    if best_latency is not None and best_latency <= 6.5:
+    if best_latency is not None and best_latency <= 7.5:
         return CardFinding(
             code="D02",
             name="İşaret Edilen Hedefe Yönelme",
             status=STATUS_OBSERVED,
             start_s=w_start,
-            end_s=min(w_end, cue.start_s + best_latency + 2.5),
+            end_s=min(w_end, w_start + best_latency + 2.5),
             latency_s=best_latency,
             confidence=min(0.85, 0.5 + 0.35 * coverage),
             explanation=(
-                f"'{cue.text}' uyaranından {best_latency:.2f} sn sonra çocuğun baş yönelimi "
-                f"gözlendi ({peak_delta:.1f}°). Not: kesin hedef nesne doğrulaması bakış modeliyle desteklenmelidir."
+                f"'{cue_text}' uyaranından {best_latency:.2f} sn sonra çocuğun baş yönelimi "
+                f"gözlendi ({peak_delta:.1f}°){point_note}. Not: kesin hedef nesne doğrulaması bakış modeliyle desteklenmelidir."
             ),
             metrics=metrics,
         )
@@ -320,7 +369,7 @@ def evaluate_d02(
             start_s=w_start,
             end_s=w_end,
             confidence=0.45,
-            explanation=f"'{cue.text}' uyaranı sonrası kısmi baş hareketi ({peak_delta:.1f}°) gözlendi; yönelme belirsiz.",
+            explanation=f"'{cue_text}' uyaranı sonrası kısmi baş hareketi ({peak_delta:.1f}°) gözlendi{point_note}; yönelme belirsiz.",
             metrics=metrics,
         )
 
@@ -331,7 +380,240 @@ def evaluate_d02(
         start_s=w_start,
         end_s=w_end,
         confidence=min(0.85, 0.45 + 0.35 * coverage),
-        explanation=f"'{cue.text}' uyaranı sonrasında belirgin baş yönelimi gözlenmedi ({peak_delta:.1f}°).",
+        explanation=f"'{cue_text}' uyaranı sonrasında belirgin baş yönelimi gözlenmedi ({peak_delta:.1f}°){point_note}.",
+        metrics=metrics,
+    )
+
+
+def evaluate_d03(
+    tracking: SceneTrackingResult,
+    pose_tracks: Optional[PoseTrackResult],
+    stimuli: list[SpeechStimulus],
+    *,
+    video_path: Optional[str | Path] = None,
+    hand_model_path: Optional[str | Path] = None,
+    precomputed_hand_hits: Optional[list[dict[str, Any]]] = None,
+) -> Optional[CardFinding]:
+    """D03 — İstemek için işaret etme (Celil d03 düz-kol + Mustafa isaret.py 21-nokta parmak doğrulaması)."""
+    if pose_tracks is None or not pose_tracks.has_child:
+        return None
+
+    from common import d03 as celil_d03, hands as celil_hands
+
+    pfps = pose_tracks.sample_fps
+    d08_wins = [(s.start_s - 0.5, s.start_s + 10.0) for s in stimuli if s.card_id == "D08"]
+
+    # 1) Kaba süzgeç (Celil hands.arm_reach): düz, kalkık ve yatay/yukarı doğrultulu çocuk kolu
+    #    (yere/oyuncağa aşağı uzanmayı dir_y <= 0.35 ile eler)
+    flags: list[bool] = []
+    sides: list[Optional[str]] = []
+    for k in pose_tracks.child:
+        hit_side = None
+        for side in ("sol", "sag"):
+            r = celil_hands.arm_reach(k, side)
+            if r is not None and r["straight"] >= celil_d03.STRAIGHT_MIN and r["raise_"] >= 0.55 and r["dir"][1] <= 0.35:
+                hit_side = side
+                break
+        flags.append(hit_side is not None)
+        sides.append(hit_side)
+
+    raw_runs = celil_d03._runs(flags, pfps, celil_d03.MIN_GESTURE_S, celil_d03.GAP_S)
+    candidate_runs: list[tuple[int, int, str]] = []
+    for a_i, b_i in raw_runs:
+        t0, t1 = a_i / pfps, b_i / pfps
+        if any(w0 <= t0 <= w1 or w0 <= t1 <= w1 for w0, w1 in d08_wins):
+            continue
+        side = sides[a_i] or "sol"
+        candidate_runs.append((a_i, b_i, side))
+
+    # 2) İnce doğrulama (Mustafa isaret.py observe_pointing_hand + MediaPipe HandLandmarker)
+    confirmed: list[dict[str, Any]] = []
+    if precomputed_hand_hits is not None:
+        confirmed = list(precomputed_hand_hits)
+    elif video_path is not None and hand_model_path is not None and Path(hand_model_path).is_file():
+        confirmed = detect_child_pointing_with_hand_model(
+            video_path, hand_model_path, pose_tracks, candidate_runs, min_hits_per_run=2
+        )
+    else:
+        # Sentetik testler için COCO-133 içindeki 21 el noktasından doğrudan Mustafa kontrolü
+        for a_i, b_i, side in candidate_runs:
+            el_idx, wr_idx = (7, 9) if side == "sol" else (8, 10)
+            base = 91 if side == "sol" else 112
+            rh = []
+            for idx in range(a_i, b_i + 1):
+                k = pose_tracks.child[idx]
+                if not np.all(np.isfinite(k[[el_idx, wr_idx]])):
+                    continue
+                obs = observe_pointing_hand(k[base : base + 21], k[wr_idx] - k[el_idx])
+                if obs is not None:
+                    obs["time_s"] = round(idx / pfps, 3)
+                    rh.append(obs)
+            if len(rh) >= 2:
+                dirs = np.array([h_item["direction"] for h_item in rh], dtype=float)
+                md = dirs.mean(axis=0)
+                confirmed.append({
+                    "start_s": rh[0]["time_s"],
+                    "end_s": rh[-1]["time_s"],
+                    "run_start_s": round(a_i / pfps, 3),
+                    "run_end_s": round(b_i / pfps, 3),
+                    "side": side,
+                    "hits": len(rh),
+                    "dir_x": round(float(md[0]), 3),
+                    "dir_y": round(float(md[1]), 3),
+                    "mean_index_extension": round(float(np.mean([h_item["index_extension"] for h_item in rh])), 3),
+                })
+
+    if not confirmed:
+        return None
+
+    best = max(confirmed, key=lambda c: c["hits"])
+    ev_start = float(best["start_s"])
+    ev_end = max(ev_start + 0.5, float(best["end_s"]))
+
+    # Celil d03.contact_frames ile el aletleştirme (hand-leading) kontrolü
+    hand_leading = False
+    for adult_arr in pose_tracks.adults:
+        cf = celil_d03.contact_frames(pose_tracks.child, adult_arr)
+        for ca, cb in celil_d03._runs(cf, pfps, celil_d03.CONTACT_MIN_S, 0.25):
+            ct0, ct1 = ca / pfps, cb / pfps
+            if ev_start - 1.0 <= ct0 <= ev_end + 1.0 or ev_start - 1.0 <= ct1 <= ev_end + 1.0:
+                hand_leading = True
+                break
+
+    # Çocuğun işaret çevresinde yetişkine doğru bakış/baş değişimi kontrolü (-1 sn .. +2 sn)
+    gaze_coord = False
+    if tracking.child_track is not None:
+        win_obs = _window_obs(tracking.child_track, max(0.0, ev_start - 1.0), min(tracking.duration_s, ev_end + 2.0))
+        if len(win_obs) >= 3:
+            yaws = [o.yaw_deg for o in win_obs if o.yaw_deg is not None]
+            if len(yaws) >= 3 and (max(yaws) - min(yaws)) >= 12.0:
+                gaze_coord = True
+
+    metrics = {
+        "gesture_type": "isaret_parmagi",
+        "pointing_side": best["side"],
+        "index_finger_hits": best["hits"],
+        "mean_index_extension": best["mean_index_extension"],
+        "direction_xy": [best["dir_x"], best["dir_y"]],
+        "gaze_shift_observed": gaze_coord,
+        "hand_leading_warning": hand_leading,
+        "request_context": "human_review_recommended",
+    }
+
+    if hand_leading:
+        return CardFinding(
+            code="D03",
+            name="İstemek İçin İşaret Etme",
+            status=STATUS_UNCERTAIN,
+            start_s=ev_start,
+            end_s=min(tracking.duration_s, ev_end + 1.5),
+            confidence=0.50,
+            explanation=(
+                f"Çocukta {ev_start:.1f}–{ev_end:.1f} sn aralığında işaret jesti gözlendi ancak aynı anda "
+                "yetişkin eliyle temas saptandı (el aletleştirme veya fiziksel yönlendirme açısından incelenmelidir)."
+            ),
+            metrics=metrics,
+        )
+
+    return CardFinding(
+        code="D03",
+        name="İstemek İçin İşaret Etme",
+        status=STATUS_OBSERVED,
+        start_s=ev_start,
+        end_s=min(tracking.duration_s, ev_end + 1.5),
+        confidence=min(0.85, 0.55 + 0.05 * min(6, best["hits"])),
+        explanation=(
+            f"Çocuğun {ev_start:.1f}–{ev_end:.1f} sn aralığında işaret parmağıyla uzak bir hedefe "
+            f"işaret ettiği gözlendi ({best['hits']} kare doğrulama"
+            + (", baş/bakış hareketi eşlik ediyor)." if gaze_coord else ").")
+        ),
+        metrics=metrics,
+    )
+
+
+def evaluate_d05(
+    tracking: SceneTrackingResult,
+    pose_tracks: Optional[PoseTrackResult],
+    stimuli: list[SpeechStimulus],
+    *,
+    d03_finding: Optional[CardFinding] = None,
+) -> Optional[CardFinding]:
+    """D05 — Paylaşmak için elindeki nesneyi gösterme (Celil common/d05 yönelim + teslim ayrımı)."""
+    if pose_tracks is None or not pose_tracks.has_child or not pose_tracks.adults:
+        return None
+
+    from common import d03 as celil_d03, d05 as celil_d05, d07 as celil_d07, hands as celil_hands
+
+    pfps = pose_tracks.sample_fps
+    excluded: list[tuple[float, float]] = [
+        (s.start_s - 1.0, s.start_s + 10.5) for s in stimuli if s.card_id == "D08"
+    ]
+    if d03_finding is not None:
+        excluded.append((d03_finding.start_s - 1.5, d03_finding.end_s + 1.5))
+
+    best_event: Optional[dict[str, Any]] = None
+    for a_idx, adult_arr in enumerate(pose_tracks.adults):
+        toward_flags: list[bool] = []
+        for c_k, a_k in zip(pose_tracks.child, adult_arr):
+            ab = celil_d07.face_box(a_k)
+            target = None if ab is None else np.array([(ab[0] + ab[2]) / 2.0, (ab[1] + ab[3]) / 2.0])
+            ok = False
+            for side in ("sol", "sag"):
+                r = celil_hands.arm_reach(c_k, side)
+                if r is None or r["raise_"] < 0.45:
+                    continue
+                if target is not None and r["straight"] >= celil_d05.STRAIGHT_MIN and (
+                    celil_hands.angle_between(r["dir"], target - r["shoulder"]) <= celil_d05.TOWARD_DEG
+                ):
+                    ok = True
+                    break
+            toward_flags.append(ok)
+
+        cf = celil_d03.contact_frames(pose_tracks.child, adult_arr)
+        contact_runs = celil_d03._runs(cf, pfps, 0.30, 0.25)
+
+        for a_i, b_i in celil_d03._runs(toward_flags, pfps, celil_d05.MIN_SHOW_S, 0.25):
+            t0, t1 = a_i / pfps, b_i / pfps
+            if any(w0 <= t0 <= w1 or w0 <= t1 <= w1 for w0, w1 in excluded):
+                continue
+            # Teslim/alma ayrımı (Celil d05): olay sonrası 2 sn içinde yetişkinle el teması varsa teslimdir, gösterme değil
+            has_handover_contact = any(
+                (t0 <= ca / pfps <= t1 + celil_d05.POST_S) or (t0 <= cb / pfps <= t1 + celil_d05.POST_S)
+                for ca, cb in contact_runs
+            )
+            if has_handover_contact:
+                continue
+            dur = t1 - t0
+            if best_event is None or dur > best_event["duration_s"]:
+                best_event = {
+                    "adult_index": a_idx,
+                    "start_s": round(t0, 2),
+                    "end_s": round(t1, 2),
+                    "duration_s": round(dur, 2),
+                }
+
+    if best_event is None:
+        return None
+
+    ev_start = float(best_event["start_s"])
+    ev_end = float(best_event["end_s"])
+    metrics = {
+        "adult_index": best_event["adult_index"],
+        "duration_s": best_event["duration_s"],
+        "handover_contact_excluded": True,
+        "object_in_hand_verified": False,
+    }
+    return CardFinding(
+        code="D05",
+        name="Paylaşmak İçin Nesne Gösterme",
+        status=STATUS_OBSERVED,
+        start_s=ev_start,
+        end_s=min(tracking.duration_s, ev_end + 1.5),
+        confidence=0.68,
+        explanation=(
+            f"Çocuğun {ev_start:.1f}–{ev_end:.1f} sn aralığında kolunu yetişkine doğru uzatarak "
+            "teslim etmeden nesne gösterme hareketi yaptığı gözlendi (eldeki nesne detayı insan doğrulamasıyla pekiştirilebilir)."
+        ),
         metrics=metrics,
     )
 
@@ -923,21 +1205,31 @@ def evaluate_d08(
     peak_t, peak_motion = max(diffs, key=lambda x: x[1])
     mean_motion = float(np.mean([d for _, d in diffs]))
 
-    # Celil common/d08.support_frames ile yetişkinin erken jest/el uzatma desteği kontrolü
+    # Celil common/d08.support_frames (erken jest desteği) + common/d03.contact_frames (el-ele teslim)
     gesture_support: list[str] = []
+    handover_contact: Optional[tuple[float, float]] = None
+    early_contact = False
     if pose_tracks is not None and pose_tracks.has_child and pose_tracks.adults:
         try:
-            from common import d08 as celil_d08
+            from common import d03 as celil_d03, d08 as celil_d08
             pfps = pose_tracks.sample_fps
             i0 = max(0, int((cmd.start_s - 1.0) * pfps))
             i1 = min(pose_tracks.frame_count, int((cmd.end_s + 3.5) * pfps))
-            if i1 > i0 + 2:
-                for adult_arr in pose_tracks.adults:
+            for adult_arr in pose_tracks.adults:
+                if i1 > i0 + 2:
                     sup = celil_d08.support_frames(adult_arr, pose_tracks.child, pfps, cmd.start_s)
                     for kind in ("isaret", "el_uzatma"):
                         hits = sum(1 for s in sup[i0:i1] if s == kind)
                         if hits >= max(2, int(round(0.30 * pfps))) and kind not in gesture_support:
                             gesture_support.append(kind)
+                cf = celil_d03.contact_frames(pose_tracks.child, adult_arr)
+                for ca, cb in celil_d03._runs(cf, pfps, 0.30, 0.25):
+                    ct0, ct1 = ca / pfps, cb / pfps
+                    if ct0 < cmd.start_s - 0.5 and ct1 >= cmd.start_s - 0.5:
+                        early_contact = True
+                    elif cmd.end_s <= ct0 <= w_end:
+                        if handover_contact is None or ct0 < handover_contact[0]:
+                            handover_contact = (round(ct0, 2), round(ct1, 2))
         except Exception:
             pass
 
@@ -947,6 +1239,8 @@ def evaluate_d08(
         "mean_interaction_motion": round(mean_motion, 2),
         "peak_interaction_motion": round(peak_motion, 2),
         "adult_gesture_support": gesture_support,
+        "handover_contact_s": list(handover_contact) if handover_contact else None,
+        "early_contact": early_contact,
     }
 
     if gesture_support:
@@ -960,6 +1254,38 @@ def evaluate_d08(
             explanation=(
                 f"'{cmd.text}' yönergesi ({cmd.start_s:.1f} sn) sırasında yetişkinde jest desteği "
                 f"({', '.join(gesture_support)}) tespit edildi; jestsiz sözel yönerge koşulu bozulduğu için değerlendirilemedi."
+            ),
+            metrics=metrics,
+        )
+
+    if early_contact:
+        return CardFinding(
+            code="D08",
+            name="Sözel Yönergeyi Yerine Getirme",
+            status=STATUS_NOT_ASSESSABLE,
+            start_s=w_start,
+            end_s=w_end,
+            confidence=0.55,
+            explanation=(
+                f"'{cmd.text}' yönergesi başlamadan önce çocuk-yetişkin el teması zaten sürüyordu; "
+                "yönergeye bağlı yeni yanıt değerlendirilemedi."
+            ),
+            metrics=metrics,
+        )
+
+    if handover_contact is not None:
+        lat = max(0.0, round(handover_contact[0] - cmd.end_s, 2))
+        return CardFinding(
+            code="D08",
+            name="Sözel Yönergeyi Yerine Getirme",
+            status=STATUS_OBSERVED,
+            start_s=w_start,
+            end_s=min(w_end, handover_contact[1] + 1.5),
+            latency_s=lat,
+            confidence=0.76,
+            explanation=(
+                f"'{cmd.text}' yönergesinden {lat:.2f} sn sonra ({handover_contact[0]:.1f}–{handover_contact[1]:.1f} sn) "
+                "jestsiz sözel komutu izleyen el-ele teslim hareketi gözlendi."
             ),
             metrics=metrics,
         )

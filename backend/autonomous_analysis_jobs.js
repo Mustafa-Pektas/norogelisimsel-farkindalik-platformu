@@ -51,11 +51,16 @@ function defaultRuntimeConfig(env = process.env) {
     env.ANALYSIS_POSE_MODEL,
     path.join(repoParent, 'calisma', 'models', 'pose_landmarker_lite.task'),
   ]);
+  const handModel = resolveFirstExisting([
+    env.ANALYSIS_HAND_MODEL,
+    path.join(repoParent, 'calisma', 'models', 'hand_landmarker.task'),
+  ]);
   return {
     pythonExe,
     faceModel,
     whisperModel,
     poseModel,
+    handModel,
     scriptPath: path.resolve(__dirname, '..', 'research', 'analysis', 'analyze_video.py'),
     workRoot: env.ANALYSIS_WORK_ROOT || path.join(os.tmpdir(), 'norogelisim-autonomous-analysis'),
     timeoutMs: Number(env.ANALYSIS_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
@@ -103,6 +108,9 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
       }
       if (cfg.poseModel) {
         args.push('--pose-model', cfg.poseModel);
+      }
+      if (cfg.handModel) {
+        args.push('--hand-model', cfg.handModel);
       }
       if (job.childName) {
         args.push('--child-name', job.childName);
