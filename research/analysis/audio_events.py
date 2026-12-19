@@ -280,15 +280,35 @@ def extract_speech_events(
     compute_type = "int8_float16" if device == "cuda" else "int8"
     kw = {"cpu_threads": 4} if device == "cpu" else {}
     model = WhisperModel(str(model_dir), device=device, compute_type=compute_type, local_files_only=True, **kw)
+    # Duyarlı Silero VAD (threshold=0.15): sessiz oyun aralıklarını atlayarak CPU'da ~15-20x hızlanır;
+    # yumuşak Türkçe hitapları ("Bak.", "Mert.") kesmemek için eşik düşük tutulur, 0 kelime dönerse VAD'sız yenilenir.
     segments, _ = model.transcribe(
         str(video_path),
         language="tr",
         task="transcribe",
         word_timestamps=True,
         condition_on_previous_text=False,
-        vad_filter=False,
+        beam_size=5,
+        vad_filter=True,
+        vad_parameters={
+            "threshold": 0.15,
+            "min_speech_duration_ms": 80,
+            "min_silence_duration_ms": 400,
+            "speech_pad_ms": 200,
+        },
     )
     tokens = filter_whisper_segments(segments, duration_s=duration_s)
+    if not tokens and (duration_s is None or duration_s >= 6.0):
+        segments, _ = model.transcribe(
+            str(video_path),
+            language="tr",
+            task="transcribe",
+            word_timestamps=True,
+            condition_on_previous_text=False,
+            beam_size=5,
+            vad_filter=False,
+        )
+        tokens = filter_whisper_segments(segments, duration_s=duration_s)
     stimuli = classify_speech_stimuli(tokens, child_name=child_name)
     return {
         "status": "ok",

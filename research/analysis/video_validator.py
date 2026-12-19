@@ -1,7 +1,7 @@
 """Yüklenen videonun süre ve gözlem-videosu uygunluğunu denetleyen ön-doğrulama modülü.
 
 Amaç:
-  1) Çok uzun (> 210 sn = 3,5 dk) veya çok kısa (< 3 sn) videoları analiz başlamadan reddetmek.
+  1) Çok uzun (> 600 sn = 10 dk) veya çok kısa (< 3 sn) videoları analiz başlamadan reddetmek.
   2) Gözlem videosu olmayan rastgele videoları (manzara, oyun ekranı, hızlı kesmeli klip,
      yakın çekim selfie, hiç insan yüzü olmayan veya etkileşim içermeyen videolar)
      açık Türkçe hata/uyarı koduyla yakalamak.
@@ -240,10 +240,12 @@ def check_post_analysis_relevance(
     tracking: SceneTrackingResult,
     stimuli: list[Any],
     findings: list[Any],
+    *,
+    pose_adult_count: int = 0,
 ) -> ValidationReport:
     """Tek kişi bulunan videolarda hiç çocuk etkileşimi/uyaranı yoksa rastgele yetişkin videosunu eler."""
     assessable = [f for f in findings if getattr(f, "status", None) != "not_assessable"]
-    if len(tracking.all_tracks) == 1 and not stimuli and not assessable:
+    if len(tracking.all_tracks) == 1 and pose_adult_count == 0 and not stimuli and not assessable:
         return ValidationReport(
             valid=False,
             code="no_child_or_interaction_detected",

@@ -12,6 +12,7 @@ Elle yüz/ROI seçimi ve manuel davranış zamanlaması gerektirmez.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -117,18 +118,37 @@ def run_autonomous_analysis(
             "limitations": [relevance.message],
         }
 
-    t_asr0 = time.perf_counter()
-    if whisper_model_dir:
-        speech = extract_speech_events(
-            video_path,
-            whisper_model_dir,
-            duration_s=tracking.duration_s,
-            child_name=child_name,
-            device=asr_device,
-        )
+    # 2) Ses taraması (Whisper) ve iskelet takibi (MediaPipe Pose) bağımsızdır -> paralel çalıştır
+    def _run_asr() -> tuple[dict[str, Any], float]:
+        ts = time.perf_counter()
+        if whisper_model_dir:
+            res = extract_speech_events(
+                video_path,
+                whisper_model_dir,
+                duration_s=tracking.duration_s,
+                child_name=child_name,
+                device=asr_device,
+            )
+        else:
+            res = {"status": "skipped", "reason": "Whisper modeli verilmedi.", "words": [], "stimuli": []}
+        return res, time.perf_counter() - ts
+
+    def _run_pose() -> tuple[Any, float]:
+        ts = time.perf_counter()
+        pt = None
+        if pose_model_path and Path(pose_model_path).is_file():
+            pt = extract_pose_tracks(video_path, pose_model_path, tracking, sample_fps=6.0)
+        return pt, time.perf_counter() - ts
+
+    if whisper_model_dir and pose_model_path and Path(pose_model_path).is_file():
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_asr = pool.submit(_run_asr)
+            f_pose = pool.submit(_run_pose)
+            speech, asr_s = f_asr.result()
+            pose_tracks, pose_s = f_pose.result()
     else:
-        speech = {"status": "skipped", "reason": "Whisper modeli verilmedi.", "words": [], "stimuli": []}
-    asr_s = time.perf_counter() - t_asr0
+        speech, asr_s = _run_asr()
+        pose_tracks, pose_s = _run_pose()
 
     stimuli = [
         SpeechStimulus(
@@ -142,11 +162,19 @@ def run_autonomous_analysis(
         for s in speech.get("stimuli", [])
     ]
 
-    t_pose0 = time.perf_counter()
-    pose_tracks = None
-    if pose_model_path and Path(pose_model_path).is_file():
-        pose_tracks = extract_pose_tracks(video_path, pose_model_path, tracking, sample_fps=6.0)
-    pose_s = time.perf_counter() - t_pose0
+    # Yan-profil yetişkinler yüz takibinde görünmese bile iskelet takibiyle doğrulandıysa
+    # sahne özetine yansıt (Mert/Deniz gibi sahnelerde WP5'in yanlış Sarı üretmesini önler).
+    scene_summary = tracking.summary()
+    pose_adult_count = len(pose_tracks.adults) if pose_tracks is not None else 0
+    scene_summary["pose_adult_count"] = pose_adult_count
+    if pose_adult_count > 0:
+        scene_summary["pose_adult_anchors_x"] = [round(x, 3) for x in pose_tracks.adult_anchors_x]
+        if scene_summary.get("status") == "single_person_assumed_child":
+            scene_summary["status"] = "ok"
+            scene_summary["adult_ids"] = [f"pose_adult_{i + 1}" for i in range(pose_adult_count)]
+            scene_summary["role_reason"] = (
+                f"Çocuk yüzü tespit edildi; yan profildeki {pose_adult_count} yetişkin iskelet takibiyle doğrulandı."
+            )
 
     t_eval0 = time.perf_counter()
     findings: list[CardFinding] = []
@@ -178,7 +206,7 @@ def run_autonomous_analysis(
     eval_s = time.perf_counter() - t_eval0
     total_s = time.perf_counter() - t0
 
-    post_check = check_post_analysis_relevance(tracking, stimuli, findings)
+    post_check = check_post_analysis_relevance(tracking, stimuli, findings, pose_adult_count=pose_adult_count)
     if not post_check.valid:
         return {
             "schema_version": SCHEMA_VERSION,
@@ -190,7 +218,7 @@ def run_autonomous_analysis(
                 "fps": round(tracking.fps, 3),
                 "duration_s": round(tracking.duration_s, 3),
             },
-            "scene": tracking.summary(),
+            "scene": scene_summary,
             "speech": {
                 "status": speech.get("status"),
                 "word_count": speech.get("word_count", 0),
@@ -217,7 +245,7 @@ def run_autonomous_analysis(
             "fps": round(tracking.fps, 3),
             "duration_s": round(tracking.duration_s, 3),
         },
-        "scene": tracking.summary(),
+        "scene": scene_summary,
         "speech": {
             "status": speech.get("status"),
             "word_count": speech.get("word_count", 0),

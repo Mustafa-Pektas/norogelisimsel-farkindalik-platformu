@@ -7,26 +7,26 @@ enum AwarenessLevel {
   String get label {
     switch (this) {
       case AwarenessLevel.green:
-        return 'Tipik (Belirgin Gösterge Gözlenmedi)';
+        return 'Belirgin Gösterge Gözlenmedi';
       case AwarenessLevel.yellow:
-        return 'Takip (Gelişimsel Takip Önerilir)';
+        return 'Belirsiz veya İzlem Gerektiren Bulgular';
       case AwarenessLevel.red:
-        return 'Risk (Klinik İnceleme Önerilir)';
+        return 'Uzman Değerlendirmesi Düşünülmeli';
       case AwarenessLevel.inconclusive:
-        return 'Belirsiz (Görüntü Kalitesi / Oklüzyon)';
+        return 'Değerlendirilemedi (Görünürlük / Kalite)';
     }
   }
 
   String get shortTag {
     switch (this) {
       case AwarenessLevel.green:
-        return 'Tipik';
+        return 'Gözlendi';
       case AwarenessLevel.yellow:
-        return 'Takip';
-      case AwarenessLevel.red:
-        return 'Risk';
-      case AwarenessLevel.inconclusive:
         return 'Belirsiz';
+      case AwarenessLevel.red:
+        return 'Gözlenmedi';
+      case AwarenessLevel.inconclusive:
+        return 'Değerlendirilemedi';
     }
   }
 }

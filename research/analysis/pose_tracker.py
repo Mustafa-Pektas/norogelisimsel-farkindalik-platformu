@@ -167,57 +167,61 @@ def extract_pose_tracks(
             frame_idx = 0
             sample_idx = 0
             while True:
+                if frame_idx % stride != 0:
+                    if not cap.grab():
+                        break
+                    frame_idx += 1
+                    continue
                 ok, frame = cap.read()
                 if not ok:
                     break
-                if frame_idx % stride == 0:
-                    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                    res = landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
-                    poses = res.pose_landmarks or []
+                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                res = landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
+                poses = res.pose_landmarks or []
 
-                    child_k = np.full((133, 2), np.nan, dtype=np.float32)
-                    used_indices: set[int] = set()
+                child_k = np.full((133, 2), np.nan, dtype=np.float32)
+                used_indices: set[int] = set()
 
-                    # 1) Çocuğa en yakın iskeleti eşle
-                    if child_anchor is not None and poses:
-                        best_i = None
-                        best_d = 0.22
-                        for i, lms in enumerate(poses):
-                            d = math.hypot(float(lms[0].x) - child_anchor[0], float(lms[0].y) - child_anchor[1])
-                            if d < best_d:
-                                best_d = d
-                                best_i = i
-                        if best_i is not None:
-                            child_k = mp_pose_to_coco133(poses[best_i], width, height)
-                            used_indices.add(best_i)
-                    child_frames.append(child_k)
-
-                    # Mevcut yetişkin kovalarını bu kare için NaN ile genişlet
-                    for _, bucket in adult_buckets:
-                        bucket.append(np.full((133, 2), np.nan, dtype=np.float32))
-
-                    # 2) Kalan iskeletleri yetişkin kovalarına yatay konuma göre eşle (yeni yan-profil yetişkin dahil)
+                # 1) Çocuğa en yakın iskeleti eşle
+                if child_anchor is not None and poses:
+                    best_i = None
+                    best_d = 0.22
                     for i, lms in enumerate(poses):
-                        if i in used_indices:
-                            continue
-                        px = float(lms[0].x)
-                        k133 = mp_pose_to_coco133(lms, width, height)
-                        # Mevcut bir yetişkin kovasına yakınsa oraya yaz
-                        matched_b = None
-                        best_dx = 0.16
-                        for b_i, (bx, _) in enumerate(adult_buckets):
-                            dx = abs(px - bx)
-                            if dx < best_dx:
-                                best_dx = dx
-                                matched_b = b_i
-                        if matched_b is not None:
-                            adult_buckets[matched_b][1][-1] = k133
-                        elif len(adult_buckets) < 3:
-                            # Yüzü 90° yan profilde kalan yeni yetişkin (ör. Mert'te baba, Deniz'de anne)
-                            prev_empty = [np.full((133, 2), np.nan, dtype=np.float32) for _ in range(sample_idx)]
-                            prev_empty.append(k133)
-                            adult_buckets.append((px, prev_empty))
-                    sample_idx += 1
+                        d = math.hypot(float(lms[0].x) - child_anchor[0], float(lms[0].y) - child_anchor[1])
+                        if d < best_d:
+                            best_d = d
+                            best_i = i
+                    if best_i is not None:
+                        child_k = mp_pose_to_coco133(poses[best_i], width, height)
+                        used_indices.add(best_i)
+                child_frames.append(child_k)
+
+                # Mevcut yetişkin kovalarını bu kare için NaN ile genişlet
+                for _, bucket in adult_buckets:
+                    bucket.append(np.full((133, 2), np.nan, dtype=np.float32))
+
+                # 2) Kalan iskeletleri yetişkin kovalarına yatay konuma göre eşle (yeni yan-profil yetişkin dahil)
+                for i, lms in enumerate(poses):
+                    if i in used_indices:
+                        continue
+                    px = float(lms[0].x)
+                    k133 = mp_pose_to_coco133(lms, width, height)
+                    # Mevcut bir yetişkin kovasına yakınsa oraya yaz
+                    matched_b = None
+                    best_dx = 0.16
+                    for b_i, (bx, _) in enumerate(adult_buckets):
+                        dx = abs(px - bx)
+                        if dx < best_dx:
+                            best_dx = dx
+                            matched_b = b_i
+                    if matched_b is not None:
+                        adult_buckets[matched_b][1][-1] = k133
+                    elif len(adult_buckets) < 3:
+                        # Yüzü 90° yan profilde kalan yeni yetişkin (ör. Mert'te baba, Deniz'de anne)
+                        prev_empty = [np.full((133, 2), np.nan, dtype=np.float32) for _ in range(sample_idx)]
+                        prev_empty.append(k133)
+                        adult_buckets.append((px, prev_empty))
+                sample_idx += 1
                 frame_idx += 1
 
         if not child_frames:
@@ -239,6 +243,86 @@ def extract_pose_tracks(
         cap.release()
 
 
+def extract_adult_windows_poses_batch(
+    video_path: str | Path,
+    pose_model_path: str | Path,
+    windows: list[tuple[float, float, float]],
+    *,
+    child_anchor_xy: Optional[tuple[float, float]] = None,
+    target_fps: float = 12.0,
+    min_detection_confidence: float = 0.35,
+) -> list[tuple[float, float, np.ndarray]]:
+    """Birden çok yetişkin aday penceresi için TEK PoseLandmarker + TEK VideoCapture oturumuyla 12 Hz iskelet çıkarır.
+
+    windows: [(start_s, end_s, adult_anchor_x), ...]
+    """
+    if not windows:
+        return []
+
+    import mediapipe as mp
+    from mediapipe.tasks.python import BaseOptions
+    from mediapipe.tasks.python.vision import PoseLandmarker, PoseLandmarkerOptions, RunningMode
+
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        return [(s, target_fps, np.empty((0, 133, 2), dtype=np.float32)) for s, _, _ in windows]
+
+    try:
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 24.0)
+        w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        stride = max(1, int(round(fps / max(1.0, target_fps))))
+        actual_fps = fps / stride
+
+        opts = PoseLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(pose_model_path)),
+            running_mode=RunningMode.IMAGE,
+            num_poses=4,
+            min_pose_detection_confidence=min_detection_confidence,
+            min_pose_presence_confidence=min_detection_confidence,
+        )
+        results: list[tuple[float, float, np.ndarray]] = []
+        with silence_native_stderr():
+            lm = PoseLandmarker.create_from_options(opts)
+        with lm:
+            for start_s, end_s, adult_anchor_x in windows:
+                f0 = max(0, int(start_s * fps))
+                f1 = min(total, int(end_s * fps))
+                if f1 <= f0:
+                    results.append((start_s, actual_fps, np.empty((0, 133, 2), dtype=np.float32)))
+                    continue
+                frames: list[np.ndarray] = []
+                cap.set(cv2.CAP_PROP_POS_FRAMES, f0)
+                for fi in range(f0, f1):
+                    if (fi - f0) % stride != 0:
+                        if not cap.grab():
+                            break
+                        continue
+                    ok, fr = cap.read()
+                    if not ok:
+                        break
+                    res = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(fr, cv2.COLOR_BGR2RGB)))
+                    k_out = np.full((133, 2), np.nan, dtype=np.float32)
+                    best_dx = 0.18
+                    for p in (res.pose_landmarks or []):
+                        px, py = float(p[0].x), float(p[0].y)
+                        if child_anchor_xy is not None and math.hypot(px - child_anchor_xy[0], py - child_anchor_xy[1]) < 0.14:
+                            continue
+                        dx = abs(px - adult_anchor_x)
+                        if dx < best_dx:
+                            best_dx = dx
+                            k_out = mp_pose_to_coco133(p, w, h)
+                    frames.append(k_out)
+                if not frames:
+                    results.append((f0 / fps, actual_fps, np.empty((0, 133, 2), dtype=np.float32)))
+                else:
+                    results.append((f0 / fps, actual_fps, np.stack(frames, axis=0)))
+        return results
+    finally:
+        cap.release()
+
+
 def extract_adult_window_poses(
     video_path: str | Path,
     pose_model_path: str | Path,
@@ -251,61 +335,15 @@ def extract_adult_window_poses(
     min_detection_confidence: float = 0.35,
 ) -> tuple[float, float, np.ndarray]:
     """Belirli bir zaman penceresinde tek yetişkin için yüksek FPS (12 Hz) iskelet çıkarır."""
-    import mediapipe as mp
-    from mediapipe.tasks.python import BaseOptions
-    from mediapipe.tasks.python.vision import PoseLandmarker, PoseLandmarkerOptions, RunningMode
-
-    cap = cv2.VideoCapture(str(video_path))
-    if not cap.isOpened():
-        return start_s, target_fps, np.empty((0, 133, 2), dtype=np.float32)
-
-    try:
-        fps = float(cap.get(cv2.CAP_PROP_FPS) or 24.0)
-        w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
-        h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
-        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        stride = max(1, int(round(fps / max(1.0, target_fps))))
-        actual_fps = fps / stride
-        f0 = max(0, int(start_s * fps))
-        f1 = min(total, int(end_s * fps))
-        if f1 <= f0:
-            return start_s, actual_fps, np.empty((0, 133, 2), dtype=np.float32)
-
-        opts = PoseLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(pose_model_path)),
-            running_mode=RunningMode.IMAGE,
-            num_poses=4,
-            min_pose_detection_confidence=min_detection_confidence,
-            min_pose_presence_confidence=min_detection_confidence,
-        )
-        frames: list[np.ndarray] = []
-        cap.set(cv2.CAP_PROP_POS_FRAMES, f0)
-        with silence_native_stderr():
-            lm = PoseLandmarker.create_from_options(opts)
-        with lm:
-            for fi in range(f0, f1):
-                ok, fr = cap.read()
-                if not ok:
-                    break
-                if (fi - f0) % stride != 0:
-                    continue
-                res = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(fr, cv2.COLOR_BGR2RGB)))
-                k_out = np.full((133, 2), np.nan, dtype=np.float32)
-                best_dx = 0.18
-                for p in (res.pose_landmarks or []):
-                    px, py = float(p[0].x), float(p[0].y)
-                    if child_anchor_xy is not None and math.hypot(px - child_anchor_xy[0], py - child_anchor_xy[1]) < 0.14:
-                        continue
-                    dx = abs(px - adult_anchor_x)
-                    if dx < best_dx:
-                        best_dx = dx
-                        k_out = mp_pose_to_coco133(p, w, h)
-                frames.append(k_out)
-        if not frames:
-            return f0 / fps, actual_fps, np.empty((0, 133, 2), dtype=np.float32)
-        return f0 / fps, actual_fps, np.stack(frames, axis=0)
-    finally:
-        cap.release()
+    batch = extract_adult_windows_poses_batch(
+        video_path,
+        pose_model_path,
+        [(start_s, end_s, adult_anchor_x)],
+        child_anchor_xy=child_anchor_xy,
+        target_fps=target_fps,
+        min_detection_confidence=min_detection_confidence,
+    )
+    return batch[0]
 
 
 def extract_child_crop_window_poses(

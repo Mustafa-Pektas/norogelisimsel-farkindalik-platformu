@@ -226,6 +226,9 @@ class TestChildPresenceValidation(unittest.TestCase):
         rep = check_post_analysis_relevance(scene, [], [])
         self.assertFalse(rep.valid)
         self.assertEqual(rep.code, "no_child_or_interaction_detected")
+        # Yan-profil yetişkin iskeleti varsa tek-kişi reddi tetiklenmez
+        rep_with_adult = check_post_analysis_relevance(scene, [], [], pose_adult_count=1)
+        self.assertTrue(rep_with_adult.valid)
 
 
 def _synth_person_k133(

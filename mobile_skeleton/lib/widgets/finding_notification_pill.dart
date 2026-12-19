@@ -23,22 +23,22 @@ class FindingNotificationPill extends StatelessWidget {
       case AwarenessLevel.green:
         badgeColor = const Color(0xFF10B981); // Emerald
         badgeIcon = Icons.check_circle_rounded;
-        statusText = 'Tipik';
+        statusText = 'Gözlendi';
         break;
       case AwarenessLevel.yellow:
         badgeColor = const Color(0xFFF59E0B); // Amber
         badgeIcon = Icons.warning_amber_rounded;
-        statusText = 'Takip';
+        statusText = 'Belirsiz';
         break;
       case AwarenessLevel.red:
         badgeColor = const Color(0xFFEF4444); // Red
         badgeIcon = Icons.priority_high_rounded;
-        statusText = 'Risk';
+        statusText = 'Gözlenmedi';
         break;
       case AwarenessLevel.inconclusive:
         badgeColor = const Color(0xFF94A3B8); // Slate
         badgeIcon = Icons.help_outline_rounded;
-        statusText = 'Belirsiz';
+        statusText = 'Değerlendirilemedi';
         break;
     }
 

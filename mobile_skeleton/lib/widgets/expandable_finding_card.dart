@@ -46,10 +46,15 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
 
   IconData get _iconData {
     final code = widget.finding.code;
-    if (code == 'ONT-01') return Icons.hearing_rounded; // İsme tepki
-    if (code == 'ONT-02' || code == 'ONT-03') return Icons.visibility_rounded; // Ortak dikkat / göz teması
-    if (code == 'ONT-04' || code == 'ONT-05') return Icons.toys_rounded; // Oyuncak / repetitif
-    if (code == 'ONT-06') return Icons.sentiment_satisfied_alt_rounded; // Gülümseme
+    if (code == 'D01' || code == 'ONT-01') return Icons.hearing_rounded; // İsme tepki
+    if (code == 'D02' || code == 'ONT-02' || code == 'ONT-03') return Icons.visibility_rounded; // İşaret hedefi / ortak dikkat
+    if (code == 'D03') return Icons.touch_app_rounded; // İstemek için işaret etme
+    if (code == 'D04' || code == 'D05' || code == 'ONT-04' || code == 'ONT-05') return Icons.toys_rounded; // Oyun / nesne gösterme
+    if (code == 'D06') return Icons.front_hand_rounded; // Motor taklit (el çırpma)
+    if (code == 'D07' || code == 'ONT-06') return Icons.sentiment_satisfied_alt_rounded; // Karşılıklı gülümseme
+    if (code == 'D08') return Icons.record_voice_over_rounded; // Sözel yönerge
+    if (code == 'D09') return Icons.inventory_2_rounded; // Kaba nesne yerleştirme
+    if (code == 'D10') return Icons.draw_rounded; // Kalemle karalama
     return Icons.psychology_rounded;
   }
 

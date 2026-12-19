@@ -26,6 +26,7 @@ from .pose_tracker import (
     PoseTrackResult,
     detect_child_pointing_with_hand_model,
     extract_adult_window_poses,
+    extract_adult_windows_poses_batch,
     extract_child_crop_window_poses,
     observe_pointing_hand,
 )
@@ -842,11 +843,25 @@ def _d06_find_candidate_adult_windows(
     *,
     raised_min: float = 0.42,
     max_y_diff: float = 0.22,
+    min_coarse_peak_raised: float = 0.48,
 ) -> list[tuple[float, float, int, float]]:
-    """Kaba 6 FPS iskeletten yetişkinin iki elini simetrik kaldırdığı aday pencereleri çıkarır."""
+    """Kaba 6 FPS iskeletten yetişkinin iki elini simetrik ve göğüs hizasına kaldırdığı aday pencereleri çıkarır."""
     pfps = pose_tracks.sample_fps
     gap_f = max(1, int(round(0.6 * pfps)))
     cands: list[tuple[float, float, int, float]] = []
+
+    def _window_peak_raised(arr: np.ndarray, i0: int, i1: int) -> float:
+        best_r = -1.0
+        for k in arr[i0 : i1 + 1]:
+            if np.all(np.isfinite(k[[5, 6, 9, 10, 11, 12]])):
+                hip_y = float((k[11][1] + k[12][1]) / 2.0)
+                sh_y = float((k[5][1] + k[6][1]) / 2.0)
+                torso = max(1e-3, hip_y - sh_y)
+                r = (hip_y - max(float(k[9][1]), float(k[10][1]))) / torso
+                if r > best_r:
+                    best_r = r
+        return best_r
+
     for a_idx, arr in enumerate(pose_tracks.adults):
         gaps = [_d06_hand_gap(k, raised_min=raised_min, max_y_diff=max_y_diff) for k in arr]
         cur_s: Optional[int] = None
@@ -857,7 +872,12 @@ def _d06_find_candidate_adult_windows(
                     cur_s = i
                 elif last is not None and i - last > gap_f:
                     seg = [x for x in gaps[cur_s : last + 1] if np.isfinite(x)]
-                    if (last - cur_s + 1) / pfps >= 0.45 and seg and max(seg) >= 0.35:
+                    if (
+                        (last - cur_s + 1) / pfps >= 0.45
+                        and seg
+                        and max(seg) >= 0.35
+                        and _window_peak_raised(arr, cur_s, last) >= min_coarse_peak_raised
+                    ):
                         cands.append((
                             max(0.0, cur_s / pfps - 0.5),
                             last / pfps + 0.5,
@@ -868,7 +888,12 @@ def _d06_find_candidate_adult_windows(
                 last = i
         if cur_s is not None and last is not None:
             seg = [x for x in gaps[cur_s : last + 1] if np.isfinite(x)]
-            if (last - cur_s + 1) / pfps >= 0.45 and seg and max(seg) >= 0.35:
+            if (
+                (last - cur_s + 1) / pfps >= 0.45
+                and seg
+                and max(seg) >= 0.35
+                and _window_peak_raised(arr, cur_s, last) >= min_coarse_peak_raised
+            ):
                 cands.append((
                     max(0.0, cur_s / pfps - 0.5),
                     last / pfps + 0.5,
@@ -941,16 +966,15 @@ def evaluate_d06(
         cb = tracking.child_track.anchor_bbox
         child_xy = (0.5 * (cb[0] + cb[2]), 0.5 * (cb[1] + cb[3]))
         cands = _d06_find_candidate_adult_windows(pose_tracks)
-        for t0, t1, a_idx, ax in cands:
-            t_off, afps, a_arr = extract_adult_window_poses(
-                video_path,
-                pose_model_path,
-                ax,
-                t0,
-                min(tracking.duration_s, t1),
-                child_anchor_xy=child_xy,
-                target_fps=12.0,
-            )
+        batch_windows = [(t0, min(tracking.duration_s, t1), ax) for t0, t1, _, ax in cands]
+        batch_results = extract_adult_windows_poses_batch(
+            video_path,
+            pose_model_path,
+            batch_windows,
+            child_anchor_xy=child_xy,
+            target_fps=12.0,
+        )
+        for (_, _, a_idx, _), (t_off, afps, a_arr) in zip(cands, batch_results):
             if len(a_arr) < 4:
                 continue
             a_gaps = [_d06_hand_gap(k, raised_min=0.42, max_y_diff=0.22) for k in a_arr]
@@ -1177,8 +1201,11 @@ def evaluate_d08(
         diffs: list[tuple[float, float]] = []
 
         cap.set(cv2.CAP_PROP_POS_FRAMES, start_f)
-        for f_idx in range(start_f, end_f, step):
-            cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
+        for f_idx in range(start_f, end_f):
+            if (f_idx - start_f) % step != 0:
+                if not cap.grab():
+                    break
+                continue
             ok, frame = cap.read()
             if not ok:
                 break
