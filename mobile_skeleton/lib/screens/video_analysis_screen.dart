@@ -65,6 +65,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
   String? _customVideoName;
   File? _customVideoFile;
   bool _customAnalysisDone = false;
+  String _analysisStage = '';
   List<BehaviorFinding> _customFindings = [];
   String? _customSummary;
   AwarenessLevel _customLevel = AwarenessLevel.yellow;
@@ -649,12 +650,52 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         _openingVideo) {
       return;
     }
+    final videoDuration = controller!.value.duration;
+    if (videoDuration.inSeconds > 600) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Video çok uzun (${videoDuration.inSeconds} sn). En fazla 10 dakika (600 sn) uzunluğunda gözlem videoları analiz edilebilir.',
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    if (videoDuration.inSeconds > 0 && videoDuration.inSeconds < 3) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Video analiz için çok kısa. En az 3 saniyelik bir gözlem kaydı seçin.',
+          ),
+          backgroundColor: Color(0xFFD97706),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     final request = ++_analysisRequest;
     setState(() {
       _isAnalyzing = true;
+      _analysisStage = 'Video sunucuya yükleniyor...';
     });
     try {
-      final aiResult = await ServerApiService.analyzeVideo(file);
+      final aiResult = await ServerApiService.analyzeVideo(
+        file,
+        onStage: (stage) {
+          if (!mounted || request != _analysisRequest) return;
+          final label = switch (stage) {
+            'uploading' => 'Video sunucuya yükleniyor...',
+            'queued' => 'Analiz sıraya alındı...',
+            'analyzing_video' => 'Otonom yüz, ses ve davranış analizi yapılıyor...',
+            'evaluating_wp5' => 'Farkındalık göstergesi (Yeşil/Sarı/Kırmızı) hesaplanıyor...',
+            'generating_summary' => 'Türkçe özet açıklama hazırlanıyor...',
+            _ => 'Analiz işleniyor...',
+          };
+          setState(() => _analysisStage = label);
+        },
+      );
       if (!mounted ||
           request != _analysisRequest ||
           !identical(controller, _controller) ||
@@ -719,16 +760,17 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         _customLevel = overall;
         _customAnalysisDone = true;
         _isAnalyzing = false;
+        _analysisStage = '';
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Sunucu yanıtı alındı; içerik ve davranış doğruluğu incelenmedi.',
+            'Otonom analiz tamamlandı. Bu sonuç klinik tanı değildir.',
           ),
           behavior: SnackBarBehavior.floating,
         ),
       );
-    } catch (_) {
+    } catch (err) {
       if (!mounted ||
           request != _analysisRequest ||
           !identical(controller, _controller)) {
@@ -737,13 +779,18 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       setState(() {
         _isAnalyzing = false;
         _customAnalysisDone = false;
+        _analysisStage = '';
       });
+      final rawMsg = err.toString().replaceFirst('Exception: ', '').trim();
+      final displayMsg = rawMsg.isNotEmpty && rawMsg.length <= 260
+          ? rawMsg
+          : 'Analiz yanıtı alınamadı veya video gözlem analizine uygun değil.';
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Analiz yanıtı alınamadı veya beklenen biçimde değil. Örnek sonuç kullanılmadı.',
-          ),
+        SnackBar(
+          content: Text(displayMsg),
+          backgroundColor: const Color(0xFFDC2626),
           behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 6),
         ),
       );
     }
@@ -857,7 +904,12 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 (finding) => <String, dynamic>{
                   'timeSec': finding.startSec,
                   'label': '${finding.evidenceTimeframe} ${finding.name}',
-                  'color': const Color(0xFF64748B),
+                  'color': switch (finding.level) {
+                    AwarenessLevel.green => const Color(0xFF10B981),
+                    AwarenessLevel.yellow => const Color(0xFFD97706),
+                    AwarenessLevel.red => const Color(0xFFDC2626),
+                    AwarenessLevel.inconclusive => const Color(0xFF64748B),
+                  },
                 },
               )
               .toList()
@@ -894,65 +946,34 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (!widget.experimentalD01) ...[
-              Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Card(
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(color: AppColors.teal.withValues(alpha: 0.35), width: 1.2),
-                  ),
-                  child: ListTile(
-                    key: const ValueKey('open-d01-pilot-analysis'),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    leading: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.tealSoft,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(Icons.science_outlined, color: AppColors.teal, size: 22),
-                    ),
-                    title: const Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'D01 · İsme tepki için baş hareketi analizi',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.ink),
-                        ),
-                        AppStatusBadge(
-                          label: 'Aktif · GPU',
-                          background: AppColors.tealSoft,
-                          foreground: AppColors.teal,
-                        ),
-                      ],
-                    ),
-                    subtitle: const Padding(
-                      padding: EdgeInsets.only(top: 4),
-                      child: Text(
-                        'Ekip aracı · Kısa 24 FPS videoda yüz takibi, isteğe bağlı hedef ve çağrı işaretleri.',
-                        style: TextStyle(fontSize: 12, color: AppColors.inkMuted, height: 1.35),
-                      ),
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.teal),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => VideoAnalysisScreen(
-                          experimentalD01: true,
-                          pilotApi: widget.pilotApi,
-                          pickVideo: widget.pickVideo,
-                          initialPilotAccessKey: widget.initialPilotAccessKey,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
               const AppSectionHeader(
-                title: 'Video Önizleme ve Genel Alan',
-                subtitle: 'Galeriden video seçip önizleyebilirsiniz.',
+                title: 'Otonom Davranış Analizi',
+                subtitle:
+                    'Gözlem videosu seçin (en fazla 10 dk). Sistem çocuğu ve davranış anlarını otomatik tarar; Yeşil, Sarı veya Kırmızı farkındalık göstergesi üretir.',
+              ),
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    AppStatusBadge(
+                      label: 'Otomatik Çocuk Tespiti',
+                      background: AppColors.tealSoft,
+                      foreground: AppColors.teal,
+                    ),
+                    AppStatusBadge(
+                      label: 'Çoklu Davranış (D01–D10)',
+                      background: Color(0xFFE0F2FE),
+                      foreground: Color(0xFF0369A1),
+                    ),
+                    AppStatusBadge(
+                      label: 'Yeşil · Sarı · Kırmızı',
+                      background: Color(0xFFFEF3C7),
+                      foreground: Color(0xFFB45309),
+                    ),
+                  ],
+                ),
               ),
             ],
 
@@ -972,9 +993,19 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                     Icon(Icons.info_outline_rounded, size: 16, color: AppColors.inkSecondary),
                     SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        'Örnek video — analiz edilmedi.',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.inkSecondary, fontWeight: FontWeight.w500),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Örnek video — analiz edilmedi.',
+                            style: TextStyle(fontSize: 12.5, color: AppColors.inkSecondary, fontWeight: FontWeight.w600),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Analiz başlatmak için aşağıdan "Video seç" ile bir gözlem videosu yükleyin.',
+                            style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -1388,10 +1419,17 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                   ),
                 ),
               if (_isAnalyzing)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
-                    'İstek gönderildi. Sunucu bu ekranda aşama ilerlemesi bildirmiyor.',
+                    _analysisStage.isNotEmpty
+                        ? _analysisStage
+                        : 'Otonom video analizi çalışıyor...',
+                    style: const TextStyle(
+                      color: Color(0xFF334155),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
 
@@ -1401,8 +1439,8 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 const SizedBox(height: 16),
 
                 // AÇILIR-KAPANIR KANIT KARTLARI LİSTESİ (Expandable Accordion Cards)
-                Text(
-                  'Sunucu yanıtındaki davranışlar — doğrulanmadı',
+                const Text(
+                  'Tespit Edilen Davranış Bulguları',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 15,
@@ -1449,6 +1487,42 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                   ),
                 ),
               ),
+              const SizedBox(height: 16),
+              // GELİŞTİRİCİ / EKİP ARACI: Yalnız D01 pilotu (ana otonom analizden ayrı)
+              Card(
+                elevation: 0,
+                color: AppColors.surfaceMuted,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: AppColors.border),
+                ),
+                child: ListTile(
+                  key: const ValueKey('open-d01-pilot-analysis'),
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                  leading: const Icon(Icons.science_outlined, color: AppColors.inkMuted, size: 20),
+                  title: const Text(
+                    'Geliştirici Aracı · Yalnız D01 Baş Hareketi Pilotu',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: AppColors.inkSecondary),
+                  ),
+                  subtitle: const Text(
+                    'Elle hedef/çağrı işaretlemeli eski deney aracı',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.inkMuted, size: 18),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => VideoAnalysisScreen(
+                        experimentalD01: true,
+                        pilotApi: widget.pilotApi,
+                        pickVideo: widget.pickVideo,
+                        initialPilotAccessKey: widget.initialPilotAccessKey,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ],
         ),
@@ -1472,6 +1546,11 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       cardBg = const Color(0xFFFEF2F2);
       borderColor = const Color(0xFFFECACA);
       iconData = Icons.priority_high_rounded;
+    } else if (level == AwarenessLevel.inconclusive) {
+      cardColor = const Color(0xFF475569);
+      cardBg = const Color(0xFFF8FAFC);
+      borderColor = const Color(0xFFCBD5E1);
+      iconData = Icons.help_outline_rounded;
     }
 
     return Container(
@@ -1510,6 +1589,15 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
               height: 1.45,
             ),
           ),
+          const SizedBox(height: 8),
+          const Text(
+            'Not: Bu farkındalık göstergesi tıbbi veya klinik bir tanı değildir.',
+            style: TextStyle(
+              color: Color(0xFF64748B),
+              fontSize: 11.5,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
         ],
       ),
     );
@@ -1518,13 +1606,13 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
   String _friendlyResultTitle(AwarenessLevel level) {
     switch (level) {
       case AwarenessLevel.green:
-        return 'Gelişimsel Normlara Uygun (Risk Saptanmadı)';
+        return 'Yeşil — Belirgin Uyarı Göstergesi Gözlenmedi';
       case AwarenessLevel.yellow:
-        return 'Gelişimsel Takip Önerilir (Sınırda Tepki)';
+        return 'Sarı — Belirsiz veya İzlem Gerektiren Bulgular';
       case AwarenessLevel.red:
-        return 'Uzman Değerlendirmesi Önerilir (Klinik İnceleme)';
+        return 'Kırmızı — Uzman Değerlendirmesi Düşünülmeli';
       case AwarenessLevel.inconclusive:
-        return 'Yetersiz Görüntü (Yeniden Çekim Gerekli)';
+        return 'Değerlendirilemedi — Yeterli Görsel/Ses Kanıtı Yok';
     }
   }
 }

@@ -1,0 +1,210 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+
+const { evaluateAwarenessDecision } = require('../awareness_decision');
+const {
+  buildDeterministicSummary,
+  generateAwarenessSummary,
+  isSafeExplanation,
+} = require('../awareness_explainer');
+const { createApp } = require('../server');
+
+test('WP5 decision: all observed -> green', () => {
+  const decision = evaluateAwarenessDecision({
+    schema_version: 'video-analysis-1.0',
+    scene: { status: 'ok', child_id: 'child', adult_ids: ['adult_1'] },
+    findings: [
+      { code: 'D01', name: 'İsme Tepki Verme', status: 'observed', start_s: 3.0, end_s: 6.2, latency_s: 1.1 },
+      { code: 'D02', name: 'İşaret Edilen Hedefe Yönelme', status: 'observed', start_s: 31.0, end_s: 35.0, latency_s: 0.9 },
+    ],
+  });
+  assert.equal(decision.overallLevel, 'green');
+  assert.equal(decision.counts.observed, 2);
+  assert.equal(decision.findings[0].evidenceTimeframe, '00:03 – 00:06');
+  assert.equal(decision.findings[0].detected, true);
+  assert.match(decision.nonDiagnosticNotice, /tanı değildir/i);
+});
+
+test('WP5 decision: uncertain or partial not_assessable without red -> yellow', () => {
+  const decision = evaluateAwarenessDecision({
+    scene: { status: 'ok', child_id: 'child', adult_ids: ['adult_1'] },
+    findings: [
+      { code: 'D01', name: 'İsme Tepki Verme', status: 'observed', start_s: 3.0, end_s: 6.0 },
+      { code: 'D08', name: 'Sözel Yönergeyi Yerine Getirme', status: 'uncertain', start_s: 69.0, end_s: 79.0 },
+    ],
+  });
+  assert.equal(decision.overallLevel, 'yellow');
+  assert.equal(decision.counts.uncertain, 1);
+});
+
+test('WP5 decision: any not_observed -> red with specialist guidance', () => {
+  const decision = evaluateAwarenessDecision({
+    scene: { status: 'ok', child_id: 'child', adult_ids: ['adult_1'] },
+    findings: [
+      { code: 'D01', name: 'İsme Tepki Verme', status: 'not_observed', start_s: 3.0, end_s: 13.0 },
+      { code: 'D10', name: 'Kalemle Karalama Yapma', status: 'observed', start_s: 51.0, end_s: 59.0 },
+    ],
+  });
+  assert.equal(decision.overallLevel, 'red');
+  assert.equal(decision.findings[0].level, 'red');
+  assert.match(decision.guidance, /Çocuk ve Ergen Psikiyatrisi/i);
+});
+
+test('WP5 decision: no assessable findings or ambiguous scene -> inconclusive (never fake green)', () => {
+  const decision = evaluateAwarenessDecision({
+    scene: { status: 'ambiguous_roles', child_id: null, adult_ids: [] },
+    findings: [
+      { code: 'D01', name: 'İsme Tepki Verme', status: 'not_assessable', start_s: 3.0, end_s: 13.0 },
+    ],
+  });
+  assert.equal(decision.overallLevel, 'inconclusive');
+});
+
+test('WP5 explainer rejects diagnostic claims and falls back safely', async () => {
+  const decision = evaluateAwarenessDecision({
+    scene: { status: 'ok', child_id: 'child', adult_ids: ['adult_1'] },
+    findings: [{ code: 'D01', name: 'İsme Tepki Verme', status: 'not_observed', start_s: 3.0, end_s: 13.0 }],
+  });
+
+  assert.equal(isSafeExplanation('Bu çocukta otizm vardır ve kesin tanı konmuştur.'), false);
+
+  const unsafeRes = await generateAwarenessSummary(decision, {
+    generateTextFn: async () => 'Bu videoya göre çocukta otizm vardır, acil tedavi gerekir.',
+  });
+  assert.equal(unsafeRes.source, 'deterministic_safety_fallback');
+  assert.equal(unsafeRes.summary, buildDeterministicSummary(decision));
+
+  const safeRes = await generateAwarenessSummary(decision, {
+    generateTextFn: async () =>
+      'Bu kısa kayıtta 00:03–00:13 aralığında isme tepki gözlenmemiştir. Bu sonuç tıbbi bir tanı değildir; uzman değerlendirmesi için çocuk sağlığı uzmanına danışabilirsiniz.',
+  });
+  assert.equal(safeRes.source, 'llm');
+});
+
+test('Autonomous /api/analysis/jobs runs end-to-end without manual ROI', async () => {
+  const app = createApp({
+    env: { BACKEND_MODE: 'development' },
+    autonomousAnalysis: {
+      runner: async () => ({
+        schema_version: 'video-analysis-1.0',
+        video: { path: 'mert.mp4', width: 854, height: 480, fps: 24, duration_s: 89.92 },
+        scene: { status: 'ok', role_reason: 'auto', child_id: 'child', adult_ids: ['adult_1'], tracks: [] },
+        speech: { status: 'ok', word_count: 5, stimuli: [], words: [] },
+        findings: [
+          { code: 'D01', name: 'İsme Tepki Verme', status: 'observed', start_s: 3.0, end_s: 6.0, latency_s: 1.0, explanation: 'Döndü' },
+        ],
+        timings_s: { total_s: 1.2 },
+      }),
+    },
+  });
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const form = new FormData();
+    form.append('video', new Blob([Buffer.from('fake-mp4-bytes')], { type: 'video/mp4' }), 'sample.mp4');
+
+    const postRes = await fetch(`${baseUrl}/api/analysis/jobs`, { method: 'POST', body: form });
+    assert.equal(postRes.status, 202);
+    const created = await postRes.json();
+    assert.ok(created.jobId);
+
+    // Poll until completed
+    let statusBody = created;
+    for (let i = 0; i < 20 && statusBody.status !== 'completed'; i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      const sRes = await fetch(`${baseUrl}/api/analysis/jobs/${created.jobId}`);
+      statusBody = await sRes.json();
+    }
+    assert.equal(statusBody.status, 'completed');
+
+    const resResp = await fetch(`${baseUrl}/api/analysis/jobs/${created.jobId}/result`);
+    assert.equal(resResp.status, 200);
+    const body = await resResp.json();
+    assert.equal(body.schemaVersion, 'wp5-awareness-1.0');
+    assert.equal(body.overallLevel, 'green');
+    assert.equal(body.findings.length, 1);
+    assert.equal(body.findings[0].code, 'D01');
+    assert.ok(body.summary.length > 30);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Autonomous /api/analysis/jobs rejects >600s MP4 immediately with HTTP 422', async () => {
+  const { mp4 } = require('./mp4_fixture');
+  let runnerCalled = false;
+  const app = createApp({
+    env: { BACKEND_MODE: 'development' },
+    autonomousAnalysis: {
+      runner: async () => {
+        runnerCalled = true;
+        return {};
+      },
+    },
+  });
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  try {
+    const form = new FormData();
+    const longMp4 = mp4({ seconds: 650 });
+    form.append('video', new Blob([longMp4], { type: 'video/mp4' }), 'too_long.mp4');
+
+    const res = await fetch(`http://127.0.0.1:${port}/api/analysis/jobs`, { method: 'POST', body: form });
+    assert.equal(res.status, 422);
+    const body = await res.json();
+    assert.equal(body.code, 'video_too_long');
+    assert.equal(runnerCalled, false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Autonomous /api/analysis/jobs fails cleanly with Turkish warning for random non-observation video', async () => {
+  const app = createApp({
+    env: { BACKEND_MODE: 'development' },
+    autonomousAnalysis: {
+      runner: async () => ({
+        schema_version: 'video-analysis-1.0',
+        validation: {
+          valid: false,
+          code: 'no_face_detected',
+          message: 'Yüklenen videoda analiz edilebilir bir insan veya çocuk yüzü tespit edilemedi.',
+          metrics: {},
+        },
+        findings: [],
+      }),
+    },
+  });
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  try {
+    const form = new FormData();
+    form.append('video', new Blob([Buffer.from('random-clip')], { type: 'video/mp4' }), 'random.mp4');
+    const postRes = await fetch(`http://127.0.0.1:${port}/api/analysis/jobs`, { method: 'POST', body: form });
+    assert.equal(postRes.status, 202);
+    const { jobId } = await postRes.json();
+
+    let statusBody = { status: 'queued' };
+    for (let i = 0; i < 20 && statusBody.status !== 'failed'; i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      const sRes = await fetch(`http://127.0.0.1:${port}/api/analysis/jobs/${jobId}`);
+      statusBody = await sRes.json();
+    }
+    assert.equal(statusBody.status, 'failed');
+    assert.equal(statusBody.code, 'no_face_detected');
+    assert.match(statusBody.error, /yüzü tespit edilemedi/i);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

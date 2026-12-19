@@ -168,30 +168,71 @@ class ServerApiService {
     }
   }
 
-  /// Seçilen videoyu sunucuya gönderip Gemini Vision ile analiz ettirir
-  static Future<Map<String, dynamic>> analyzeVideo(File videoFile) async {
+  /// Seçilen 2-3 dk videoyu elle yüz/zaman seçimi olmadan otonom analiz hattına
+  /// (/api/analysis/jobs) gönderir, iş tamamlanana kadar izler ve WP5
+  /// (yeşil/sarı/kırmızı farkındalık göstergesi + zaman damgalı bulgular) sonucunu döndürür.
+  static Future<Map<String, dynamic>> analyzeVideo(
+    File videoFile, {
+    String? childName,
+    void Function(String stage)? onStage,
+    Duration pollInterval = const Duration(seconds: 2),
+    Duration maxWait = const Duration(minutes: 10),
+  }) async {
     final request = http.MultipartRequest(
       'POST',
-      Uri.parse('$baseUrl/api/analyze-video'),
+      Uri.parse('$baseUrl/api/analysis/jobs'),
     );
-
+    if (childName != null && childName.trim().isNotEmpty) {
+      request.fields['childName'] = childName.trim();
+    }
     request.files.add(
       await http.MultipartFile.fromPath('video', videoFile.path),
     );
 
+    onStage?.call('uploading');
     final streamedResponse = await request.send().timeout(const Duration(minutes: 2));
-    final response = await http.Response.fromStream(streamedResponse);
+    final createResponse = await http.Response.fromStream(streamedResponse);
 
-    if (response.statusCode == 200) {
-      final data = jsonDecode(utf8.decode(response.bodyBytes));
-      if (data['success'] == true) {
-        return data['data'] as Map<String, dynamic>;
-      } else {
-        throw Exception(data['error'] ?? 'Video analiz hatası');
-      }
-    } else {
-      final errBody = jsonDecode(utf8.decode(response.bodyBytes));
-      throw Exception(errBody['error'] ?? 'Sunucu hatası: ${response.statusCode}');
+    if (createResponse.statusCode != 202 && createResponse.statusCode != 200) {
+      final errBody = jsonDecode(utf8.decode(createResponse.bodyBytes));
+      throw Exception(errBody['error'] ?? 'Analiz başlatılamadı (HTTP ${createResponse.statusCode})');
     }
+
+    final created = jsonDecode(utf8.decode(createResponse.bodyBytes)) as Map<String, dynamic>;
+    final jobId = created['jobId']?.toString();
+    if (jobId == null || jobId.isEmpty) {
+      throw Exception('Sunucu analiz iş kimliği döndürmedi.');
+    }
+
+    final deadline = DateTime.now().add(maxWait);
+    while (DateTime.now().isBefore(deadline)) {
+      await Future.delayed(pollInterval);
+      final statusRes = await http
+          .get(Uri.parse('$baseUrl/api/analysis/jobs/$jobId'))
+          .timeout(const Duration(seconds: 20));
+      if (statusRes.statusCode != 200) {
+        final errBody = jsonDecode(utf8.decode(statusRes.bodyBytes));
+        throw Exception(errBody['error'] ?? 'Analiz durumu alınamadı (HTTP ${statusRes.statusCode})');
+      }
+      final statusJson = jsonDecode(utf8.decode(statusRes.bodyBytes)) as Map<String, dynamic>;
+      final status = statusJson['status']?.toString() ?? '';
+      onStage?.call(statusJson['stage']?.toString() ?? status);
+
+      if (status == 'completed') {
+        final resultRes = await http
+            .get(Uri.parse('$baseUrl/api/analysis/jobs/$jobId/result'))
+            .timeout(const Duration(seconds: 30));
+        if (resultRes.statusCode != 200) {
+          final errBody = jsonDecode(utf8.decode(resultRes.bodyBytes));
+          throw Exception(errBody['error'] ?? 'Analiz sonucu okunamadı (HTTP ${resultRes.statusCode})');
+        }
+        return jsonDecode(utf8.decode(resultRes.bodyBytes)) as Map<String, dynamic>;
+      }
+      if (status == 'failed' || status == 'cancelled') {
+        throw Exception(statusJson['error'] ?? 'Video analizi tamamlanamadı ($status).');
+      }
+    }
+
+    throw Exception('Otonom video analizi zaman aşımına uğradı.');
   }
 }

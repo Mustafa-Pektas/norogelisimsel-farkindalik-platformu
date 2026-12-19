@@ -14,19 +14,23 @@ const { generateText, generateTextWithUsage } = require('./gemini_text');
 const { createScenarioInputHandler, defaultCardsPath } = require('./scenario_input_generation');
 const { createGenerationCapacity } = require('./generation_capacity');
 const { createPilotJobs } = require('./d01_pilot_jobs');
+const { createAutonomousAnalysisJobs } = require('./autonomous_analysis_jobs');
 const retriever = require('./rag/retriever');
 const { validateFSMContinuity } = require('./validators/fsm_validator');
 const benchmarkService = require('./services/benchmark_service');
 const { installVideoProduction } = require('./video_production');
 
 function createApp({ env = process.env, generate = generateTextWithUsage, genAI: injectedGenAI, generationTimers,
-  reportMeasurement, pilotD01 } = {}) {
+  reportMeasurement, pilotD01, autonomousAnalysis } = {}) {
 const pilotEnabled = env.PILOT_D01_ENABLED === 'true';
 const mode = env.BACKEND_MODE || 'development';
 if (!['development', 'deployment'].includes(mode)) {
   throw new Error('BACKEND_MODE development veya deployment olmalıdır.');
 }
 const deployment = mode === 'deployment';
+const autonomousEnabled = deployment
+  ? env.AUTONOMOUS_ANALYSIS_ENABLED === 'true'
+  : env.AUTONOMOUS_ANALYSIS_ENABLED !== 'false';
 // Development varsayılan olarak sınırsızdır; GENERATION_QUEUE_MAX açıkça verilirse (ör. herkese açık
 // development sunucusu) kapasite + kuyruk orada da devreye girer.
 const capacity = deployment || env.GENERATION_QUEUE_MAX !== undefined ? createGenerationCapacity(env.GENERATION_MAX_CONCURRENT, {
@@ -57,7 +61,11 @@ if (deployment) {
         ['POST', 'OPTIONS'].includes(req.method)) || (pilotEnabled &&
         ((req.path === '/api/pilot-d01/jobs' && ['POST', 'OPTIONS'].includes(req.method)) ||
         (/^\/api\/pilot-d01\/jobs\/[^/]+$/.test(req.path) && ['GET', 'DELETE', 'OPTIONS'].includes(req.method)) ||
-        (/^\/api\/pilot-d01\/jobs\/[^/]+\/result$/.test(req.path) && ['GET', 'OPTIONS'].includes(req.method))));
+        (/^\/api\/pilot-d01\/jobs\/[^/]+\/result$/.test(req.path) && ['GET', 'OPTIONS'].includes(req.method)))) ||
+      (autonomousEnabled &&
+        ((req.path === '/api/analysis/jobs' && ['POST', 'OPTIONS'].includes(req.method)) ||
+        (/^\/api\/analysis\/jobs\/[^/]+$/.test(req.path) && ['GET', 'DELETE', 'OPTIONS'].includes(req.method)) ||
+        (/^\/api\/analysis\/jobs\/[^/]+\/result$/.test(req.path) && ['GET', 'OPTIONS'].includes(req.method))));
     if (!allowed) return res.status(404).json({ success: false, error: 'Endpoint bu çalışma modunda açık değil.' });
     next();
   });
@@ -99,6 +107,13 @@ const rawKey = (env.GEMINI_API_KEY || '').trim();
 const apiKey = rawKey.replace(/^["']|["']$/g, '').trim();
 const hasApiKey = Boolean(apiKey && !apiKey.includes('BURAYA_GEMINI') && apiKey.length > 15);
 const genAI = injectedGenAI ?? (hasApiKey ? new GoogleGenerativeAI(apiKey) : null);
+if (autonomousEnabled) {
+  app.locals.autonomousAnalysis = createAutonomousAnalysisJobs(env, {
+    genAI,
+    ...(autonomousAnalysis || {}),
+  });
+  app.locals.autonomousAnalysis.install(app);
+}
 
 // ==========================================
 // 1. SAĞLIK KONTROLÜ (HEALTH CHECK)

@@ -1,0 +1,363 @@
+/**
+ * Otonom 2-3 dk Video Analizi İş Yöneticisi (/api/analysis/jobs).
+ *
+ * Elle yüz/ROI veya manuel davranış zamanı gerektirmeden tek MP4 yüklemesi alır,
+ * arka planda `research/analysis/analyze_video.py` çalıştırır, sonucu WP5 Karar
+ * Motoru (Yeşil/Sarı/Kırmızı) ve LLM Açıklama Katmanı ile birleştirip sunar.
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { randomUUID } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const multer = require('multer');
+
+const { evaluateAwarenessDecision } = require('./awareness_decision');
+const { generateAwarenessSummary } = require('./awareness_explainer');
+const { mp4DurationSeconds } = require('./video_duration');
+
+const JOB_ID_RE = /^[a-f0-9-]{36}$/;
+const MAX_UPLOAD_BYTES = 150 * 1024 * 1024; // 150 MB (2-3 dk 480p-720p MP4)
+const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000; // 10 dk
+const DEFAULT_MAX_VIDEO_SECONDS = 600; // 10 dakika
+const DEFAULT_MIN_VIDEO_SECONDS = 3;
+
+function resolveFirstExisting(candidates) {
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p;
+  }
+  return '';
+}
+
+function defaultRuntimeConfig(env = process.env) {
+  const repoParent = path.resolve(__dirname, '..', '..');
+  const pythonExe = resolveFirstExisting([
+    env.ANALYSIS_PYTHON,
+    env.PILOT_D01_FAST_PYTHON,
+    path.join(repoParent, 'calisma', 'venv_d01_audio_20261108_01', 'Scripts', 'python.exe'),
+  ]);
+  const faceModel = resolveFirstExisting([
+    env.ANALYSIS_FACE_MODEL,
+    env.PILOT_D01_FACE_MODEL,
+    path.join(repoParent, 'calisma', 'Video Analizinin Feasibility Testi', 'face_landmarker.task'),
+  ]);
+  const whisperModel = resolveFirstExisting([
+    env.ANALYSIS_WHISPER_MODEL,
+    env.PILOT_D01_AUDIO_MODEL,
+    path.join(repoParent, 'calisma', 'models', 'd01_faster_whisper_small'),
+  ]);
+  return {
+    pythonExe,
+    faceModel,
+    whisperModel,
+    scriptPath: path.resolve(__dirname, '..', 'research', 'analysis', 'analyze_video.py'),
+    workRoot: env.ANALYSIS_WORK_ROOT || path.join(os.tmpdir(), 'norogelisim-autonomous-analysis'),
+    timeoutMs: Number(env.ANALYSIS_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
+    maxVideoSeconds: Number(env.ANALYSIS_MAX_VIDEO_SECONDS) || DEFAULT_MAX_VIDEO_SECONDS,
+    minVideoSeconds: DEFAULT_MIN_VIDEO_SECONDS,
+  };
+}
+
+function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generateTextFn = null, runner = null } = {}) {
+  const cfg = defaultRuntimeConfig(env);
+  fs.mkdirSync(cfg.workRoot, { recursive: true });
+
+  const jobs = new Map();
+  let activeJobId = null;
+
+  function publicStatus(job) {
+    return {
+      jobId: job.jobId,
+      status: job.status,
+      stage: job.stage,
+      createdAt: job.createdAt,
+      updatedAt: job.updatedAt,
+      error: job.error || null,
+      code: job.code || null,
+    };
+  }
+
+  function runPythonCli(job) {
+    return new Promise((resolve, reject) => {
+      if (!cfg.pythonExe || !cfg.faceModel || !fs.existsSync(cfg.scriptPath)) {
+        const err = new Error('Otonom analiz çalışma ortamı veya yerel face_landmarker.task bulunamadı.');
+        err.code = 'analysis_not_configured';
+        return reject(err);
+      }
+
+      const args = [
+        '-X', 'utf8', '-B', cfg.scriptPath,
+        '--video', job.videoPath,
+        '--face-model', cfg.faceModel,
+        '--max-duration-s', String(cfg.maxVideoSeconds),
+        '--output', job.rawResultPath,
+      ];
+      if (cfg.whisperModel) {
+        args.push('--whisper-model', cfg.whisperModel);
+      }
+      if (job.childName) {
+        args.push('--child-name', job.childName);
+      }
+
+      const child = spawn(cfg.pythonExe, args, {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      job.child = child;
+
+      let stderr = '';
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk.toString('utf8').slice(0, 4000);
+      });
+
+      const timer = setTimeout(() => {
+        if (job.status === 'running') {
+          job.timedOut = true;
+          try { child.kill(); } catch { /* ignore */ }
+        }
+      }, cfg.timeoutMs);
+      timer.unref?.();
+
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        job.child = null;
+        if (job.cancelled) {
+          const err = new Error('Analiz kullanıcı tarafından iptal edildi.');
+          err.code = 'cancelled';
+          return reject(err);
+        }
+        if (job.timedOut) {
+          const err = new Error('Otonom analiz zaman aşımına uğradı.');
+          err.code = 'analysis_timeout';
+          return reject(err);
+        }
+        if (code !== 0 || !fs.existsSync(job.rawResultPath)) {
+          const err = new Error(`Analiz betiği başarısız oldu (kod=${code}): ${stderr.slice(-400)}`);
+          err.code = 'analysis_failed';
+          return reject(err);
+        }
+        try {
+          const raw = JSON.parse(fs.readFileSync(job.rawResultPath, 'utf8'));
+          resolve(raw);
+        } catch (parseErr) {
+          parseErr.code = 'invalid_analysis_output';
+          reject(parseErr);
+        }
+      });
+    });
+  }
+
+  async function executeJob(job) {
+    job.status = 'running';
+    job.stage = 'analyzing_video';
+    job.updatedAt = new Date().toISOString();
+    try {
+      const rawAnalysis = runner
+        ? await runner({ videoPath: job.videoPath, childName: job.childName, jobId: job.jobId })
+        : await runPythonCli(job);
+
+      if (job.cancelled) return;
+
+      // Rastgele / gözlem-dışı / çok uzun video ön-doğrulama reddi
+      if (rawAnalysis && rawAnalysis.validation && rawAnalysis.validation.valid === false) {
+        const err = new Error(
+          rawAnalysis.validation.message ||
+            'Yüklenen video uygun bir davranış gözlem videosu değil.',
+        );
+        err.code = rawAnalysis.validation.code || 'not_observation_video';
+        throw err;
+      }
+
+      job.stage = 'evaluating_wp5';
+      job.updatedAt = new Date().toISOString();
+      const decision = evaluateAwarenessDecision(rawAnalysis);
+
+      job.stage = 'generating_summary';
+      job.updatedAt = new Date().toISOString();
+      const explained = await generateAwarenessSummary(decision, { genAI, generateTextFn });
+
+      if (job.cancelled) return;
+
+      job.result = {
+        ...decision,
+        summary: explained.summary,
+        summarySource: explained.source,
+        speech: rawAnalysis.speech || null,
+        limitations: rawAnalysis.limitations || [],
+      };
+      job.status = 'completed';
+      job.stage = 'completed';
+      job.updatedAt = new Date().toISOString();
+    } catch (err) {
+      if (!job.cancelled) {
+        job.status = 'failed';
+        job.stage = 'failed';
+        job.code = err.code || 'analysis_failed';
+        job.error = err.message || 'Analiz tamamlanamadı.';
+        job.updatedAt = new Date().toISOString();
+      }
+    } finally {
+      if (activeJobId === job.jobId) activeJobId = null;
+      // Yüklenen geçici video dosyasını analiz bitince temizle (mahremiyet / disk)
+      try {
+        if (job.videoPath && fs.existsSync(job.videoPath)) fs.unlinkSync(job.videoPath);
+      } catch { /* ignore */ }
+    }
+  }
+
+  function install(app) {
+    const upload = multer({
+      storage: multer.diskStorage({
+        destination(req, file, cb) {
+          const dir = path.join(cfg.workRoot, req.analysisJobId);
+          fs.mkdirSync(dir, { recursive: true });
+          cb(null, dir);
+        },
+        filename(req, file, cb) {
+          const ext = path.extname(file.originalname || '.mp4').toLowerCase();
+          const safeExt = ['.mp4', '.mov', '.mkv', '.webm'].includes(ext) ? ext : '.mp4';
+          cb(null, `input${safeExt}`);
+        },
+      }),
+      limits: { fileSize: MAX_UPLOAD_BYTES },
+    });
+
+    app.post(
+      '/api/analysis/jobs',
+      (req, res, next) => {
+        if (activeJobId) {
+          return res.status(429).json({
+            code: 'analysis_busy',
+            error: 'Şu anda başka bir video analizi çalışıyor. Lütfen tamamlanmasını bekleyin.',
+          });
+        }
+        req.analysisJobId = randomUUID();
+        activeJobId = req.analysisJobId;
+        next();
+      },
+      (req, res, next) => {
+        upload.single('video')(req, res, (err) => {
+          if (err) {
+            if (activeJobId === req.analysisJobId) activeJobId = null;
+            const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+            return res.status(status).json({
+              code: err.code === 'LIMIT_FILE_SIZE' ? 'video_too_large' : 'upload_failed',
+              error: err.message || 'Video yüklenemedi.',
+            });
+          }
+          next();
+        });
+      },
+      (req, res) => {
+        if (!req.file) {
+          if (activeJobId === req.analysisJobId) activeJobId = null;
+          return res.status(400).json({ code: 'video_required', error: 'Analiz için video dosyası gerekli.' });
+        }
+
+        // Hızlı MP4 başlık süre kontrolü (Python/model başlatmadan önce uzun videoyu reddet)
+        const probedDuration = mp4DurationSeconds(req.file.path);
+        if (probedDuration !== null && probedDuration > cfg.maxVideoSeconds) {
+          try { fs.unlinkSync(req.file.path); } catch { /* ignore */ }
+          if (activeJobId === req.analysisJobId) activeJobId = null;
+          const maxMin = (cfg.maxVideoSeconds / 60).toFixed(1).replace('.0', '');
+          return res.status(422).json({
+            code: 'video_too_long',
+            durationSeconds: Number(probedDuration.toFixed(2)),
+            maxVideoSeconds: cfg.maxVideoSeconds,
+            error: `Video çok uzun (${Math.round(probedDuration)} sn). En fazla ${cfg.maxVideoSeconds} saniye (${maxMin} dakika) uzunluğunda gözlem videoları yüklenebilir.`,
+          });
+        }
+        if (probedDuration !== null && probedDuration < cfg.minVideoSeconds) {
+          try { fs.unlinkSync(req.file.path); } catch { /* ignore */ }
+          if (activeJobId === req.analysisJobId) activeJobId = null;
+          return res.status(422).json({
+            code: 'video_too_short',
+            durationSeconds: Number(probedDuration.toFixed(2)),
+            error: `Video analiz için çok kısa (${probedDuration.toFixed(1)} sn). En az ${cfg.minVideoSeconds} saniyelik kayıt gereklidir.`,
+          });
+        }
+
+        const jobId = req.analysisJobId;
+        const jobDir = path.join(cfg.workRoot, jobId);
+        const now = new Date().toISOString();
+        const childName = typeof req.body?.childName === 'string' && req.body.childName.trim()
+          ? req.body.childName.trim().slice(0, 40)
+          : null;
+
+        const job = {
+          jobId,
+          status: 'queued',
+          stage: 'queued',
+          createdAt: now,
+          updatedAt: now,
+          videoPath: req.file.path,
+          rawResultPath: path.join(jobDir, 'raw_analysis.json'),
+          childName,
+          cancelled: false,
+          timedOut: false,
+          child: null,
+          result: null,
+          error: null,
+          code: null,
+        };
+        jobs.set(jobId, job);
+        setImmediate(() => executeJob(job));
+        return res.status(202).json(publicStatus(job));
+      },
+    );
+
+    app.get('/api/analysis/jobs/:id', (req, res) => {
+      if (!JOB_ID_RE.test(req.params.id) || !jobs.has(req.params.id)) {
+        return res.status(404).json({ code: 'job_not_found', error: 'Analiz işi bulunamadı.' });
+      }
+      return res.json(publicStatus(jobs.get(req.params.id)));
+    });
+
+    app.get('/api/analysis/jobs/:id/result', (req, res) => {
+      if (!JOB_ID_RE.test(req.params.id) || !jobs.has(req.params.id)) {
+        return res.status(404).json({ code: 'job_not_found', error: 'Analiz işi bulunamadı.' });
+      }
+      const job = jobs.get(req.params.id);
+      if (job.status !== 'completed' || !job.result) {
+        return res.status(409).json({
+          code: 'job_not_completed',
+          status: job.status,
+          error: job.error || 'Analiz henüz tamamlanmadı.',
+        });
+      }
+      return res.json(job.result);
+    });
+
+    app.delete('/api/analysis/jobs/:id', (req, res) => {
+      if (!JOB_ID_RE.test(req.params.id) || !jobs.has(req.params.id)) {
+        return res.status(404).json({ code: 'job_not_found', error: 'Analiz işi bulunamadı.' });
+      }
+      const job = jobs.get(req.params.id);
+      if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
+        return res.status(409).json({ code: 'job_already_terminal', status: job.status });
+      }
+      job.cancelled = true;
+      job.status = 'cancelled';
+      job.stage = 'cancelled';
+      job.updatedAt = new Date().toISOString();
+      if (job.child) {
+        try { job.child.kill(); } catch { /* ignore */ }
+      }
+      if (activeJobId === job.jobId) activeJobId = null;
+      return res.status(202).json(publicStatus(job));
+    });
+  }
+
+  return { install, cfg };
+}
+
+module.exports = {
+  createAutonomousAnalysisJobs,
+  defaultRuntimeConfig,
+};

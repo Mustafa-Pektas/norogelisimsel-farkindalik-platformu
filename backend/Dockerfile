@@ -16,7 +16,8 @@ COPY --chown=node:node server.js gemini_text.js scenario_input_generation.js \
   scenario_age_group.js delta_t.js d01_fast_result.js video_duration.js \
   video_production.js video_fal_provider.js video_media.js video_runtime.js video_inspection.js guided_video.js video_staging.js video_scene_layout.js video_audio_probe.py \
   scenario_action_contract.js scenario_action_duration.js scenario_staged_generation.js \
-  scenario_events.js d01_worker_transport.js ./
+  scenario_events.js d01_worker_transport.js \
+  awareness_decision.js awareness_explainer.js autonomous_analysis_jobs.js ./
 COPY --chown=node:node validators/ ./validators/
 COPY --chown=node:node rag/ ./rag/
 COPY --chown=node:node services/ ./services/

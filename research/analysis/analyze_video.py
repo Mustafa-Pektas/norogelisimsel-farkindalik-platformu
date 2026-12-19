@@ -1,0 +1,274 @@
+"""Tek komutlu otonom 2-3 dk video davranış analizi orkestratörü.
+
+Kullanım:
+    python research/analysis/analyze_video.py --video VIDEO.mp4 \
+        --face-model face_landmarker.task --whisper-model WHISPER_DIR \
+        --output result.json [--child-name Mert] [--sample-fps 4.0]
+
+Elle yüz/ROI seçimi ve manuel davranış zamanlaması gerektirmez.
+Çıktı şeması: video-analysis-1.0
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import time
+from typing import Any, Optional
+
+# Hem `python -m research.analysis.analyze_video` hem doğrudan betik çağrısını destekle
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from research.analysis.audio_events import SpeechStimulus, extract_speech_events
+from research.analysis.evaluators import (
+    CardFinding,
+    evaluate_d01,
+    evaluate_d02,
+    evaluate_d07,
+    evaluate_d08,
+    evaluate_d10,
+)
+from research.analysis.person_tracker import track_scene_faces
+from research.analysis.video_validator import (
+    DEFAULT_MAX_DURATION_S,
+    check_observation_relevance,
+    check_post_analysis_relevance,
+    check_video_preflight,
+)
+from research.analysis.visual_review import build_review_contact_sheet
+
+
+SCHEMA_VERSION = "video-analysis-1.0"
+
+
+def run_autonomous_analysis(
+    video_path: str | Path,
+    face_model_path: str | Path,
+    whisper_model_dir: Optional[str | Path] = None,
+    *,
+    child_name: Optional[str] = None,
+    sample_fps: float = 4.0,
+    asr_device: str = "cpu",
+    max_duration_s: float = DEFAULT_MAX_DURATION_S,
+    review_sheet_path: Optional[str | Path] = None,
+) -> dict[str, Any]:
+    """Tam otonom analiz hattını (ön doğrulama + kişi/yüz takibi + ASR + kart değerlendirme) çalıştırır."""
+    t0 = time.perf_counter()
+
+    # 0) Süre, çözünürlük ve sabit kamera ön-doğrulaması
+    preflight = check_video_preflight(video_path, max_duration_s=max_duration_s)
+    if not preflight.valid:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "validation": preflight.to_dict(),
+            "video": {
+                "path": str(Path(video_path).name),
+                "width": preflight.metrics.get("width", 0),
+                "height": preflight.metrics.get("height", 0),
+                "fps": preflight.metrics.get("fps", 0.0),
+                "duration_s": preflight.metrics.get("duration_s", 0.0),
+            },
+            "scene": {"status": preflight.code, "role_reason": preflight.message, "tracks": []},
+            "speech": {"status": "skipped", "word_count": 0, "stimuli": [], "words": []},
+            "findings": [],
+            "timings_s": {"total_s": round(time.perf_counter() - t0, 2)},
+            "limitations": [preflight.message],
+        }
+
+    t_track0 = time.perf_counter()
+    tracking = track_scene_faces(
+        video_path,
+        face_model_path,
+        sample_fps=sample_fps,
+    )
+    track_s = time.perf_counter() - t_track0
+
+    # 1) Gözlem videosu uygunluk doğrulaması (yüz yok / selfie / rastgele klip kontrolü)
+    relevance = check_observation_relevance(tracking)
+    if not relevance.valid:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "validation": relevance.to_dict(),
+            "video": {
+                "path": str(Path(video_path).name),
+                "width": tracking.video_width,
+                "height": tracking.video_height,
+                "fps": round(tracking.fps, 3),
+                "duration_s": round(tracking.duration_s, 3),
+            },
+            "scene": tracking.summary(),
+            "speech": {"status": "skipped", "word_count": 0, "stimuli": [], "words": []},
+            "findings": [],
+            "timings_s": {
+                "total_s": round(time.perf_counter() - t0, 2),
+                "tracking_s": round(track_s, 2),
+            },
+            "limitations": [relevance.message],
+        }
+
+    t_asr0 = time.perf_counter()
+    if whisper_model_dir:
+        speech = extract_speech_events(
+            video_path,
+            whisper_model_dir,
+            duration_s=tracking.duration_s,
+            child_name=child_name,
+            device=asr_device,
+        )
+    else:
+        speech = {"status": "skipped", "reason": "Whisper modeli verilmedi.", "words": [], "stimuli": []}
+    asr_s = time.perf_counter() - t_asr0
+
+    stimuli = [
+        SpeechStimulus(
+            card_id=s["card_id"],
+            start_s=float(s["start_s"]),
+            end_s=float(s["end_s"]),
+            text=str(s["text"]),
+            confidence=float(s["confidence"]),
+            source=str(s.get("source", "automatic_asr")),
+        )
+        for s in speech.get("stimuli", [])
+    ]
+
+    t_eval0 = time.perf_counter()
+    findings: list[CardFinding] = []
+    for cand in (
+        evaluate_d01(tracking, stimuli),
+        evaluate_d02(tracking, stimuli),
+        evaluate_d07(tracking),
+        evaluate_d08(video_path, tracking, stimuli),
+        evaluate_d10(video_path, tracking),
+    ):
+        if cand is not None:
+            findings.append(cand)
+    eval_s = time.perf_counter() - t_eval0
+    total_s = time.perf_counter() - t0
+
+    post_check = check_post_analysis_relevance(tracking, stimuli, findings)
+    if not post_check.valid:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "validation": post_check.to_dict(),
+            "video": {
+                "path": str(Path(video_path).name),
+                "width": tracking.video_width,
+                "height": tracking.video_height,
+                "fps": round(tracking.fps, 3),
+                "duration_s": round(tracking.duration_s, 3),
+            },
+            "scene": tracking.summary(),
+            "speech": {
+                "status": speech.get("status"),
+                "word_count": speech.get("word_count", 0),
+                "stimuli": speech.get("stimuli", []),
+                "words": speech.get("words", []),
+            },
+            "findings": [],
+            "timings_s": {
+                "total_s": round(total_s, 2),
+                "tracking_s": round(track_s, 2),
+                "asr_s": round(asr_s, 2),
+                "evaluation_s": round(eval_s, 2),
+            },
+            "limitations": [post_check.message],
+        }
+
+    result = {
+        "schema_version": SCHEMA_VERSION,
+        "validation": {"valid": True, "code": "ok", "message": "Gözlem videosu doğrulandı.", "metrics": preflight.metrics},
+        "video": {
+            "path": str(Path(video_path).name),
+            "width": tracking.video_width,
+            "height": tracking.video_height,
+            "fps": round(tracking.fps, 3),
+            "duration_s": round(tracking.duration_s, 3),
+        },
+        "scene": tracking.summary(),
+        "speech": {
+            "status": speech.get("status"),
+            "word_count": speech.get("word_count", 0),
+            "stimuli": speech.get("stimuli", []),
+            "words": speech.get("words", []),
+        },
+        "findings": [f.to_dict() for f in findings],
+        "timings_s": {
+            "total_s": round(total_s, 2),
+            "tracking_s": round(track_s, 2),
+            "asr_s": round(asr_s, 2),
+            "evaluation_s": round(eval_s, 2),
+        },
+        "limitations": [
+            "Bu çıktı mühendislik prototipi olup klinik tanı veya klinik geçerlilik iddiası taşımaz.",
+            "Düşük görünürlük ve belirsizlik durumlarında sistem zorunlu karar vermez.",
+        ],
+    }
+
+    if review_sheet_path:
+        sheet = build_review_contact_sheet(video_path, tracking, result, review_sheet_path)
+        result["review_sheet"] = str(sheet)
+
+    return result
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Otonom 2-3 dk nörogelişimsel video analizi")
+    parser.add_argument("--video", required=True, help="Analiz edilecek MP4 video yolu")
+    parser.add_argument(
+        "--face-model",
+        default=os.environ.get("ANALYSIS_FACE_MODEL", ""),
+        help="MediaPipe face_landmarker.task dosya yolu",
+    )
+    parser.add_argument(
+        "--whisper-model",
+        default=os.environ.get("ANALYSIS_WHISPER_MODEL", ""),
+        help="Yerel faster-whisper model klasörü (opsiyonel)",
+    )
+    parser.add_argument("--child-name", default=None, help="Opsiyonel çocuk adı ipucu")
+    parser.add_argument("--sample-fps", type=float, default=4.0, help="Görsel takip örnekleme hızı (FPS)")
+    parser.add_argument("--max-duration-s", type=float, default=DEFAULT_MAX_DURATION_S, help="İzin verilen maksimum video süresi (sn)")
+    parser.add_argument("--asr-device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--output", default=None, help="Çıktı JSON dosya yolu")
+    parser.add_argument("--review-sheet", default=None, help="Görsel doğrulama contact-sheet PNG çıktı yolu")
+    parser.add_argument("--json-stdout", action="store_true", help="Tam JSON çıktısını stdout'a yaz")
+    args = parser.parse_args(argv)
+
+    if not args.face_model:
+        parser.error("--face-model veya ANALYSIS_FACE_MODEL ortam değişkeni gereklidir.")
+
+    result = run_autonomous_analysis(
+        args.video,
+        args.face_model,
+        args.whisper_model or None,
+        child_name=args.child_name,
+        sample_fps=args.sample_fps,
+        asr_device=args.asr_device,
+        max_duration_s=args.max_duration_s,
+        review_sheet_path=args.review_sheet,
+    )
+
+    if args.output:
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    if args.json_stdout:
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        print(
+            f"[analyze_video] status={result['scene']['status']} "
+            f"child={result['scene']['child_id']} findings={len(result['findings'])} "
+            f"total={result['timings_s']['total_s']}s"
+        )
+        for f in result["findings"]:
+            print(f"  - {f['code']} ({f['name']}): {f['status']} [{f['start_s']}-{f['end_s']}s] | {f['explanation']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
