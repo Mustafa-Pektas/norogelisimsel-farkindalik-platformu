@@ -115,7 +115,8 @@ def check_video_preflight(
         indices = np.linspace(0, max(0, frame_count - 1), num=sample_count, dtype=int)
         prev_hist = None
         corrs: list[float] = []
-        scene_cuts = 0
+        hard_cuts = 0
+        pan_shifts = 0
 
         for idx in indices:
             cap.set(cv2.CAP_PROP_POS_FRAMES, int(idx))
@@ -129,21 +130,25 @@ def check_video_preflight(
             if prev_hist is not None:
                 corr = float(cv2.compareHist(prev_hist, hist, cv2.HISTCMP_CORREL))
                 corrs.append(corr)
+                if corr < 0.38:
+                    hard_cuts += 1
                 if corr < 0.55:
-                    scene_cuts += 1
+                    pan_shifts += 1
             prev_hist = hist
 
         mean_corr = float(np.mean(corrs)) if corrs else 1.0
-        base_metrics["scene_cuts"] = scene_cuts
+        base_metrics["scene_cuts"] = hard_cuts
+        base_metrics["pan_shifts"] = pan_shifts
         base_metrics["mean_hist_corr"] = round(mean_corr, 3)
 
-        if scene_cuts >= max_scene_cuts or mean_corr < min_mean_hist_corr:
+        max_pan_shifts = max(max_scene_cuts + 2, int(len(corrs) * 0.35))
+        if hard_cuts >= max_scene_cuts or mean_corr < min_mean_hist_corr or pan_shifts >= max_pan_shifts:
             return ValidationReport(
                 valid=False,
                 code="not_observation_video",
                 message=(
                     "Yüklenen video sabit kameralı bir davranış gözlem videosu gibi görünmüyor "
-                    f"(çok fazla sahne geçişi/kamera hareketi: {scene_cuts} kesme, kararlılık {mean_corr:.2f}). "
+                    f"(çok fazla sahne geçişi/kamera hareketi: {hard_cuts} kesme, kararlılık {mean_corr:.2f}). "
                     "Lütfen sabit kamerayla çekilmiş bir çocuk etkileşim videosu yükleyin."
                 ),
                 metrics=base_metrics,
@@ -193,7 +198,8 @@ def check_observation_relevance(
     best_track = tracking.child_track or max(tracking.all_tracks, key=lambda t: t.coverage_ratio)
     best_cov = best_track.coverage_ratio
     median_px = best_track.median_face_width_px or 0.0
-    width_ratio = median_px / max(1.0, float(tracking.video_width))
+    long_side = max(1.0, float(max(tracking.video_width, tracking.video_height)))
+    width_ratio = median_px / long_side
     anchor_cy = 0.5 * (best_track.anchor_bbox[1] + best_track.anchor_bbox[3])
     metrics["best_coverage"] = round(best_cov, 3)
     metrics["face_width_ratio"] = round(width_ratio, 3)

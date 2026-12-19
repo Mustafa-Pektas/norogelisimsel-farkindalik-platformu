@@ -169,64 +169,149 @@ def propose_d04_candidate_windows(
     existing_findings: list[Any],
     *,
     speech_words: Optional[list[dict[str, Any]]] = None,
-    max_windows: int = 3,
-    window_s: float = 5.0,
+    max_windows: int = 4,
+    window_s: float = 7.0,
 ) -> list[dict[str, Any]]:
-    """Aşama 1: Mevcut 9 kartın dışındaki aday hayali oyun pencerelerini çıkarır."""
+    """Aşama 1: Mevcut 9 kartın dışındaki aday hayali oyun pencerelerini çıkarır.
+
+    Ham kol savurma hızı yerine sembolik oyunun kinematik imzasını puanlar:
+      - Kontrollü el manipülasyonu (fincan/kaşık tutma ve eğme: orta hız, aşırı savurma değil),
+      - Elin gövde/yüz/oyuncak bebek hizasına kalkması (`max_raise` ve `min_dnose`),
+      - Çocuğun başının oyun alanına/bebeğe odaklanması (`pitch_deg >= 8°`),
+      - Mevcut kartlar arasındaki farklı boş oyun aralıklarından dengeli seçim (gap diversity).
+    """
     dur = float(tracking.duration_s)
     if dur < 4.0:
         return []
 
+    eff_win = min(window_s, max(4.0, dur - 1.0))
     candidates: list[dict[str, Any]] = []
     # 1) Konuşma içinde hayali oyun ipucu (bebek, mama, içir, uyut, telefon...)
     for w_item in speech_words or []:
         tok = str(w_item.get("word") or w_item.get("text") or "").lower()
         if any(kw in tok for kw in PRETEND_SPEECH_KEYWORDS):
             ws = max(0.0, float(w_item.get("start_s", 0.0)) - 0.5)
-            we = min(dur, ws + window_s + 2.0)
+            we = min(dur, ws + eff_win)
             if not any(abs(ws - c["start_s"]) < 4.0 for c in candidates):
                 candidates.append({"start_s": round(ws, 2), "end_s": round(we, 2), "trigger": "speech_cue", "cue_word": tok})
 
-    # 2) Mevcut 9 kartın aktif olmadığı, çocuğun ellerinin oyun alanında hareketli olduğu aralıklar
-    busy: list[tuple[float, float]] = []
+    # 2) Mevcut 9 kartın aktif olmadığı boş oyun aralıklarını (free gaps) bul
+    # Uzun videolarda diğer kartların hemen önü/arkasındaki kol indirme/kaldırma geçişlerini (1.8 sn) dışla
+    pad_busy = 1.8 if dur > 25.0 else 0.5
+    busy_raw: list[tuple[float, float]] = []
     for f in existing_findings:
         if f.start_s is not None and f.end_s is not None:
-            busy.append((float(f.start_s) - 0.5, float(f.end_s) + 0.5))
+            busy_raw.append((max(0.0, float(f.start_s) - pad_busy), min(dur, float(f.end_s) + pad_busy)))
+    busy_raw.sort()
+    busy: list[tuple[float, float]] = []
+    for ba, bb in busy_raw:
+        if busy and ba <= busy[-1][1]:
+            busy[-1] = (busy[-1][0], max(busy[-1][1], bb))
+        else:
+            busy.append((ba, bb))
 
     def _overlaps_busy(a: float, b: float) -> bool:
         return any(max(a, ba) < min(b, bb) for ba, bb in busy)
 
+    def _gap_bounds(mid_t: float) -> tuple[int, float, float]:
+        idx = 0
+        g_start = 0.0
+        for ba, bb in busy:
+            if mid_t >= bb:
+                idx += 1
+                g_start = bb
+            elif mid_t <= ba:
+                return idx, g_start, ba
+        return idx, g_start, dur
+
     if pose_tracks is not None and pose_tracks.frame_count >= 12:
         pfps = max(1.0, float(pose_tracks.sample_fps))
         c_arr = pose_tracks.child
-        wrists = c_arr[:, [9, 10], :]  # (T, 2, 2)
+        wrists = c_arr[:, [9, 10], :]
         speed = np.zeros(len(wrists), dtype=np.float64)
         for i in range(1, len(wrists)):
-            ds = []
-            for hi in (0, 1):
-                if np.all(np.isfinite(wrists[i, hi])) and np.all(np.isfinite(wrists[i - 1, hi])):
-                    ds.append(float(np.linalg.norm(wrists[i, hi] - wrists[i - 1, hi])))
+            ds = [
+                float(np.linalg.norm(wrists[i, hi] - wrists[i - 1, hi]))
+                for hi in (0, 1)
+                if np.all(np.isfinite(wrists[i, hi])) and np.all(np.isfinite(wrists[i - 1, hi]))
+            ]
             speed[i] = max(ds) if ds else 0.0
 
-        scored: list[tuple[float, float, float]] = []
-        step_s = 3.0
-        t = 2.0
-        while t + window_s <= dur - 1.0:
-            a, b = t, min(dur, t + window_s)
+        child_obs = tracking.child_track.observations if tracking.child_track is not None else []
+        scored_by_gap: dict[int, list[tuple[float, float, float]]] = {}
+        step_s = 2.5
+        t = 1.5
+        while t + eff_win <= dur - 0.5:
+            a, b = t, min(dur, t + eff_win)
             if not _overlaps_busy(a, b):
                 i0, i1 = int(round(a * pfps)), min(len(speed), int(round(b * pfps)))
-                seg = speed[i0:i1]
-                active = float(np.mean(seg > 2.5)) if len(seg) >= 4 else 0.0
-                energy = float(np.median(seg)) if len(seg) >= 4 else 0.0
-                if active >= 0.25 and energy >= 1.5:
-                    scored.append((energy * active, a, b))
+                seg_sp = speed[i0:i1]
+                seg_c = c_arr[i0:i1]
+                if len(seg_sp) >= 4:
+                    active = float(np.mean(seg_sp > 2.0))
+                    med_sp = float(np.median(seg_sp))
+                    max_sp = float(np.max(seg_sp))
+                    if max_sp >= 8.0 and (active >= 0.20 or max_sp >= 25.0):
+                        # Kontrollü manipülasyon eğrisi: nazik fincan/bebek tutma (3..18 px/kare) > aşırı kol savurma (>32 px)
+                        if 2.5 <= med_sp <= 18.0:
+                            sp_score = 1.35
+                        elif med_sp < 2.5:
+                            sp_score = 0.85 if max_sp >= 25.0 else 0.45
+                        elif med_sp <= 30.0:
+                            sp_score = 1.0
+                        else:
+                            sp_score = 0.55
+
+                        d_nose_vals: list[float] = []
+                        raise_vals: list[float] = []
+                        for row in seg_c:
+                            has_torso = np.all(np.isfinite(row[[5, 6, 11, 12]]))
+                            sh_mid = 0.5 * (row[5] + row[6]) if has_torso else None
+                            hip_mid = 0.5 * (row[11] + row[12]) if has_torso else None
+                            torso = max(20.0, float(hip_mid[1] - sh_mid[1])) if has_torso else 70.0
+                            for hi in (9, 10):
+                                if np.all(np.isfinite(row[hi])):
+                                    if np.all(np.isfinite(row[0])):
+                                        d_nose_vals.append(float(np.linalg.norm(row[hi] - row[0])) / torso)
+                                    if hip_mid is not None:
+                                        raise_vals.append(float(hip_mid[1] - row[hi, 1]) / torso)
+
+                        max_raise = max(raise_vals) if raise_vals else 0.2
+                        min_dnose = min(d_nose_vals) if d_nose_vals else 1.2
+                        elev_score = max(0.25, min(1.35, 0.35 + 0.85 * max(0.0, max_raise)))
+                        prox_score = 1.25 if min_dnose <= 0.72 else (1.05 if min_dnose <= 0.95 else 0.70)
+
+                        pitches = [o.pitch_deg for o in child_obs if a <= o.time_s <= b and o.pitch_deg is not None]
+                        focus_score = 1.20 if (pitches and float(np.median(pitches)) >= 8.0) else 0.90
+
+                        mid_t = 0.5 * (a + b)
+                        g_idx, g_lo, g_hi = _gap_bounds(mid_t)
+                        g_span = max(1.0, g_hi - g_lo)
+                        edge_dist = min(mid_t - g_lo, g_hi - mid_t) / (0.5 * g_span)
+                        center_bonus = 0.85 + 0.30 * max(0.0, min(1.0, edge_dist))
+
+                        total_score = sp_score * elev_score * prox_score * focus_score * center_bonus
+                        scored_by_gap.setdefault(g_idx, []).append((total_score, a, b))
             t += step_s
 
-        scored.sort(key=lambda x: x[0], reverse=True)
-        for _, a, b in scored:
+        for g_list in scored_by_gap.values():
+            g_list.sort(key=lambda x: x[0], reverse=True)
+
+        # Önce her bağımsız oyun boşluğunun (gap) en güçlü adayını al (zamansal çeşitlilik)
+        gap_winners = sorted(
+            (g_list[0] for g_list in scored_by_gap.values() if g_list),
+            key=lambda x: x[0],
+            reverse=True,
+        )
+        all_remaining = sorted(
+            (item for g_list in scored_by_gap.values() for item in g_list[1:]),
+            key=lambda x: x[0],
+            reverse=True,
+        )
+        for _, a, b in gap_winners + all_remaining:
             if len(candidates) >= max_windows:
                 break
-            if any(max(a, c["start_s"]) < min(b, c["end_s"]) + 2.0 for c in candidates):
+            if any(max(a, c["start_s"]) < min(b, c["end_s"]) + 1.5 for c in candidates):
                 continue
             candidates.append({"start_s": round(a, 2), "end_s": round(b, 2), "trigger": "focused_play_motion"})
 
@@ -239,7 +324,7 @@ def _extract_cropped_jpegs(
     pose_tracks: Optional[PoseTrackResult],
     start_s: float,
     end_s: float,
-    n_frames: int = 4,
+    n_frames: int = 5,
 ) -> tuple[list[float], list[bytes]]:
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
@@ -284,7 +369,7 @@ def _call_ollama_vision(
     times_s: list[float],
     *,
     base_url: Optional[str] = None,
-    timeout_s: float = 45.0,
+    timeout_s: float = 90.0,
 ) -> Optional[dict[str, Any]]:
     url = (base_url or os.environ.get("ANALYSIS_OLLAMA_URL") or "http://127.0.0.1:11434").rstrip("/")
     b64_imgs = [base64.b64encode(b).decode("ascii") for b in jpegs]
@@ -509,7 +594,7 @@ def evaluate_d04_vlm(
     checked = 0
     for cand in candidates:
         frame_ts, jpegs = _extract_cropped_jpegs(
-            video_path, tracking, pose_tracks, cand["start_s"], cand["end_s"], n_frames=4
+            video_path, tracking, pose_tracks, cand["start_s"], cand["end_s"], n_frames=5
         )
         if len(jpegs) < 2:
             continue

@@ -681,7 +681,7 @@ class TestPaGEGazeVerification(unittest.TestCase):
 
 class TestAccuracyEvaluation(unittest.TestCase):
     def test_unreviewed_or_nameless_ground_truth_rejected(self):
-        from evaluate_accuracy import evaluate_predictions, make_ground_truth_template
+        from research.analysis.evaluate_accuracy import evaluate_predictions, make_ground_truth_template
 
         tpl = make_ground_truth_template(["v1.mp4"])
         self.assertIs(tpl["reviewed"], False)
@@ -694,7 +694,7 @@ class TestAccuracyEvaluation(unittest.TestCase):
             evaluate_predictions(tpl, {"v1": {"scene": {"status": "ok"}, "findings": []}})
 
     def test_template_never_prefills_expected_fields(self):
-        from evaluate_accuracy import make_ground_truth_template
+        from research.analysis.evaluate_accuracy import make_ground_truth_template
 
         fake_pred = {
             "scene": {"status": "ok"},
@@ -709,7 +709,7 @@ class TestAccuracyEvaluation(unittest.TestCase):
         self.assertIn("auto_suggestions_do_not_trust_blindly", tpl["videos"][0])
 
     def test_speech_timing_per_card_and_wp5_confusion_matrix(self):
-        from evaluate_accuracy import evaluate_predictions, render_markdown_report
+        from research.analysis.evaluate_accuracy import evaluate_predictions, render_markdown_report
 
         gt = {
             "schema_version": "accuracy-ground-truth-1.0",
@@ -777,7 +777,7 @@ class TestAccuracyEvaluation(unittest.TestCase):
         self.assertIn("Test Hakemi", md)
 
     def test_sha256_mismatch_raises(self):
-        from evaluate_accuracy import evaluate_predictions
+        from research.analysis.evaluate_accuracy import evaluate_predictions
 
         gt = {
             "schema_version": "accuracy-ground-truth-1.0",
@@ -1066,7 +1066,7 @@ class TestD04LocalVLM(unittest.TestCase):
             words = [{"word": "bebeğe", "start_s": 6.0, "end_s": 6.4}]
 
             def fake_vlm(jpegs, times):
-                self.assertEqual(len(jpegs), 4)
+                self.assertEqual(len(jpegs), 5)
                 return {
                     "visible_objects": ["baby_doll", "toy_cup"],
                     "interaction_type": "pretend_feeding",
@@ -1104,6 +1104,114 @@ class TestD04LocalVLM(unittest.TestCase):
         self.assertEqual(len(items), 9)
         ids = {it["id"] for it in items}
         self.assertTrue({"face_landmarker", "page_gaze", "repnet360", "grounding_dino", "ollama_vlm", "rtmw_wholebody"} <= ids)
+
+
+class TestMicroscopicAuditFixes(unittest.TestCase):
+    def test_portrait_9x16_smartphone_child_accepted_while_selfie_rejected_and_annotated_scaled(self):
+        import os, tempfile, av, cv2
+
+        # 1) 480x854 dikey telefon videosunda 115 px çocuk yüzü (115 / 854 = 0.135 <= 0.22) kabul edilmeli
+        c_obs = [FaceObservation(i, i * 0.25, (0.38, 0.52, 0.62, 0.72), 115.0, yaw_deg=5.0, pitch_deg=10.0) for i in range(24)]
+        c_track = PersonTrack("child", "child", (0.38, 0.52, 0.62, 0.72), c_obs, 24)
+        tr_portrait = SceneTrackingResult("single_person_assumed_child", "1 face", 480, 854, 24.0, 6.0, 4.0, 24, c_track, [], [c_track])
+        rep_ok = check_observation_relevance(tr_portrait)
+        self.assertTrue(rep_ok.valid)
+
+        # Aynı 480x854 dikey videoda 230 px yakın çekim yetişkin selfie (230 / 854 = 0.269 > 0.22) reddedilmeli
+        s_obs = [FaceObservation(i, i * 0.25, (0.20, 0.25, 0.75, 0.65), 230.0) for i in range(24)]
+        s_track = PersonTrack("child", "child", (0.20, 0.25, 0.75, 0.65), s_obs, 24)
+        tr_selfie = SceneTrackingResult("single_person_assumed_child", "1 face", 480, 854, 24.0, 6.0, 4.0, 24, s_track, [], [s_track])
+        rep_selfie = check_observation_relevance(tr_selfie)
+        self.assertFalse(rep_selfie.valid)
+        self.assertEqual(rep_selfie.code, "no_child_detected")
+
+        # 2) 1080x1920 dikey video annotated_video.py içinde uzun kenarı <=854 (480x854) olacak şekilde ölçeklenmeli
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, "portrait_1080x1920.mp4")
+            out = os.path.join(td, "portrait_annotated.mp4")
+            vw = cv2.VideoWriter(src, cv2.VideoWriter_fourcc(*"mp4v"), 12.0, (1080, 1920))
+            for _ in range(12):
+                vw.write(np.full((1920, 1080, 3), 100, dtype=np.uint8))
+            vw.release()
+            tr_hd = SceneTrackingResult("ok", "t", 1080, 1920, 12.0, 1.0, 4.0, 12, c_track, [], [c_track])
+            p = render_annotated_video(src, tr_hd, {"speech": {"stimuli": []}, "findings": []}, out)
+            with av.open(str(p)) as container:
+                vs = container.streams.video[0]
+                self.assertEqual(vs.width, 480)
+                self.assertEqual(vs.height, 854)
+
+    def test_silent_no_audio_stream_video_returns_no_audio_without_crashing(self):
+        import os, tempfile, cv2
+        from unittest.mock import patch
+        from research.analysis.audio_events import extract_speech_events
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_model_dir = os.path.join(td, "whisper_dir")
+            os.makedirs(fake_model_dir)
+            silent_mp4 = os.path.join(td, "silent.mp4")
+            vw = cv2.VideoWriter(silent_mp4, cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 240))
+            for _ in range(10):
+                vw.write(np.zeros((240, 320, 3), dtype=np.uint8))
+            vw.release()
+
+            class _RaisingWhisper:
+                def __init__(self, *args, **kwargs):
+                    pass
+
+                def transcribe(self, *args, **kwargs):
+                    raise ValueError("No audio stream found in container")
+
+            with patch("faster_whisper.WhisperModel", _RaisingWhisper):
+                res = extract_speech_events(silent_mp4, fake_model_dir, device="cuda")
+            self.assertEqual(res["status"], "no_audio")
+            self.assertEqual(res["words"], [])
+            self.assertEqual(res["stimuli"], [])
+
+    def test_card_finding_json_safe_handles_numpy_scalars_and_nan(self):
+        import json
+        from research.analysis.evaluators import CardFinding
+
+        f = CardFinding(
+            code="D01",
+            name="İsme Tepki",
+            status="observed",
+            start_s=np.float32(2.345),
+            end_s=np.float64(5.678),
+            latency_s=np.float32(1.1),
+            confidence=np.float32(0.85),
+            metrics={
+                "flag": np.bool_(True),
+                "count": np.int64(4),
+                "score": np.float32(0.75),
+                "bad_nan": float("nan"),
+                "bad_np_inf": np.float64("inf"),
+                "arr": np.array([1.0, np.nan, 3.0], dtype=np.float32),
+            },
+        )
+        dumped = json.dumps(f.to_dict(), allow_nan=False)
+        parsed = json.loads(dumped)
+        self.assertIs(parsed["metrics"]["flag"], True)
+        self.assertEqual(parsed["metrics"]["count"], 4)
+        self.assertIsNone(parsed["metrics"]["bad_nan"])
+        self.assertIsNone(parsed["metrics"]["bad_np_inf"])
+        self.assertEqual(parsed["metrics"]["arr"], [1.0, None, 3.0])
+
+    def test_d07_flushes_adult_smile_continuing_to_end_of_clip(self):
+        # Yetişkin 7.0 sn'den klibin sonuna (10.0 sn) kadar aralıksız gülümsüyor, çocuk 8.0 sn'de karşılık veriyor
+        a_obs = [
+            FaceObservation(i * 6, i * 0.25, (0.2, 0.15, 0.3, 0.28), 52.0, smile_score=(0.78 if i * 0.25 >= 7.0 else 0.10))
+            for i in range(41)
+        ]
+        c_obs = [
+            FaceObservation(i * 6, i * 0.25, (0.45, 0.35, 0.55, 0.48), 48.0, yaw_deg=0.0, smile_score=(0.55 if i * 0.25 >= 7.75 else 0.08))
+            for i in range(41)
+        ]
+        child = PersonTrack("child", "child", (0.45, 0.35, 0.55, 0.48), c_obs, 41)
+        adult = PersonTrack("adult_1", "adult", (0.2, 0.15, 0.3, 0.28), a_obs, 41)
+        tr = SceneTrackingResult("ok", "t", 854, 480, 24.0, 10.0, 4.0, 41, child, [adult], [child, adult])
+        f = evaluate_d07(tr, stimuli=[])
+        self.assertIsNotNone(f)
+        self.assertEqual(f.status, STATUS_OBSERVED)
 
 
 if __name__ == "__main__":

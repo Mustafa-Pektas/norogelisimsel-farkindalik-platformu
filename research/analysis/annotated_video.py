@@ -256,8 +256,9 @@ def render_annotated_video(
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or round(tracking.duration_s * src_fps))
         dur = max(0.1, tracking.duration_s if tracking.duration_s > 0 else (total_frames / src_fps))
 
-        # H.264 yuv420p çift boyut gerektirir; çok büyük (1080p/4K) kayıtlarda akıcı oynatma için ölçekle
-        scale = min(1.0, max_width / float(max(1, src_w)))
+        # H.264 yuv420p çift boyut gerektirir; yatay (16:9) veya dikey (9:16) 1080p/4K kayıtlarda uzun kenarı ölçekle
+        long_side = float(max(1, src_w, src_h))
+        scale = min(1.0, max_width / long_side)
         out_w = max(2, int(round(src_w * scale)) & ~1)
         out_h = max(2, int(round(src_h * scale)) & ~1)
         sx = out_w / float(max(1, src_w))
@@ -496,7 +497,9 @@ def render_annotated_video(
                     s0 = active_stims[0]
                     shift = s0.get("onset_shift_ms")
                     shift_txt = f" · perde {shift:+d} ms" if isinstance(shift, int) and s0.get("onset_status") == "refined" else ""
-                    banner = f"SES UYARANI [{s0['card_id']}] \"{s0['text']}\"  ({_fmt_mmss(float(s0['start_s']))}{shift_txt})"
+                    s_txt = str(s0.get("text") or "").strip()
+                    s_disp = s_txt if len(s_txt) <= 36 else (s_txt[:33] + "...")
+                    banner = f"SES UYARANI [{s0['card_id']}] \"{s_disp}\"  ({_fmt_mmss(float(s0['start_s']))}{shift_txt})"
                     by2 = max(top_h + 6, out_h - tl_h - 6)
                     by1 = max(top_h + 4, by2 - int(round(28 * f_scale)))
                     if by2 > by1:

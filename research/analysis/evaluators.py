@@ -46,6 +46,28 @@ STATUS_UNCERTAIN = "uncertain"
 STATUS_NOT_ASSESSABLE = "not_assessable"
 
 
+def _to_json_safe(value: Any) -> Any:
+    """NumPy skalerlerini ve NaN/Inf değerlerini standart JSON tiplerine güvenli dönüştürür."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, np.bool_):
+        return bool(value)
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        fv = float(value)
+        return fv if math.isfinite(fv) else None
+    if isinstance(value, np.ndarray):
+        return [_to_json_safe(x) for x in value.tolist()]
+    if isinstance(value, (list, tuple)):
+        return [_to_json_safe(x) for x in value]
+    if isinstance(value, dict):
+        return {str(k): _to_json_safe(v) for k, v in value.items()}
+    return value
+
+
 @dataclass
 class CardFinding:
     code: str
@@ -63,12 +85,12 @@ class CardFinding:
             "code": self.code,
             "name": self.name,
             "status": self.status,
-            "start_s": None if self.start_s is None else round(self.start_s, 2),
-            "end_s": None if self.end_s is None else round(self.end_s, 2),
-            "latency_s": None if self.latency_s is None else round(self.latency_s, 2),
-            "confidence": None if self.confidence is None else round(self.confidence, 3),
+            "start_s": None if self.start_s is None else round(float(self.start_s), 2),
+            "end_s": None if self.end_s is None else round(float(self.end_s), 2),
+            "latency_s": None if self.latency_s is None else round(float(self.latency_s), 2),
+            "confidence": None if self.confidence is None else round(float(self.confidence), 3),
             "explanation": self.explanation,
-            "metrics": self.metrics,
+            "metrics": _to_json_safe(self.metrics),
         }
 
 
@@ -1268,6 +1290,12 @@ def evaluate_d07(
                         best_episode = (run_start, obs.time_s, run_peak, adult.person_id)
                     run_start = None
                     run_peak = 0.0
+        if run_start is not None and adult.observations:
+            end_t = adult.observations[-1].time_s
+            dur = end_t - run_start
+            overlaps_call = any(c.start_s - 1.5 <= run_start <= c.start_s + 2.5 for c in concurrent_calls)
+            if dur >= 0.45 and not overlaps_call and (best_episode is None or run_peak > best_episode[2]):
+                best_episode = (run_start, end_t, run_peak, adult.person_id)
 
     if best_episode is None:
         return None

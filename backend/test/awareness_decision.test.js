@@ -68,6 +68,14 @@ test('WP5 explainer rejects diagnostic claims and falls back safely', async () =
   });
 
   assert.equal(isSafeExplanation('Bu çocukta otizm vardır ve kesin tanı konmuştur.'), false);
+  assert.equal(isSafeExplanation('Bu gözlem videosuna göre çocukta yüksek otizm riski görülmektedir.'), false);
+  assert.equal(isSafeExplanation('Çocuk otistik belirtiler göstermektedir ve kesin tanı gereklidir.'), false);
+  assert.equal(
+    isSafeExplanation(
+      'Bu kısa kayıtta isme tepki gecikmeli gözlenmiştir. Bu sonuç "otizm vardır" ya da "otizm yoktur" anlamına gelmez; yalnızca gözlem özetidir.',
+    ),
+    true,
+  );
 
   const unsafeRes = await generateAwarenessSummary(decision, {
     generateTextFn: async () => 'Bu videoya göre çocukta otizm vardır, acil tedavi gerekir.',
@@ -271,6 +279,8 @@ test('Autonomous /api/analysis/jobs/:id/annotated-video streams 200, 206 Range, 
     assert.equal(resResp.status, 200);
     const body = await resResp.json();
     assert.equal(body.annotatedVideoUrl, `/api/analysis/jobs/${jobId}/annotated-video`);
+    assert.equal(body.annotatedVideoReady, true);
+    assert.equal(body.annotatedVideo, undefined);
     assert.equal(body.gaze.status, 'ok');
     assert.equal(body.findings[0].metrics.gaze_adult_ratio, 0.64);
 

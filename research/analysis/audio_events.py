@@ -642,12 +642,29 @@ def extract_speech_events(
     used_device = resolved_device
     try:
         tokens = _transcribe_with(resolved_device)
-    except Exception:
+    except Exception as exc:
         if resolved_device == "cuda":
             used_device = "cpu"
-            tokens = _transcribe_with("cpu")
+            try:
+                tokens = _transcribe_with("cpu")
+            except Exception as cpu_exc:
+                return {
+                    "status": "no_audio",
+                    "device": used_device,
+                    "reason": f"Ses akışı çözümlenemedi veya videoda ses kaydı yok: {cpu_exc}",
+                    "word_count": 0,
+                    "words": [],
+                    "stimuli": [],
+                }
         else:
-            raise
+            return {
+                "status": "no_audio",
+                "device": used_device,
+                "reason": f"Ses akışı çözümlenemedi veya videoda ses kaydı yok: {exc}",
+                "word_count": 0,
+                "words": [],
+                "stimuli": [],
+            }
     stimuli = classify_speech_stimuli(tokens, child_name=child_name)
     if refine_onsets and stimuli:
         try:

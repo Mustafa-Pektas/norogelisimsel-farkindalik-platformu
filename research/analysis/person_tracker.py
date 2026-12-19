@@ -342,8 +342,9 @@ def _extract_observations_from_crop(
         bh_norm = by2 - by1
         cy_norm = 0.5 * (by1 + by2)
         width_px = bw_norm * w
-        # Sahte yüz koruması: diz/halı/kumaş kıvrımları (en alt %28 veya aşırı bozuk oran) elenir.
-        if cy_norm > 0.72 or bh_norm <= 0.02 or width_px < 22.0:
+        # Sahte yüz koruması: yatay (16:9) videoda en alt %28 (masa altı/halı), dikey (9:16) telefon kaydında en alt %16 elenir.
+        max_cy_norm = 0.84 if h > w else 0.72
+        if cy_norm > max_cy_norm or bh_norm <= 0.02 or width_px < 22.0:
             continue
         aspect = (bw_norm * w) / max(1.0, bh_norm * h)
         if not (0.45 <= aspect <= 1.45):

@@ -253,7 +253,9 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
         summarySource: explained.source,
         speech: rawAnalysis.speech || null,
         gaze: rawAnalysis.gaze || null,
-        annotatedVideo: rawAnalysis.annotated_video || null,
+        objects: rawAnalysis.objects || null,
+        d04Vlm: rawAnalysis.d04_vlm || null,
+        annotatedVideoReady: hasAnnotatedVideo,
         annotatedVideoUrl: hasAnnotatedVideo
           ? `/api/analysis/jobs/${job.jobId}/annotated-video`
           : null,
@@ -447,6 +449,23 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
         return res.end();
       }
 
+      function pipeVideoStream(stream) {
+        let cleaned = false;
+        const closeStream = () => {
+          if (!cleaned) {
+            cleaned = true;
+            stream.destroy();
+          }
+        };
+        res.on('close', closeStream);
+        stream.on('error', () => {
+          closeStream();
+          if (!res.headersSent) res.status(500).end();
+          else res.end();
+        });
+        return stream.pipe(res);
+      }
+
       if (rangeHeader) {
         const match = /^bytes=(\d*)-(\d*)$/i.exec(String(rangeHeader).trim());
         if (!match) {
@@ -482,12 +501,7 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
           'Content-Type': 'video/mp4',
           'Cache-Control': 'private, max-age=300',
         });
-        const stream = fs.createReadStream(job.annotatedVideoPath, { start, end });
-        stream.on('error', () => {
-          if (!res.headersSent) res.status(500).end();
-          else res.end();
-        });
-        return stream.pipe(res);
+        return pipeVideoStream(fs.createReadStream(job.annotatedVideoPath, { start, end }));
       }
 
       res.writeHead(200, {
@@ -496,12 +510,7 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
         'Accept-Ranges': 'bytes',
         'Cache-Control': 'private, max-age=300',
       });
-      const stream = fs.createReadStream(job.annotatedVideoPath);
-      stream.on('error', () => {
-        if (!res.headersSent) res.status(500).end();
-        else res.end();
-      });
-      return stream.pipe(res);
+      return pipeVideoStream(fs.createReadStream(job.annotatedVideoPath));
     });
 
     app.delete('/api/analysis/jobs/:id', (req, res) => {

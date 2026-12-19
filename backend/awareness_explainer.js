@@ -8,8 +8,12 @@
  *  - LLM erişilemezse veya API anahtarı yoksa deterministik Türkçe özet döner.
  */
 
+// Türkçe karakterlerde JS ASCII `\b` sınır hatasına düşmemek için doğrudan Unicode uyumlu desen
 const FORBIDDEN_DIAGNOSTIC_RE =
-  /\b(otizm\s+vard[ıi]r|otizm\s+yoktur|otizmli|otizm\s+teşhis|otizm\s+tan[ıi]|kesin\s+tan[ıi]|teşhis\s+kon)/i;
+  /(otizm\s+vard[ıi]r|otizm\s+yoktur|otizmli|otistik|otizm\s+(?:teşhis|teshis|tan[ıi]|risk|belirti|şüphe|suphe|olas[ıi]l[ıi]|spektrum|bozuklu)|kesin\s+tan[ıi]|teşhis\s+kon|teshis\s+kon|tan[ıi]s[ıi]\s+kon)/i;
+
+const ALLOWED_DISCLAIMER_CLAUSE_RE =
+  /["“']?otizm\s+vard[ıi]r["”']?\s*(?:ya\s+da|veya)\s*["“']?otizm\s+yoktur["”']?\s*anlam[ıi]na\s+gelmez/gi;
 
 function buildDeterministicSummary(decision) {
   const parts = [decision.overallMessage];
@@ -33,7 +37,8 @@ function isSafeExplanation(text) {
   if (typeof text !== 'string') return false;
   const trimmed = text.trim();
   if (trimmed.length < 30 || trimmed.length > 1600) return false;
-  if (FORBIDDEN_DIAGNOSTIC_RE.test(trimmed)) return false;
+  const withoutNegatedDisclaimer = trimmed.replace(ALLOWED_DISCLAIMER_CLAUSE_RE, '');
+  if (FORBIDDEN_DIAGNOSTIC_RE.test(withoutNegatedDisclaimer)) return false;
   return true;
 }
 

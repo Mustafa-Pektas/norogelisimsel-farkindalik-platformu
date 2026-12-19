@@ -665,10 +665,6 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     }
   }
 
-  void _seekToSecond(int seconds) {
-    _seekToDuration(Duration(seconds: seconds));
-  }
-
   void _deleteCachedAnnotatedFile() {
     final f = _cachedAnnotatedFile;
     _cachedAnnotatedFile = null;
@@ -892,6 +888,12 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
             latencySec: item['latencySec'] is num
                 ? (item['latencySec'] as num).toDouble()
                 : null,
+            startSeconds: item['startSeconds'] is num
+                ? (item['startSeconds'] as num).toDouble()
+                : null,
+            endSeconds: item['endSeconds'] is num
+                ? (item['endSeconds'] as num).toDouble()
+                : null,
             evidenceTimeframe: item['evidenceTimeframe'] as String,
             level: level,
             explanation: item['explanation'] as String,
@@ -1091,6 +1093,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
               .map(
                 (finding) => <String, dynamic>{
                   'timeSec': finding.startSec,
+                  'seekDuration': finding.startDuration,
                   'label': '${finding.evidenceTimeframe} ${finding.name}',
                   'color': switch (finding.level) {
                     AwarenessLevel.green => const Color(0xFF10B981),
@@ -1245,15 +1248,18 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                                         }
                                       },
                                     )
-                                  : widget.experimentalD01
-                                  ? Center(
-                                      child: AspectRatio(
-                                        aspectRatio:
-                                            _controller!.value.aspectRatio,
-                                        child: VideoPlayer(_controller!),
+                                  : ColoredBox(
+                                      color: const Color(0xFF0F172A),
+                                      child: Center(
+                                        child: AspectRatio(
+                                          aspectRatio:
+                                              _controller!.value.aspectRatio > 0
+                                              ? _controller!.value.aspectRatio
+                                              : 16 / 9,
+                                          child: VideoPlayer(_controller!),
+                                        ),
                                       ),
                                     )
-                                  : VideoPlayer(_controller!)
                             : Container(
                                 color: const Color(0xFF0F172A),
                                 child: Center(
@@ -1469,6 +1475,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                       runSpacing: 8,
                       children: bookmarks.map((b) {
                         final timeSec = b['timeSec'] as int;
+                        final seekDur = b['seekDuration'] is Duration
+                            ? b['seekDuration'] as Duration
+                            : Duration(seconds: timeSec);
                         final label = b['label'] as String;
                         final color = b['color'] as Color;
 
@@ -1477,7 +1486,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                           borderRadius: BorderRadius.circular(20),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(20),
-                            onTap: () => _seekToSecond(timeSec),
+                            onTap: () => _seekToDuration(seekDur),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
@@ -1646,7 +1655,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 ...findings.map((f) {
                   return ExpandableFindingCard(
                     finding: f,
-                    onPlayEvidence: () => _seekToSecond(f.startSec),
+                    onPlayEvidence: () => _seekToDuration(f.startDuration),
                   );
                 }),
                 if (_customSpeechStimuli.isNotEmpty) ...[

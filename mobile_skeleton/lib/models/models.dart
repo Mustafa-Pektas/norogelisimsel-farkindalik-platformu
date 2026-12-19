@@ -36,6 +36,8 @@ class BehaviorFinding {
   final String name;
   final bool detected;
   final double? latencySec;
+  final double? startSeconds;
+  final double? endSeconds;
   final String evidenceTimeframe;
   final AwarenessLevel level;
   final String explanation;
@@ -46,6 +48,8 @@ class BehaviorFinding {
     required this.name,
     required this.detected,
     this.latencySec,
+    this.startSeconds,
+    this.endSeconds,
     required this.evidenceTimeframe,
     required this.level,
     required this.explanation,
@@ -53,6 +57,9 @@ class BehaviorFinding {
   });
 
   int get startSec {
+    if (startSeconds != null && startSeconds!.isFinite && startSeconds! >= 0) {
+      return startSeconds!.floor();
+    }
     try {
       final parts = evidenceTimeframe.split('–');
       final timeParts = parts[0].trim().split(':');
@@ -63,6 +70,9 @@ class BehaviorFinding {
   }
 
   int get endSec {
+    if (endSeconds != null && endSeconds!.isFinite && endSeconds! >= 0) {
+      return endSeconds!.ceil();
+    }
     try {
       final parts = evidenceTimeframe.split('–');
       if (parts.length > 1) {
@@ -71,6 +81,13 @@ class BehaviorFinding {
       }
     } catch (_) {}
     return startSec + 4;
+  }
+
+  Duration get startDuration {
+    if (startSeconds != null && startSeconds!.isFinite && startSeconds! >= 0) {
+      return Duration(milliseconds: (startSeconds! * 1000).round());
+    }
+    return Duration(seconds: startSec);
   }
 }
 

@@ -158,6 +158,72 @@ void main() {
     expect(find.textContaining('26.4°', findRichText: true), findsOneWidget);
   });
 
+  testWidgets('ExpandableFindingCard renders list adult_gesture_support, Grounding DINO, 6DRepNet360, and D04 VLM chips', (
+    tester,
+  ) async {
+    const d08 = BehaviorFinding(
+      code: 'D08',
+      name: 'Sözel Yönergeyi Yerine Getirme',
+      detected: false,
+      evidenceTimeframe: '01:09 – 01:17',
+      level: AwarenessLevel.inconclusive,
+      explanation: 'Yetişkin jest desteği saptandı.',
+      metrics: {
+        'instruction_text': 'Arabayı bana ver.',
+        'adult_gesture_support': ['isaret'],
+        'object_verification': {
+          'verified': true,
+          'best_label': 'red toy car',
+          'best_score': 0.74,
+        },
+        'headpose_recovery': {
+          'backend': '6DRepNet360',
+          'original_mp_coverage': 0.22,
+        },
+      },
+    );
+    const d04 = BehaviorFinding(
+      code: 'D04',
+      name: 'Hayali Oyun (Mış Gibi Yapma)',
+      detected: true,
+      evidenceTimeframe: '01:16 – 01:23',
+      level: AwarenessLevel.green,
+      explanation: 'Bebeğe fincanla içirme taklidi gözlendi.',
+      metrics: {
+        'vlm_model': 'ollama:qwen2.5vl:3b',
+        'interaction_type': 'pretend_feeding',
+        'vlm_confidence': 0.86,
+        'visible_objects': ['baby_doll', 'toy_cup'],
+      },
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                ExpandableFindingCard(finding: d08),
+                ExpandableFindingCard(finding: d04),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.auto_awesome_rounded), findsOneWidget);
+    await tester.tap(find.text('Sözel Yönergeyi Yerine Getirme'));
+    await tester.tap(find.text('Hayali Oyun (Mış Gibi Yapma)'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Jest desteği saptandı (işaret)', findRichText: true), findsOneWidget);
+    expect(find.textContaining('red toy car (%74)', findRichText: true), findsOneWidget);
+    expect(find.textContaining('6DRepNet360 (ham %22)', findRichText: true), findsOneWidget);
+    expect(find.textContaining('ollama:qwen2.5vl:3b', findRichText: true), findsOneWidget);
+    expect(find.textContaining('baby_doll, toy_cup', findRichText: true), findsOneWidget);
+  });
+
   testWidgets(
     'VideoAnalysisScreen switches Original/Annotated video without losing findings and seeks speech stimuli',
     (tester) async {
@@ -202,6 +268,8 @@ void main() {
                     'detected': true,
                     'level': 'green',
                     'latencySec': 0.95,
+                    'startSeconds': 4.05,
+                    'endSeconds': 8.20,
                     'evidenceTimeframe': '00:04 – 00:08',
                     'explanation': 'Çocuk yetişkine döndü ve PaGE ile bakış doğrulandı.',
                     'metrics': {
