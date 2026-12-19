@@ -1084,6 +1084,19 @@ class TestD04LocalVLM(unittest.TestCase):
             self.assertEqual(f.status, "observed")
             self.assertEqual(summary["status"], "ok")
 
+    def test_rtmw_keypoint_normalization_preserves_hand_landmarks_and_filters_low_scores(self):
+        from research.analysis.pose_tracker import rtmw_keypoints_to_coco133
+
+        kps = np.zeros((133, 2), dtype=np.float32)
+        kps[99] = (320.0, 210.0)   # sol işaret parmağı ucu
+        kps[120] = (410.0, 200.0)  # sağ işaret parmağı ucu
+        scores = np.full(133, 0.85, dtype=np.float32)
+        scores[120] = 0.12         # düşük güven -> NaN olmalı
+        out = rtmw_keypoints_to_coco133(kps, scores, min_score=0.30)
+        self.assertEqual(out.shape, (133, 2))
+        self.assertAlmostEqual(float(out[99, 0]), 320.0, places=1)
+        self.assertTrue(np.isnan(out[120, 0]))
+
 
 if __name__ == "__main__":
     unittest.main()

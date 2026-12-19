@@ -69,6 +69,7 @@ def run_autonomous_analysis(
     gaze_device: str = "auto",
     object_device: str = "auto",
     vlm_backend: str = "auto",
+    pose_backend: str = "auto",
     max_duration_s: float = DEFAULT_MAX_DURATION_S,
     review_sheet_path: Optional[str | Path] = None,
     annotated_video_path: Optional[str | Path] = None,
@@ -146,7 +147,13 @@ def run_autonomous_analysis(
         ts = time.perf_counter()
         pt = None
         if pose_model_path and Path(pose_model_path).is_file():
-            pt = extract_pose_tracks(video_path, pose_model_path, tracking, sample_fps=6.0)
+            pt = extract_pose_tracks(
+                video_path,
+                pose_model_path,
+                tracking,
+                sample_fps=6.0,
+                pose_backend=pose_backend,
+            )
         return pt, time.perf_counter() - ts
 
     if whisper_model_dir and pose_model_path and Path(pose_model_path).is_file():
@@ -419,6 +426,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--gaze-device", choices=("auto", "cuda", "cpu", "off"), default="auto", help="PaGE bakış hedefi cihazı")
     parser.add_argument("--object-device", choices=("auto", "cuda", "cpu", "off"), default="auto", help="Grounding DINO nesne doğrulama cihazı")
     parser.add_argument("--vlm-backend", choices=("auto", "ollama", "off"), default="auto", help="D04 hayali oyun yerel VLM arka ucu")
+    parser.add_argument("--pose-backend", choices=("auto", "mediapipe", "rtmw"), default="auto", help="İskelet arka ucu (RTMW-x kuruluysa auto otomatik kullanır)")
     parser.add_argument("--output", default=None, help="Çıktı JSON dosya yolu")
     parser.add_argument("--review-sheet", default=None, help="Görsel doğrulama contact-sheet PNG çıktı yolu")
     parser.add_argument("--annotated-video", default=None, help="Sesli işaretli analiz videosu MP4 çıktı yolu")
@@ -440,6 +448,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         gaze_device=args.gaze_device,
         object_device=args.object_device,
         vlm_backend=args.vlm_backend,
+        pose_backend=args.pose_backend,
         max_duration_s=args.max_duration_s,
         review_sheet_path=args.review_sheet,
         annotated_video_path=args.annotated_video,

@@ -63,10 +63,184 @@ class PoseTrackResult:
     child: np.ndarray                 # [T, 133, 2], eksik noktalar NaN
     adults: list[np.ndarray]          # her yetişkin için [T, 133, 2]
     adult_anchors_x: list[float]      # her yetişkinin normalize yatay konumu
+    backend: str = "mediapipe"
 
     @property
     def has_child(self) -> bool:
         return bool(np.isfinite(self.child[:, [5, 6, 9, 10], 0]).any())
+
+
+def find_rtmw_models() -> tuple[Optional[str], Optional[str]]:
+    """Celil'in RTMW-x ONNX dedektör ve 133-nokta iskelet modellerini yerel yollarda arar."""
+    repo_parent = Path(__file__).resolve().parents[3]
+    roots = [
+        Path(os.environ.get("NOROGELISIM_MODELS", r"C:\Norogelisim_GPU\models")) / "rtmw",
+        repo_parent / "calisma" / "models" / "rtmw",
+    ]
+    det_cands = [os.environ.get("RTMW_DET_MODEL", "")]
+    pose_cands = [os.environ.get("RTMW_POSE_MODEL", "")]
+    for r in roots:
+        det_cands.extend([
+            str(r / "yolox_m_8xb8-300e_humanart-c2c7a14a" / "20230928" / "yolox_onnx" / "yolox_m_8xb8-300e_humanart-c2c7a14a" / "end2end.onnx"),
+            str(r / "yolox_m.onnx"),
+        ])
+        pose_cands.extend([
+            str(r / "rtmw-dw-x-l_simcc-cocktail14_270e-384x288_20231122" / "end2end.onnx"),
+            str(r / "rtmw_x.onnx"),
+        ])
+    det = next((p for p in det_cands if p and os.path.isfile(p)), None)
+    pose = next((p for p in pose_cands if p and os.path.isfile(p)), None)
+    return det, pose
+
+
+def rtmw_keypoints_to_coco133(
+    keypoints: np.ndarray,
+    scores: Optional[np.ndarray] = None,
+    *,
+    min_score: float = 0.30,
+) -> np.ndarray:
+    """RTMW-x 133 nokta çıktısını düşük güvenleri NaN'a çevirerek standart [133, 2] COCO dizisine normalleştirir."""
+    out = np.full((133, 2), np.nan, dtype=np.float32)
+    kp = np.asarray(keypoints, dtype=np.float32)
+    n = min(133, kp.shape[0])
+    sc = None if scores is None else np.asarray(scores, dtype=np.float32)
+    for i in range(n):
+        if sc is not None and i < len(sc) and (not math.isfinite(float(sc[i])) or float(sc[i]) < min_score):
+            continue
+        x, y = float(kp[i, 0]), float(kp[i, 1])
+        if math.isfinite(x) and math.isfinite(y):
+            out[i] = (x, y)
+    return out
+
+
+def extract_pose_tracks_rtmw(
+    video_path: str | Path,
+    tracking: SceneTrackingResult,
+    *,
+    sample_fps: float = 6.0,
+    device: str = "cuda",
+    min_score: float = 0.30,
+) -> Optional[PoseTrackResult]:
+    """Celil `estimators/rtmw_people.py` (YOLOX-m + RTMW-x 133 nokta) GPU tüm-vücut/el iskelet çıkarıcı."""
+    det_path, pose_path = find_rtmw_models()
+    if not det_path or not pose_path:
+        return None
+    try:
+        from rtmlib import Wholebody
+        import onnxruntime as ort
+    except ImportError:
+        return None
+
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        return None
+
+    try:
+        use_cuda = device.startswith("cuda") and "CUDAExecutionProvider" in ort.get_available_providers()
+        resolved_dev = "cuda" if use_cuda else "cpu"
+        wb = Wholebody(
+            det=det_path,
+            det_input_size=(640, 640),
+            pose=pose_path,
+            pose_input_size=(288, 384),
+            backend="onnxruntime",
+            device=resolved_dev,
+        )
+        # Celil'in CPU spin önleyici ORT oturum ayarı
+        if use_cuda:
+            for tool, mpath in ((wb.det_model, det_path), (wb.pose_model, pose_path)):
+                so = ort.SessionOptions()
+                so.intra_op_num_threads = 1
+                so.inter_op_num_threads = 1
+                so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+                so.add_session_config_entry("session.inter_op.allow_spinning", "0")
+                so.log_severity_level = 3
+                tool.session = ort.InferenceSession(
+                    mpath, sess_options=so, providers=["CUDAExecutionProvider", "CPUExecutionProvider"]
+                )
+
+        fps = tracking.fps
+        width, height = tracking.video_width, tracking.video_height
+        stride = max(1, int(round(fps / max(1.0, sample_fps))))
+        actual_fps = fps / stride
+
+        child_anchor = None
+        if tracking.child_track is not None:
+            b = tracking.child_track.anchor_bbox
+            child_anchor = (0.5 * (b[0] + b[2]), 0.5 * (b[1] + b[3]))
+
+        adult_buckets: list[tuple[float, list[np.ndarray]]] = [
+            (0.5 * (at.anchor_bbox[0] + at.anchor_bbox[2]), []) for at in tracking.adult_tracks
+        ]
+        child_frames: list[np.ndarray] = []
+        frame_idx = 0
+        sample_idx = 0
+
+        while True:
+            if frame_idx % stride != 0:
+                if not cap.grab():
+                    break
+                frame_idx += 1
+                continue
+            ok, bgr = cap.read()
+            if not ok:
+                break
+
+            boxes = wb.det_model(bgr)
+            child_frames.append(np.full((133, 2), np.nan, dtype=np.float32))
+            for _, arr_list in adult_buckets:
+                arr_list.append(np.full((133, 2), np.nan, dtype=np.float32))
+
+            if len(boxes) > 0:
+                kps_all, sc_all = wb.pose_model(bgr, bboxes=boxes)
+                for kp_raw, sc_raw in zip(kps_all, sc_all):
+                    k133 = rtmw_keypoints_to_coco133(kp_raw, sc_raw, min_score=min_score)
+                    ref_pts = k133[[0, 5, 6]]
+                    valid = ref_pts[np.all(np.isfinite(ref_pts), axis=1)]
+                    if len(valid) == 0:
+                        continue
+                    px = float(np.mean(valid[:, 0])) / max(1, width)
+                    py = float(np.mean(valid[:, 1])) / max(1, height)
+
+                    if child_anchor is not None and math.hypot(px - child_anchor[0], py - child_anchor[1]) <= 0.16:
+                        child_frames[-1] = k133
+                        continue
+                    matched_bi = None
+                    best_dx = 0.18
+                    for bi, (ax, _) in enumerate(adult_buckets):
+                        dx = abs(px - ax)
+                        if dx < best_dx:
+                            best_dx = dx
+                            matched_bi = bi
+                    if matched_bi is not None:
+                        adult_buckets[matched_bi][1][-1] = k133
+                    elif len(adult_buckets) < 3:
+                        prev_empty = [np.full((133, 2), np.nan, dtype=np.float32) for _ in range(sample_idx)]
+                        prev_empty.append(k133)
+                        adult_buckets.append((px, prev_empty))
+
+            sample_idx += 1
+            frame_idx += 1
+
+        if not child_frames:
+            return None
+
+        child_arr = np.stack(child_frames, axis=0)
+        adults_arr = [np.stack(b, axis=0) for _, b in adult_buckets if sum(np.isfinite(x[0, 0]) for x in b) >= 5]
+        adult_xs = [ax for ax, b in adult_buckets if sum(np.isfinite(x[0, 0]) for x in b) >= 5]
+        return PoseTrackResult(
+            fps=fps,
+            sample_fps=actual_fps,
+            frame_count=len(child_frames),
+            child=child_arr,
+            adults=adults_arr,
+            adult_anchors_x=adult_xs,
+            backend=f"rtmw:{resolved_dev}",
+        )
+    except Exception:
+        return None
+    finally:
+        cap.release()
 
 
 def mp_pose_to_coco133(
@@ -130,8 +304,16 @@ def extract_pose_tracks(
     *,
     sample_fps: float = 6.0,
     min_detection_confidence: float = 0.35,
+    pose_backend: str = "auto",
 ) -> Optional[PoseTrackResult]:
-    """Video boyunca çocuk ve yetişkin iskeletlerini (COCO-133) çıkarır."""
+    """Video boyunca çocuk ve yetişkin iskeletlerini (COCO-133) çıkarır (RTMW-x varsa önce onu dener)."""
+    if pose_backend in ("auto", "rtmw"):
+        rtmw_res = extract_pose_tracks_rtmw(video_path, tracking, sample_fps=sample_fps)
+        if rtmw_res is not None:
+            return rtmw_res
+        if pose_backend == "rtmw":
+            return None
+
     pose_model_path = Path(pose_model_path)
     if not pose_model_path.is_file():
         return None
