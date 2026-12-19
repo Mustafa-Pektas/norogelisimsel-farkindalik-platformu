@@ -929,5 +929,44 @@ class TestObjectVerifier(unittest.TestCase):
                     os.environ["GROUNDING_DINO_DIR"] = prev
 
 
+class TestSelectiveHeadposeRecovery(unittest.TestCase):
+    def test_d02_low_mp_coverage_recovers_via_pure_6drepnet_trajectory(self):
+        from unittest.mock import patch
+        from research.analysis.evaluators import evaluate_d02
+
+        # MediaPipe yalnız 2 örnek veriyor (< min_coverage=0.30) -> kurtarma olmadan not_assessable
+        mp_obs = [
+            FaceObservation(0, 0.5, (0.3, 0.3, 0.45, 0.5), 55.0, yaw_deg=5.0, pitch_deg=0.0),
+            FaceObservation(12, 1.0, (0.3, 0.3, 0.45, 0.5), 55.0, yaw_deg=5.0, pitch_deg=0.0),
+        ]
+        child = PersonTrack("child", "child", (0.3, 0.3, 0.45, 0.5), mp_obs, 40)
+        tr = SceneTrackingResult("ok", "test", 854, 480, 24.0, 12.0, 4.0, 48, child, [], [child])
+        stims = [SpeechStimulus("D02", 2.0, 2.5, "Bak!", 0.95)]
+
+        # 1) video_path verilmezse güvenli not_assessable
+        f_no_rec = evaluate_d02(tr, stims)
+        self.assertEqual(f_no_rec.status, "not_assessable")
+
+        # 2) video_path verilir ve seçici 6DRepNet360 saf yörünge döndürürse (no_rotation_fusion=True) -> observed!
+        rec_obs = [
+            FaceObservation(int(round(t * 24)), t, (0.3, 0.3, 0.45, 0.5), 60.0, yaw_deg=(38.0 if 3.2 <= t <= 6.5 else 2.0), pitch_deg=0.0)
+            for t in [round(0.5 + 0.25 * i, 2) for i in range(44)]
+        ]
+        fake_rec = {
+            "status": "recovered",
+            "backend": "6DRepNet360",
+            "device": "cuda",
+            "no_rotation_fusion": True,
+            "sample_count": len(rec_obs),
+            "observations": rec_obs,
+        }
+        with patch("research.analysis.evaluators.recover_child_headpose_window", return_value=fake_rec):
+            f_rec = evaluate_d02(tr, stims, video_path="dummy.mp4")
+        self.assertEqual(f_rec.status, "observed")
+        self.assertIsNotNone(f_rec.metrics.get("headpose_recovery"))
+        self.assertEqual(f_rec.metrics["headpose_recovery"]["backend"], "6DRepNet360")
+        self.assertTrue(f_rec.metrics["headpose_recovery"]["no_rotation_fusion"])
+
+
 if __name__ == "__main__":
     unittest.main()

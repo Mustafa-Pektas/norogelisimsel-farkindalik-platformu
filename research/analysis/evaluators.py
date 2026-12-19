@@ -22,6 +22,7 @@ import numpy as np
 
 from .audio_events import SpeechStimulus
 from .gaze_tracker import GazeTrackResult, child_gaze_at_adult_window, child_gaze_d02_targets
+from .headpose_recovery import recover_child_headpose_window
 from .person_tracker import FaceObservation, PersonTrack, SceneTrackingResult
 from .pose_tracker import (
     PoseTrackResult,
@@ -209,6 +210,8 @@ def _evaluate_single_d01_trial(
     call: SpeechStimulus,
     w_end: float,
     *,
+    video_path: Optional[str | Path] = None,
+    recovery_device: str = "auto",
     pose_tracks: Optional[PoseTrackResult] = None,
     speaker_info: Optional[dict[str, Any]] = None,
     gaze_tracks: Optional[GazeTrackResult] = None,
@@ -232,6 +235,35 @@ def _evaluate_single_d01_trial(
     expected_samples = max(1.0, (w_end - w_start) * tracking.sample_fps)
     post_obs = _window_obs(tracking.child_track, call.start_s + 0.15, w_end)
     coverage = min(1.0, len(post_obs) / expected_samples)
+    pre_obs = _window_obs(tracking.child_track, max(0.0, call.start_s - 2.0), call.start_s + 0.10)
+    recovery_meta: Optional[dict[str, Any]] = None
+
+    if (len(post_obs) < 4 or coverage < min_coverage) and video_path is not None:
+        # Mustafa selective_6d_replay disiplini (no_rotation_fusion=True): saf 6DRepNet360 yörüngesi
+        rec = recover_child_headpose_window(
+            video_path,
+            tracking,
+            max(0.0, call.start_s - 1.5),
+            w_end,
+            pose_tracks=pose_tracks,
+            sample_fps=tracking.sample_fps,
+            device=recovery_device,
+        )
+        if rec is not None:
+            rec_all = rec["observations"]
+            rec_post = [o for o in rec_all if call.start_s + 0.15 <= o.time_s <= w_end]
+            rec_pre = [o for o in rec_all if o.time_s <= call.start_s + 0.10]
+            if len(rec_post) >= 4:
+                recovery_meta = {
+                    "backend": rec["backend"],
+                    "device": rec["device"],
+                    "no_rotation_fusion": True,
+                    "original_mp_coverage": round(coverage, 3),
+                    "recovered_samples": len(rec_post),
+                }
+                post_obs = rec_post
+                pre_obs = rec_pre
+                coverage = min(1.0, len(post_obs) / expected_samples)
 
     if len(post_obs) < 4 or coverage < min_coverage:
         return CardFinding(
@@ -253,7 +285,6 @@ def _evaluate_single_d01_trial(
         )
 
     # Çağrı öncesi bazal poz (çağrıdan önceki 2.0 sn veya penceredeki ilk gözlem)
-    pre_obs = _window_obs(tracking.child_track, max(0.0, call.start_s - 2.0), call.start_s + 0.10)
     baseline = pre_obs[-1] if pre_obs else post_obs[0]
 
     # Kalıcılık penceresi: dönüş başladıktan sonra min_hold_s boyunca açısal değişimin korunması
@@ -339,6 +370,7 @@ def _evaluate_single_d01_trial(
         "adult_side_source": speaker_source,
         "speaker_detection": speaker_info,
         "gaze_verification": gaze_check,
+        "headpose_recovery": recovery_meta,
         "max_toward_dyaw_deg": max_toward_dyaw,
         "max_away_dyaw_deg": max_away_dyaw,
         "turn_direction": (
@@ -402,6 +434,7 @@ def _evaluate_single_d01_trial(
             if gaze_check and gaze_check.get("gaze_confirmed")
             else ""
         )
+        rec_note = " (Yan-profil yüz kaybı seçici 6DRepNet360 ile kurtarıldı.)" if recovery_meta else ""
         return CardFinding(
             code="D01",
             name="İsme Tepki Verme",
@@ -412,7 +445,7 @@ def _evaluate_single_d01_trial(
             confidence=min(0.95, 0.55 + 0.4 * coverage + (0.08 if gaze_note else 0.0)),
             explanation=(
                 f"'{call.text}' seslenmesinden {best_latency:.2f} sn sonra baş yönelimi "
-                f"gözlendi (en yüksek değişim {peak_delta:.1f}°, kalıcılık {best_hold:.2f} sn).{gaze_note}"
+                f"gözlendi (en yüksek değişim {peak_delta:.1f}°, kalıcılık {best_hold:.2f} sn).{gaze_note}{rec_note}"
             ),
             metrics=metrics,
         )
@@ -452,6 +485,8 @@ def evaluate_d01(
     tracking: SceneTrackingResult,
     stimuli: list[SpeechStimulus],
     *,
+    video_path: Optional[str | Path] = None,
+    recovery_device: str = "auto",
     pose_tracks: Optional[PoseTrackResult] = None,
     speaker_info: Optional[dict[str, Any]] = None,
     speaker_by_call: Optional[dict[int, dict[str, Any]]] = None,
@@ -492,6 +527,8 @@ def evaluate_d01(
             tracking,
             call,
             min(tracking.duration_s, float(tw["end_s"])),
+            video_path=video_path,
+            recovery_device=recovery_device,
             pose_tracks=pose_tracks,
             speaker_info=sp_info,
             gaze_tracks=gaze_tracks,
@@ -610,6 +647,8 @@ def evaluate_d02(
     tracking: SceneTrackingResult,
     stimuli: list[SpeechStimulus],
     *,
+    video_path: Optional[str | Path] = None,
+    recovery_device: str = "auto",
     pose_tracks: Optional[PoseTrackResult] = None,
     gaze_tracks: Optional[GazeTrackResult] = None,
     window_s: float = 10.0,
@@ -691,8 +730,11 @@ def evaluate_d02(
     expected = max(1.0, (w_end - w_start) * tracking.sample_fps)
     post_obs = _window_obs(tracking.child_track, w_start + 0.15, w_end)
     coverage = min(1.0, len(post_obs) / expected)
+    pre_obs = _window_obs(tracking.child_track, max(0.0, w_start - 1.8), w_start + 0.10)
+    recovery_meta: Optional[dict[str, Any]] = None
+
     if len(post_obs) < 4 or coverage < min_coverage:
-        # Ön yüz profilde kaybolmuş olsa bile PaGE gerçek bakış hedefi doğruladıysa gözlemi kurtar
+        # 1) Ön yüz profilde kaybolmuş olsa bile PaGE gerçek bakış hedefi doğruladıysa gözlemi kurtar
         if gaze_d02 is not None and gaze_d02.get("hedefe_ilk_bakis_s") is not None:
             g_lat = max(0.0, round(float(gaze_d02["hedefe_ilk_bakis_s"]) - w_start, 2))
             cyc = " Ardından yetişkine bakış dönüşü (3-noktalı ortak dikkat) gözlendi." if gaze_d02.get("hedeften_yetiskine_dondu") else ""
@@ -710,6 +752,34 @@ def evaluate_d02(
                 ),
                 metrics={"cue_text": cue_text, "window_coverage": round(coverage, 3), "gaze_target": gaze_d02, **pointing_metrics},
             )
+        # 2) Seçici 6DRepNet360 yan-profil baş pozu kurtarma (no_rotation_fusion=True)
+        if video_path is not None:
+            rec = recover_child_headpose_window(
+                video_path,
+                tracking,
+                max(0.0, w_start - 1.5),
+                w_end,
+                pose_tracks=pose_tracks,
+                sample_fps=tracking.sample_fps,
+                device=recovery_device,
+            )
+            if rec is not None:
+                rec_all = rec["observations"]
+                rec_post = [o for o in rec_all if w_start + 0.15 <= o.time_s <= w_end]
+                rec_pre = [o for o in rec_all if o.time_s <= w_start + 0.10]
+                if len(rec_post) >= 4:
+                    recovery_meta = {
+                        "backend": rec["backend"],
+                        "device": rec["device"],
+                        "no_rotation_fusion": True,
+                        "original_mp_coverage": round(coverage, 3),
+                        "recovered_samples": len(rec_post),
+                    }
+                    post_obs = rec_post
+                    pre_obs = rec_pre
+                    coverage = min(1.0, len(post_obs) / expected)
+
+    if len(post_obs) < 4 or coverage < min_coverage:
         return CardFinding(
             code="D02",
             name="İşaret Edilen Hedefe Yönelme",
@@ -723,7 +793,6 @@ def evaluate_d02(
             metrics={"cue_text": cue_text, "window_coverage": round(coverage, 3), "gaze_target": gaze_d02, **pointing_metrics},
         )
 
-    pre_obs = _window_obs(tracking.child_track, max(0.0, w_start - 1.8), w_start + 0.10)
     baseline = pre_obs[-1] if pre_obs else post_obs[0]
 
     run_start: Optional[FaceObservation] = None
@@ -778,6 +847,7 @@ def evaluate_d02(
         "max_toward_dyaw_deg": max_toward_dyaw,
         "max_away_dyaw_deg": max_away_dyaw,
         "gaze_target": gaze_d02,
+        "headpose_recovery": recovery_meta,
         **pointing_metrics,
     }
     point_note = (
@@ -824,6 +894,8 @@ def evaluate_d02(
             )
         else:
             gaze_suffix = " Not: kesin hedef nesne doğrulaması bakış modeliyle desteklenmelidir."
+        if recovery_meta:
+            gaze_suffix = " (Yan-profil yüz kaybı seçici 6DRepNet360 ile kurtarıldı.)" + gaze_suffix
         return CardFinding(
             code="D02",
             name="İşaret Edilen Hedefe Yönelme",

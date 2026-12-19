@@ -238,12 +238,21 @@ def run_autonomous_analysis(
         evaluate_d01(
             tracking,
             stimuli,
+            video_path=video_path,
+            recovery_device=gaze_device,
             pose_tracks=pose_tracks,
             speaker_info=d01_speaker,
             speaker_by_call=d01_speaker_by_call,
             gaze_tracks=gaze_tracks,
         ),
-        evaluate_d02(tracking, stimuli, pose_tracks=pose_tracks, gaze_tracks=gaze_tracks),
+        evaluate_d02(
+            tracking,
+            stimuli,
+            video_path=video_path,
+            recovery_device=gaze_device,
+            pose_tracks=pose_tracks,
+            gaze_tracks=gaze_tracks,
+        ),
         d03_res,
         evaluate_d05(tracking, pose_tracks, stimuli, d03_finding=d03_res, gaze_tracks=gaze_tracks),
         evaluate_d06(

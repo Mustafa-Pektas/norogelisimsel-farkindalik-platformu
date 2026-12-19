@@ -537,7 +537,13 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
       }
     }
 
-    // 7. Yüz görünürlüğü (tüm kartlar için ortak kalite ölçütü)
+    // 7. Yüz görünürlüğü ve seçici 6DRepNet360 yan-profil kurtarma
+    final hpRec = m['headpose_recovery'];
+    if (hpRec is Map && hpRec['backend'] != null) {
+      final origCov = hpRec['original_mp_coverage'];
+      final origTxt = origCov is num ? ' (ham %${(origCov * 100).round()})' : '';
+      out.add(('Profil Kurtarma', '${hpRec['backend']}$origTxt'));
+    }
     final cov = m['window_coverage'] ?? m['child_coverage'];
     if (cov is num) {
       out.add(('Yüz Görünürlüğü', '%${(cov * 100).round()}'));
