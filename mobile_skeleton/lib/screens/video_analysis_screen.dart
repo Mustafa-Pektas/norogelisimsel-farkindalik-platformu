@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
@@ -76,6 +77,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
   String? _customSummary;
   AwarenessLevel _customLevel = AwarenessLevel.yellow;
   String? _annotatedVideoUrl;
+  File? _cachedAnnotatedFile;
   bool _showAnnotatedVideo = false;
   bool _switchingVideoSource = false;
   List<Map<String, dynamic>> _customSpeechStimuli = [];
@@ -417,6 +419,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         _customFindings = [];
         _customSummary = null;
         _annotatedVideoUrl = null;
+        _deleteCachedAnnotatedFile();
         _showAnnotatedVideo = false;
         _switchingVideoSource = false;
         _customSpeechStimuli = [];
@@ -666,6 +669,33 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     _seekToDuration(Duration(seconds: seconds));
   }
 
+  void _deleteCachedAnnotatedFile() {
+    final f = _cachedAnnotatedFile;
+    _cachedAnnotatedFile = null;
+    if (f != null) {
+      unawaited(f.delete().catchError((Object _) => f));
+    }
+  }
+
+  Future<File> _downloadAnnotatedVideoToTemp(String url) async {
+    final existing = _cachedAnnotatedFile;
+    if (existing != null && await existing.exists()) {
+      return existing;
+    }
+    final res = await http
+        .get(Uri.parse(url))
+        .timeout(const Duration(seconds: 60));
+    if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
+      throw HttpException('HTTP ${res.statusCode}');
+    }
+    final tmp = File(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}norogelisim_annotated_${DateTime.now().millisecondsSinceEpoch}.mp4',
+    );
+    await tmp.writeAsBytes(res.bodyBytes, flush: true);
+    _cachedAnnotatedFile = tmp;
+    return tmp;
+  }
+
   Future<void> _switchVideoMode(bool showAnnotated) async {
     if (!_isCustomVideo ||
         !_customAnalysisDone ||
@@ -693,12 +723,22 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       _switchingVideoSource = true;
     });
 
-    final VideoPlayerController candidate = showAnnotated
-        ? VideoPlayerController.networkUrl(Uri.parse(_annotatedVideoUrl!))
+    VideoPlayerController candidate = showAnnotated
+        ? (_cachedAnnotatedFile != null && _cachedAnnotatedFile!.existsSync()
+              ? VideoPlayerController.file(_cachedAnnotatedFile!)
+              : VideoPlayerController.networkUrl(Uri.parse(_annotatedVideoUrl!)))
         : VideoPlayerController.file(_customVideoFile!);
 
     try {
-      await candidate.initialize();
+      try {
+        await candidate.initialize();
+      } catch (firstErr) {
+        if (!showAnnotated || _annotatedVideoUrl == null) rethrow;
+        await _disposeCandidate(candidate);
+        final cached = await _downloadAnnotatedVideoToTemp(_annotatedVideoUrl!);
+        candidate = VideoPlayerController.file(cached);
+        await candidate.initialize();
+      }
       if (!mounted ||
           modeReq != _videoModeRequest ||
           selReq != _selectionRequest) {
@@ -896,6 +936,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
             : null;
         _customLevel = overall;
         _annotatedVideoUrl = resolvedAnnotatedUrl;
+        _deleteCachedAnnotatedFile();
         _showAnnotatedVideo = false;
         _switchingVideoSource = false;
         _customSpeechStimuli = parsedStimuli;
@@ -1032,6 +1073,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       }
       unawaited(_disposePendingCandidate(candidate));
     }
+    _deleteCachedAnnotatedFile();
     _controller?.removeListener(_onVideoTick);
     _controller?.dispose();
     super.dispose();
