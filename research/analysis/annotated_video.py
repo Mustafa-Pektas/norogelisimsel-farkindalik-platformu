@@ -285,18 +285,38 @@ def render_annotated_video(
         font_small = _load_font(int(round(12 * f_scale)), bold=False)
         font_badge = _load_font(int(round(13 * f_scale)), bold=True)
 
-        # Zaman çizelgesi satırları
+        # Zaman çizelgesi satırları ve tek seferlik önceden çizilmiş şerit (kare döngüsünde 50x hızlı)
         timeline_rows = []
         for f in findings:
             timeline_rows.append((f["code"], f["status"], float(f.get("start_s", 0.0)), float(f.get("end_s", 0.0))))
         tl_row_h = max(12, int(round(13 * f_scale)))
         tl_h = (18 + len(timeline_rows) * tl_row_h) if timeline_rows else 0
+        tx0, tx1 = int(round(46 * f_scale)), out_w - 14
+        tl_bgr_static: Optional[np.ndarray] = None
+        if timeline_rows:
+            tl_im = Image.new("RGB", (out_w, tl_h), (8, 13, 24))
+            tl_draw = ImageDraw.Draw(tl_im)
+            tick_step = 15 if dur > 60 else (5 if dur > 20 else 2)
+            for sec_tick in range(0, int(dur) + 1, tick_step):
+                xx = tx0 + (tx1 - tx0) * max(0.0, min(1.0, sec_tick / dur))
+                tl_draw.line([xx, 2, xx, tl_h], fill=(70, 82, 102), width=1)
+                tl_draw.text((xx + 2, 1), f"{sec_tick}s", font=font_small, fill=(180, 192, 210))
+            for r_idx, (code, st, s_start, s_end) in enumerate(timeline_rows):
+                yy = 15 + r_idx * tl_row_h
+                c_rgb = CARD_COLORS_RGB.get(code, (180, 190, 210))
+                tl_draw.text((6, yy - 2), code, font=font_small, fill=c_rgb)
+                ax = tx0 + (tx1 - tx0) * max(0.0, min(1.0, s_start / dur))
+                bx = max(ax + 4, tx0 + (tx1 - tx0) * max(0.0, min(1.0, s_end / dur)))
+                st_rgb = STATUS_COLORS_RGB.get(st, c_rgb)
+                tl_draw.rectangle([ax, yy + 1, bx, yy + tl_row_h - 3], fill=st_rgb)
+            tl_bgr_static = cv2.cvtColor(np.asarray(tl_im), cv2.COLOR_RGB2BGR)
 
         # Ses PCM (16 kHz mono AAC; orijinal ses korunur)
         pcm = _load_audio_pcm(src_path, sr=16000)
 
-        # 12 FPS örnekleme ile görsel akıcılığı korurken render süresini ~2x hızlandır
-        frame_step = max(1, int(round(src_fps / max(1.0, max_fps)))) if src_fps > max_fps + 1.0 else 1
+        # Uzun kayıtlarda 10 FPS, kısa kayıtlarda 12 FPS ile akıcı ve hızlı doğrulama videosu
+        eff_max_fps = min(max_fps, 10.0) if dur > 60.0 else max_fps
+        frame_step = max(1, int(round(src_fps / max(1.0, eff_max_fps)))) if src_fps > eff_max_fps + 1.0 else 1
         out_fps = src_fps / frame_step
 
         container = av.open(str(out_path), mode="w", options={"movflags": "+faststart"})
@@ -304,7 +324,7 @@ def render_annotated_video(
         v_stream.width = out_w
         v_stream.height = out_h
         v_stream.pix_fmt = "yuv420p"
-        v_stream.options = {"crf": "23", "preset": "veryfast"}
+        v_stream.options = {"crf": "24", "preset": "ultrafast"}
 
         a_stream = None
         if pcm is not None:
@@ -454,19 +474,41 @@ def render_annotated_video(
                     cv2.rectangle(bgr, (x1, y1), (x2, y2), (235, 235, 235), 2, cv2.LINE_AA)
                     labels_to_draw.append(((x1, max(44, y1 - 16)), "D10 Kâğıt Alanı (Lab ΔE)", (235, 245, 255)))
 
-                # 5) PIL Türkçe HUD: Üst bar + Canlı Ses Bandı + Etiketler + Alt Zaman Çizelgesi
-                im = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
-                draw = ImageDraw.Draw(im, "RGBA")
-
+                # 5) Hızlı OpenCV yarı-saydam paneller + PIL RGB Türkçe metin (sıfır tam-kare RGBA kopyası)
                 top_lines = 1 + min(2, len(active_findings))
-                top_h = int(round((28 + 20 * (top_lines - 1)) * f_scale))
-                draw.rectangle([0, 0, out_w, top_h], fill=(10, 16, 28, 175))
+                top_h = min(out_h, int(round((28 + 20 * (top_lines - 1)) * f_scale)))
+                if top_h > 0:
+                    bgr[0:top_h] = (bgr[0:top_h].astype(np.uint16) * 80 // 255 + np.array([28, 16, 10], dtype=np.uint16) * 175 // 255).astype(np.uint8)
+
+                banner_info = None
+                if active_stims:
+                    s0 = active_stims[0]
+                    shift = s0.get("onset_shift_ms")
+                    shift_txt = f" · perde {shift:+d} ms" if isinstance(shift, int) and s0.get("onset_status") == "refined" else ""
+                    banner = f"SES UYARANI [{s0['card_id']}] \"{s0['text']}\"  ({_fmt_mmss(float(s0['start_s']))}{shift_txt})"
+                    by2 = max(top_h + 6, out_h - tl_h - 6)
+                    by1 = max(top_h + 4, by2 - int(round(28 * f_scale)))
+                    if by2 > by1:
+                        bgr[by1:by2, 10 : out_w - 10] = (
+                            bgr[by1:by2, 10 : out_w - 10].astype(np.uint16) * 35 // 255
+                            + np.array([11, 158, 245], dtype=np.uint16) * 220 // 255
+                        ).astype(np.uint8)
+                        banner_info = (by1, banner)
+
+                if tl_bgr_static is not None and tl_h > 0:
+                    y0 = out_h - tl_h
+                    cv2.addWeighted(tl_bgr_static, 0.80, bgr[y0:out_h], 0.20, 0.0, dst=bgr[y0:out_h])
+                    px_now = int(round(tx0 + (tx1 - tx0) * max(0.0, min(1.0, t / dur))))
+                    cv2.line(bgr, (px_now, y0), (px_now, out_h - 1), (255, 255, 255), 2)
+
+                im = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+                draw = ImageDraw.Draw(im)
                 gaze_tag = " · PaGE Bakış Aktif" if gaze_tracks is not None else ""
                 draw.text(
                     (12, 5),
                     f"İşaretli Analiz   {_fmt_mmss(t)} / {_fmt_mmss(dur)}{gaze_tag}",
                     font=font_title,
-                    fill=(245, 248, 255, 255),
+                    fill=(245, 248, 255),
                 )
                 for row_i, af in enumerate(active_findings[:2]):
                     code = af["code"]
@@ -477,48 +519,17 @@ def render_annotated_video(
                         (14, int(round((26 + 20 * row_i) * f_scale))),
                         f"● {code} {af.get('name', '')} [{st_lbl}]{lat_txt}",
                         font=font_body,
-                        fill=col_rgb + (255,),
+                        fill=col_rgb,
                     )
 
-                # Canlı ASR + perde-düzeltmeli ses uyaranı şeridi (alt zaman çizelgesinin hemen üstünde)
-                if active_stims:
-                    s0 = active_stims[0]
-                    shift = s0.get("onset_shift_ms")
-                    shift_txt = f" · perde {shift:+d} ms" if isinstance(shift, int) and s0.get("onset_status") == "refined" else ""
-                    banner = f"SES UYARANI [{s0['card_id']}] \"{s0['text']}\"  ({_fmt_mmss(float(s0['start_s']))}{shift_txt})"
-                    by2 = out_h - tl_h - 6
-                    by1 = max(top_h + 4, by2 - int(round(28 * f_scale)))
-                    draw.rectangle([10, by1, out_w - 10, by2], fill=(245, 158, 11, 225))
-                    draw.text((20, by1 + int(round(5 * f_scale))), banner, font=font_badge, fill=(15, 23, 42, 255))
+                if banner_info is not None:
+                    by1, banner = banner_info
+                    draw.text((20, by1 + int(round(5 * f_scale))), banner, font=font_badge, fill=(15, 23, 42))
 
-                # Sahne içi küçük Türkçe etiketler
                 for (lx, ly), ltxt, lcol in labels_to_draw:
-                    draw.text((lx, ly), ltxt, font=font_small, fill=lcol + (255,), stroke_width=2, stroke_fill=(10, 15, 25, 255))
+                    draw.text((lx, ly), ltxt, font=font_small, fill=lcol, stroke_width=2, stroke_fill=(10, 15, 25))
 
-                # Alt çok satırlı zaman çizelgesi (Celil isaretli_video.py tasarımı)
-                if timeline_rows:
-                    y0 = out_h - tl_h
-                    draw.rectangle([0, y0, out_w, out_h], fill=(8, 13, 24, 195))
-                    tx0, tx1 = int(round(46 * f_scale)), out_w - 14
-                    to_x = lambda sec: tx0 + (tx1 - tx0) * max(0.0, min(1.0, sec / dur))
-                    tick_step = 15 if dur > 60 else (5 if dur > 20 else 2)
-                    for sec_tick in range(0, int(dur) + 1, tick_step):
-                        xx = to_x(sec_tick)
-                        draw.line([xx, y0 + 2, xx, out_h], fill=(70, 82, 102, 180), width=1)
-                        draw.text((xx + 2, y0 + 1), f"{sec_tick}s", font=font_small, fill=(180, 192, 210, 230))
-                    for r_idx, (code, st, s_start, s_end) in enumerate(timeline_rows):
-                        yy = y0 + 15 + r_idx * tl_row_h
-                        c_rgb = CARD_COLORS_RGB.get(code, (180, 190, 210))
-                        draw.text((6, yy - 2), code, font=font_small, fill=c_rgb + (255,))
-                        ax = to_x(s_start)
-                        bx = max(ax + 4, to_x(s_end))
-                        st_rgb = STATUS_COLORS_RGB.get(st, c_rgb)
-                        draw.rectangle([ax, yy + 1, bx, yy + tl_row_h - 3], fill=st_rgb + (225,))
-                    px_now = to_x(t)
-                    draw.line([px_now, y0, px_now, out_h], fill=(255, 255, 255, 255), width=2)
-
-                out_bgr = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
-                vf = av.VideoFrame.from_ndarray(out_bgr, format="bgr24")
+                vf = av.VideoFrame.from_ndarray(np.asarray(im), format="rgb24")
                 for pkt in v_stream.encode(vf):
                     container.mux(pkt)
                 frame_idx += 1

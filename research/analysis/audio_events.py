@@ -531,13 +531,52 @@ def detect_call_speaker(
     return match_speaker_mouth_audio(levels, {pid: np.asarray(vals, dtype=np.float64) for pid, vals in openings.items()})
 
 
+_CUDA_DLL_HANDLES: list[Any] = []
+
+
+def _preload_cuda_dlls() -> None:
+    """Windows'ta ctranslate2 CUDA için torch/lib ve nvidia/*/bin DLL dizinlerini kaydeder."""
+    if os.name != "nt":
+        return
+    sp = Path(sys.prefix) / "Lib" / "site-packages"
+    dirs = [sp / "torch" / "lib"]
+    if (sp / "nvidia").is_dir():
+        dirs.extend(sorted((sp / "nvidia").glob("*/bin")))
+    cur_path = os.environ.get("PATH", "")
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        ds = str(d)
+        if hasattr(os, "add_dll_directory"):
+            try:
+                _CUDA_DLL_HANDLES.append(os.add_dll_directory(ds))
+            except OSError:
+                pass
+        if ds not in cur_path:
+            cur_path = ds + os.pathsep + cur_path
+    os.environ["PATH"] = cur_path
+
+
+def _resolve_asr_device(device: str) -> str:
+    if device != "auto":
+        return device
+    _preload_cuda_dlls()
+    try:
+        import ctranslate2
+        if ctranslate2.get_cuda_device_count() > 0:
+            return "cuda"
+    except Exception:
+        pass
+    return "cpu"
+
+
 def extract_speech_events(
     video_path: str | Path,
     whisper_model_dir: str | Path,
     *,
     duration_s: Optional[float] = None,
     child_name: Optional[str] = None,
-    device: str = "cpu",
+    device: str = "auto",
     refine_onsets: bool = True,
 ) -> dict[str, Any]:
     """Videodan offline faster-whisper + Celil call_onset (10 ms perde) ile uyaranları çıkarır."""
@@ -561,28 +600,16 @@ def extract_speech_events(
             "stimuli": [],
         }
 
-    compute_type = "int8_float16" if device == "cuda" else "int8"
-    kw = {"cpu_threads": 4} if device == "cpu" else {}
-    model = WhisperModel(str(model_dir), device=device, compute_type=compute_type, local_files_only=True, **kw)
-    # Duyarlı Silero VAD (threshold=0.15): sessiz oyun aralıklarını atlayarak CPU'da ~15-20x hızlanır;
-    # yumuşak Türkçe hitapları ("Bak.", "Mert.") kesmemek için eşik düşük tutulur, 0 kelime dönerse VAD'sız yenilenir.
-    segments, _ = model.transcribe(
-        str(video_path),
-        language="tr",
-        task="transcribe",
-        word_timestamps=True,
-        condition_on_previous_text=False,
-        beam_size=5,
-        vad_filter=True,
-        vad_parameters={
-            "threshold": 0.15,
-            "min_speech_duration_ms": 80,
-            "min_silence_duration_ms": 400,
-            "speech_pad_ms": 200,
-        },
-    )
-    tokens = filter_whisper_segments(segments, duration_s=duration_s)
-    if not tokens and (duration_s is None or duration_s >= 6.0):
+    resolved_device = _resolve_asr_device(device)
+    if resolved_device == "cuda":
+        _preload_cuda_dlls()
+
+    def _transcribe_with(dev: str):
+        compute_type = "int8_float16" if dev == "cuda" else "int8"
+        kw = {"cpu_threads": 4} if dev == "cpu" else {}
+        model = WhisperModel(str(model_dir), device=dev, compute_type=compute_type, local_files_only=True, **kw)
+        # Duyarlı Silero VAD (threshold=0.15): sessiz oyun aralıklarını atlayarak hızlanır;
+        # yumuşak Türkçe hitapları ("Bak.", "Mert.") kesmemek için eşik düşük tutulur, 0 kelime dönerse VAD'sız yenilenir.
         segments, _ = model.transcribe(
             str(video_path),
             language="tr",
@@ -590,9 +617,37 @@ def extract_speech_events(
             word_timestamps=True,
             condition_on_previous_text=False,
             beam_size=5,
-            vad_filter=False,
+            vad_filter=True,
+            vad_parameters={
+                "threshold": 0.15,
+                "min_speech_duration_ms": 80,
+                "min_silence_duration_ms": 400,
+                "speech_pad_ms": 200,
+            },
         )
-        tokens = filter_whisper_segments(segments, duration_s=duration_s)
+        toks = filter_whisper_segments(segments, duration_s=duration_s)
+        if not toks and (duration_s is None or duration_s >= 6.0):
+            segments, _ = model.transcribe(
+                str(video_path),
+                language="tr",
+                task="transcribe",
+                word_timestamps=True,
+                condition_on_previous_text=False,
+                beam_size=5,
+                vad_filter=False,
+            )
+            toks = filter_whisper_segments(segments, duration_s=duration_s)
+        return toks
+
+    used_device = resolved_device
+    try:
+        tokens = _transcribe_with(resolved_device)
+    except Exception:
+        if resolved_device == "cuda":
+            used_device = "cpu"
+            tokens = _transcribe_with("cpu")
+        else:
+            raise
     stimuli = classify_speech_stimuli(tokens, child_name=child_name)
     if refine_onsets and stimuli:
         try:
@@ -602,6 +657,7 @@ def extract_speech_events(
             pass
     return {
         "status": "ok",
+        "device": used_device,
         "word_count": len(tokens),
         "words": [t.to_dict() for t in tokens],
         "stimuli": [s.to_dict() for s in stimuli],

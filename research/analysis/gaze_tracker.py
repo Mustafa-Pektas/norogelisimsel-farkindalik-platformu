@@ -204,6 +204,12 @@ def _load_page_model(model_name: str, device: str, hf_cache: Path):
     cache_str = str(hub_dir)
     os.environ["HF_HOME"] = str(hf_cache)
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    # Yerel snapshot hazırsa huggingface_hub import edilmeden önce offline aç (~10 sn ağ beklemesini siler)
+    slug = f"models--{model_name.replace('/', '--')}"
+    has_local_cache = (hub_dir / slug / "snapshots").is_dir()
+    prev_offline = os.environ.get("HF_HUB_OFFLINE")
+    if has_local_cache:
+        os.environ["HF_HUB_OFFLINE"] = "1"
 
     import torch
     from transformers import AutoImageProcessor, AutoModel
@@ -226,6 +232,11 @@ def _load_page_model(model_name: str, device: str, hf_cache: Path):
             proc = AutoImageProcessor.from_pretrained(
                 model_name, trust_remote_code=True, cache_dir=cache_str
             )
+        finally:
+            if prev_offline is None:
+                os.environ.pop("HF_HUB_OFFLINE", None)
+            else:
+                os.environ["HF_HUB_OFFLINE"] = prev_offline
     _PAGE_SINGLETON[key] = (torch, model, proc)
     return torch, model, proc
 
@@ -296,6 +307,78 @@ def extract_gaze_tracks(
 
         w, h = tracking.video_width, tracking.video_height
         use_amp = resolved_device == "cuda"
+        batch_size = 8 if resolved_device == "cuda" else 1
+        pending: list[tuple[int, list[tuple[int, tuple[int, int, int, int]]], dict[str, Any]]] = []
+
+        def _store_outputs(s_idx: int, valid_boxes: list[tuple[int, tuple[int, int, int, int]]], hm_t: Any, io_t: Any) -> None:
+            hm_arr = hm_t.float().cpu().numpy()
+            hms = hm_arr.reshape(len(valid_boxes), *hm_arr.shape[-2:])
+            ios = (
+                io_t.float().cpu().numpy().reshape(-1)
+                if io_t is not None
+                else np.ones(len(valid_boxes), dtype=np.float32)
+            )
+            for k_i, (bi, _) in enumerate(valid_boxes):
+                hh, ww = hms[k_i].shape
+                iy, ix = divmod(int(np.argmax(hms[k_i])), ww)
+                px_pt = ((ix + 0.5) / ww * w, (iy + 0.5) / hh * h)
+                io_val = float(ios[k_i])
+                if bi == 0:
+                    child_pt[s_idx] = px_pt
+                    child_io[s_idx] = io_val
+                else:
+                    adult_pts[bi - 1][s_idx] = px_pt
+                    adult_ios[bi - 1][s_idx] = io_val
+
+        def _flush_pending() -> None:
+            if not pending:
+                return
+            if len(pending) == 1:
+                s_idx, valid_boxes, one_inp = pending[0]
+                inputs = _move_to_device(one_inp, torch_mod, resolved_device)
+                with torch_mod.inference_mode():
+                    if use_amp:
+                        with torch_mod.amp.autocast("cuda", dtype=torch_mod.float16):
+                            res = model(inputs)
+                    else:
+                        res = model(inputs)
+                io_item = res["inout"][0] if res.get("inout") is not None else None
+                _store_outputs(s_idx, valid_boxes, res["heatmap"][0], io_item)
+                pending.clear()
+                return
+
+            try:
+                batched = {
+                    "images": torch_mod.cat([item[2]["images"] for item in pending], dim=0),
+                    "bboxes": [item[2]["bboxes"][0] for item in pending],
+                    "head_images": [torch_mod.cat([item[2]["head_images"][0] for item in pending], dim=0)],
+                }
+                inputs = _move_to_device(batched, torch_mod, resolved_device)
+                with torch_mod.inference_mode():
+                    if use_amp:
+                        with torch_mod.amp.autocast("cuda", dtype=torch_mod.float16):
+                            res = model(inputs)
+                    else:
+                        res = model(inputs)
+                has_io = res.get("inout") is not None
+                for bi_idx, (s_idx, valid_boxes, _) in enumerate(pending):
+                    io_item = res["inout"][bi_idx] if has_io else None
+                    _store_outputs(s_idx, valid_boxes, res["heatmap"][bi_idx], io_item)
+            except Exception:
+                # Farklı tensör biçimi durumunda güvenli tekil işleme geri düş
+                for s_idx, valid_boxes, one_inp in pending:
+                    inputs = _move_to_device(one_inp, torch_mod, resolved_device)
+                    with torch_mod.inference_mode():
+                        if use_amp:
+                            with torch_mod.amp.autocast("cuda", dtype=torch_mod.float16):
+                                res = model(inputs)
+                        else:
+                            res = model(inputs)
+                    io_item = res["inout"][0] if res.get("inout") is not None else None
+                    _store_outputs(s_idx, valid_boxes, res["heatmap"][0], io_item)
+            finally:
+                pending.clear()
+
         sample_idx = 0
         next_target = int(frames[0]) if n > 0 else -1
         f_idx = 0
@@ -311,7 +394,7 @@ def extract_gaze_tracks(
                 break
             f_idx += 1
 
-            # Bu karedeki tüm geçerli baş kutularını (0=çocuk, 1..K=yetişkinler) tek ileri geçişte hesapla
+            # Bu karedeki tüm geçerli baş kutularını (0=çocuk, 1..K=yetişkinler) topla
             raw_boxes: list[Optional[np.ndarray]] = [
                 child_hb[sample_idx] if np.all(np.isfinite(child_hb[sample_idx])) else None
             ] + [
@@ -334,35 +417,16 @@ def extract_gaze_tracks(
                 scene = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
                 crops = [scene.crop(px) for _, px in valid]
                 nb = [(px[0] / w, px[1] / h, px[2] / w, px[3] / h) for _, px in valid]
-                inputs = _move_to_device(proc(scene, head_crops=crops, bboxes=[nb]), torch_mod, resolved_device)
-                with torch_mod.inference_mode():
-                    if use_amp:
-                        with torch_mod.amp.autocast("cuda", dtype=torch_mod.float16):
-                            res = model(inputs)
-                    else:
-                        res = model(inputs)
-                hm_tensor = res["heatmap"][0].float().cpu().numpy()
-                hms = hm_tensor.reshape(len(valid), *hm_tensor.shape[-2:])
-                ios = (
-                    res["inout"][0].float().cpu().numpy().reshape(-1)
-                    if res.get("inout") is not None
-                    else np.ones(len(valid), dtype=np.float32)
-                )
-                for k_i, (bi, _) in enumerate(valid):
-                    hh, ww = hms[k_i].shape
-                    iy, ix = divmod(int(np.argmax(hms[k_i])), ww)
-                    px_pt = ((ix + 0.5) / ww * w, (iy + 0.5) / hh * h)
-                    io_val = float(ios[k_i])
-                    if bi == 0:
-                        child_pt[sample_idx] = px_pt
-                        child_io[sample_idx] = io_val
-                    else:
-                        adult_pts[bi - 1][sample_idx] = px_pt
-                        adult_ios[bi - 1][sample_idx] = io_val
+                one_inp = proc(scene, head_crops=crops, bboxes=[nb])
+                pending.append((sample_idx, valid, one_inp))
+                if len(pending) >= batch_size:
+                    _flush_pending()
 
             sample_idx += 1
             if sample_idx < n:
                 next_target = int(frames[sample_idx])
+
+        _flush_pending()
 
         return GazeTrackResult(
             model_name=model_name,

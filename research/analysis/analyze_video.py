@@ -63,7 +63,7 @@ def run_autonomous_analysis(
     hand_model_path: Optional[str | Path] = None,
     child_name: Optional[str] = None,
     sample_fps: float = 4.0,
-    asr_device: str = "cpu",
+    asr_device: str = "auto",
     gaze_device: str = "auto",
     max_duration_s: float = DEFAULT_MAX_DURATION_S,
     review_sheet_path: Optional[str | Path] = None,
@@ -354,7 +354,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--child-name", default=None, help="Opsiyonel çocuk adı ipucu")
     parser.add_argument("--sample-fps", type=float, default=4.0, help="Görsel takip örnekleme hızı (FPS)")
     parser.add_argument("--max-duration-s", type=float, default=DEFAULT_MAX_DURATION_S, help="İzin verilen maksimum video süresi (sn)")
-    parser.add_argument("--asr-device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--asr-device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--gaze-device", choices=("auto", "cuda", "cpu", "off"), default="auto", help="PaGE bakış hedefi cihazı")
     parser.add_argument("--output", default=None, help="Çıktı JSON dosya yolu")
     parser.add_argument("--review-sheet", default=None, help="Görsel doğrulama contact-sheet PNG çıktı yolu")
