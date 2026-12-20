@@ -237,6 +237,77 @@ def _box_center(box: list[float]) -> tuple[float, float]:
     return (0.5 * (box[0] + box[2]), 0.5 * (box[1] + box[3]))
 
 
+def detect_container_boxes(
+    video_path: str | Path,
+    duration_s: float,
+    fps: float,
+    *,
+    device: str = "auto",
+    model_name: str = DEFAULT_GDINO_MODEL,
+    hf_cache_dir: Optional[str | Path] = None,
+    threshold: float = 0.28,
+) -> Optional[list[list[float]]]:
+    """D09 kap/kutu adaylarını fiziksel olarak doğrulamak için 2 temsili karede kap kutularını çıkarır.
+
+    Grounding DINO kapalı veya mevcut değilse `None` döner (mevcut CPU/test davranışı korunur).
+    """
+    if device == "off":
+        return None
+    try:
+        import torch
+        import transformers  # noqa: F401
+    except ImportError:
+        return None
+
+    if device == "auto":
+        if not torch.cuda.is_available():
+            return None
+        resolved_device = "cuda"
+    else:
+        if device == "cuda" and not torch.cuda.is_available():
+            return None
+        resolved_device = device
+
+    cache_path = Path(hf_cache_dir) if hf_cache_dir else _default_hf_cache_dir()
+    try:
+        torch_mod, model, proc = _load_gdino_model(model_name, resolved_device, cache_path, allow_download=False)
+    except Exception:
+        return None
+
+    dur = max(0.5, float(duration_s))
+    sample_ts = [round(dur * 0.25, 3), round(dur * 0.75, 3)]
+    frames_map = _read_frames_at_times(video_path, sample_ts, fps)
+    imgs = [frames_map[t] for t in sample_ts if t in frames_map]
+    if not imgs:
+        return None
+
+    prompt = "a box. a cardboard box. a plastic bin. a basket. a container."
+    boxes: list[list[float]] = []
+    try:
+        dets = _detect_batch(torch_mod, model, proc, resolved_device, imgs, prompt, threshold=threshold)
+        for im, items in zip(imgs, dets):
+            fh, fw = im.shape[:2]
+            min_w = max(75.0, 0.11 * fw)
+            for it in items:
+                bx = it.get("box")
+                if not bx or len(bx) != 4:
+                    continue
+                bw = float(bx[2]) - float(bx[0])
+                by2 = float(bx[3])
+                # Küçük oyuncak fincanları (< %11 kare genişliği) ve üst duvardaki raf kutularını (y2 < %45) dışla
+                if bw >= min_w and by2 >= 0.45 * fh:
+                    boxes.append([float(v) for v in bx])
+    finally:
+        if resolved_device == "cuda":
+            try:
+                total_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+                if total_gb <= 8.5:
+                    release_gdino_cuda()
+            except Exception:
+                pass
+    return boxes
+
+
 def verify_objects_for_findings(
     video_path: str | Path,
     findings: list[Any],
@@ -392,7 +463,7 @@ def verify_objects_for_findings(
                     verified_cards.append("D08")
 
             elif f.code == "D09":
-                prompt = "an open box. a plastic bin. a bowl. a basket. a container."
+                prompt = "a box. a cardboard box. a plastic bin. a bowl. a basket. a container."
                 dets = _run_det([fr for _, fr in frames], prompt, 0.25)
                 drop_xy = f.metrics.get("drop_center_px")
                 best_obj = None

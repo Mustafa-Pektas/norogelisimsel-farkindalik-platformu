@@ -253,6 +253,12 @@ def render_annotated_video(
             src_fps = 24.0
         src_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or tracking.video_width or 640)
         src_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or tracking.video_height or 360)
+        # Telefon dikey (rotation=90) MP4'lerinde cap.get() ham yatay boyutu döndürebilir;
+        # ilk kareden gerçek decode boyutunu oku ve başa sar.
+        ok_probe, first_fr = cap.read()
+        if ok_probe and first_fr is not None and first_fr.ndim >= 2:
+            src_h, src_w = int(first_fr.shape[0]), int(first_fr.shape[1])
+        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or round(tracking.duration_s * src_fps))
         dur = max(0.1, tracking.duration_s if tracking.duration_s > 0 else (total_frames / src_fps))
 

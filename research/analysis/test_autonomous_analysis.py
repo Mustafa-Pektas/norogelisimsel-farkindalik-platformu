@@ -1275,6 +1275,59 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
         self.assertEqual(_clean_gdino_label("a plastic bin a container"), "a plastic bin")
         self.assertEqual(_clean_gdino_label("a red toy car."), "a red toy car")
 
+    def test_d04_rejects_prompt_echo_and_d09_accepts_high_contrast_single_drop(self):
+        from research.analysis.d04_vlm import interpret_d04_vlm_response
+
+        # 1) 6+ nesneli şablon kopyası (biberon+kaşık+telefon) reddedilmeli
+        echo = interpret_d04_vlm_response(
+            {
+                "visible_objects": ["toy cup", "toy mug", "toy bottle", "toy spoon", "toy phone", "toy doll"],
+                "held_object": "toy doll",
+                "interaction_type": "pretend_caring",
+                "target": "child_mouth",
+                "confidence": 0.90,
+                "evidence_frame_indices": [1, 2, 3],
+            },
+            window_start_s=31.5,
+            window_end_s=38.5,
+            frame_times_s=[32.0, 34.0, 36.0, 38.0],
+            trigger="focused_play_motion",
+            vlm_model="ollama:qwen2.5vl:3b",
+        )
+        self.assertIsNone(echo)
+
+        # 2) Yüksek kontrastlı kalıcı tek blok bırakma (d_post=52.9, d_late=58.7, glob=11.4, ratio=4.64) kabul edilmeli
+        hc = [{"t0": 118.7, "t1": 120.2, "xy": (552.0, 346.0), "withdrew": True, "d_post": 52.9, "d_late": 58.7, "glob": 11.4}]
+        cl = _cluster_d09_visits(hc)
+        self.assertIsNotNone(cl)
+        self.assertEqual(len(cl), 1)
+
+        # 3) D07: önceden yere bakarak gülümseyen epizod yerine nötrden başlayıp yetişkine dönen epizod seçilmeli
+        a_obs = []
+        c_obs = []
+        for i in range(120):
+            t = i * 0.25  # 0..30s
+            # Ep1 (8..10s): yetişkin gülümsüyor (0.85), ama çocuk 4s'den beri zaten yere bakarak gülümsüyor
+            # Ep2 (20..22s): yetişkin gülümsüyor (0.76), çocuk 18s'de nötr->yetişkine dönüyor (-45°) ve gülümsüyor
+            a_sm = 0.85 if 8.0 <= t <= 10.0 else (0.76 if 20.0 <= t <= 22.0 else 0.05)
+            if 4.0 <= t <= 11.0:
+                c_sm, c_yaw, c_pitch = 0.85, -8.0, 21.0
+            elif 18.5 <= t <= 22.5:
+                c_sm = 0.02 if t < 19.25 else 0.82
+                c_yaw = -45.0 if t < 20.5 else -12.0
+                c_pitch = 6.0 if t < 20.5 else 10.0
+            else:
+                c_sm, c_yaw, c_pitch = 0.02, 0.0, 12.0
+            a_obs.append(FaceObservation(i * 6, t, (0.18, 0.25, 0.28, 0.38), 50.0, smile_score=a_sm))
+            c_obs.append(FaceObservation(i * 6, t, (0.45, 0.35, 0.55, 0.48), 46.0, yaw_deg=c_yaw, pitch_deg=c_pitch, smile_score=c_sm))
+        child = PersonTrack("child", "child", (0.45, 0.35, 0.55, 0.48), c_obs, 120)
+        adult = PersonTrack("adult_1", "adult", (0.18, 0.25, 0.28, 0.38), a_obs, 120)
+        tr = SceneTrackingResult("ok", "t", 854, 480, 24.0, 30.0, 4.0, 120, child, [adult], [child, adult])
+        f7 = evaluate_d07(tr, stimuli=[])
+        self.assertIsNotNone(f7)
+        self.assertEqual(f7.status, STATUS_OBSERVED)
+        self.assertGreaterEqual(f7.start_s, 18.0)
+
 
 if __name__ == "__main__":
     unittest.main()

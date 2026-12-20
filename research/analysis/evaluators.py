@@ -701,18 +701,43 @@ def evaluate_d02(
     if not d02_calls and pointing_det is None:
         return None
 
-    cue = d02_calls[0] if d02_calls else None
+    # Fiziksel yetişkin işaret kolu (pointing_det) ile sözel "bak" çağrısını zamansal yakınlığa göre eşle.
+    # Örn. "Deniz, bak." (D01 çağrısının hemen yanında, işaret kolu yok) ile 20 sn sonraki gerçek sessiz
+    # işaret kolu asla birbirine karıştırılmamalı; gerçek fiziksel işaret kolu önceliklidir.
+    d01_starts = [s.start_s for s in stimuli if s.card_id == "D01"]
+    cue: Optional[SpeechStimulus] = None
+    matched_pointing: Optional[dict[str, Any]] = None
+    if pointing_det is not None:
+        trig = float(pointing_det["trigger_s"])
+        near_cues = [c for c in d02_calls if c.start_s - 1.5 <= trig <= c.start_s + 6.0]
+        if near_cues:
+            cue = min(near_cues, key=lambda c: abs(c.start_s - trig))
+            matched_pointing = pointing_det
+        else:
+            # İşaret koluna yakın sözel "bak" yoksa:
+            # Mevcut "bak" yalnızca D01 çağrısıyla çakışıyorsa (<=2.5 sn) fiziksel işareti seç.
+            non_d01_cues = [
+                c for c in d02_calls if not any(abs(c.start_s - d1) <= 2.5 for d1 in d01_starts)
+            ]
+            if non_d01_cues:
+                cue = non_d01_cues[0]
+                matched_pointing = None  # 6 sn'den uzak işaret kolunu ilgisiz "bak" penceresine bağlama!
+            else:
+                cue = None
+                matched_pointing = pointing_det
+    elif d02_calls:
+        cue = d02_calls[0]
+        matched_pointing = None
+
+    pointing_det = matched_pointing
     cue_text = cue.text if cue is not None else "Sessiz işaret"
     anchor_s = cue.start_s if cue is not None else float(pointing_det["trigger_s"])
     w_start = anchor_s
     # Yetişkin işareti "Bak" sesinden hemen sonra (≤ 6 sn) başlıyorsa pencereyi işarete kadar uzat
     if cue is not None and pointing_det is not None:
         trig = float(pointing_det["trigger_s"])
-        if cue.start_s - 1.5 <= trig <= cue.start_s + 6.0:
-            w_start = min(cue.start_s, trig)
-            w_end = min(tracking.duration_s, max(cue.start_s, trig) + window_s)
-        else:
-            w_end = min(tracking.duration_s, cue.start_s + window_s)
+        w_start = min(cue.start_s, trig)
+        w_end = min(tracking.duration_s, max(cue.start_s, trig) + window_s)
     else:
         w_end = min(tracking.duration_s, anchor_s + window_s)
 
@@ -1005,7 +1030,7 @@ def evaluate_d03(
     if pose_tracks is None or not pose_tracks.has_child:
         return None
 
-    from common import d03 as celil_d03, hands as celil_hands
+    from common import d03 as celil_d03, d06 as celil_d06, hands as celil_hands
 
     pfps = pose_tracks.sample_fps
     d08_wins = [(s.start_s - 0.5, s.start_s + 10.0) for s in stimuli if s.card_id == "D08"]
@@ -1077,15 +1102,31 @@ def evaluate_d03(
     ev_start = float(best["start_s"])
     ev_end = max(ev_start + 0.5, float(best["end_s"]))
 
-    # Celil d03.contact_frames ile el aletleştirme (hand-leading) kontrolü
+    # Celil d03.contact_frames yaklaşımıyla el aletleştirme (hand-leading) kontrolü:
+    # YALNIZCA işaret eden elin (best["side"]) gerçek işaret penceresinde ([ev_start-0.25, ev_end+0.25])
+    # yetişkin eliyle temas etmesi el aletleştirme sayılır; boşta duran diğer elin diz/masa yakınlığı dışlanır.
     hand_leading = False
+    p_wr = 9 if best["side"] == "sol" else 10
+    p_i0 = max(0, int(round((ev_start - 0.25) * pfps)))
+    p_i1 = min(pose_tracks.frame_count - 1, int(round((ev_end + 0.25) * pfps)))
     for adult_arr in pose_tracks.adults:
-        cf = celil_d03.contact_frames(pose_tracks.child, adult_arr)
-        for ca, cb in celil_d03._runs(cf, pfps, celil_d03.CONTACT_MIN_S, 0.25):
-            ct0, ct1 = ca / pfps, cb / pfps
-            if ev_start - 1.0 <= ct0 <= ev_end + 1.0 or ev_start - 1.0 <= ct1 <= ev_end + 1.0:
-                hand_leading = True
-                break
+        cf_pt: list[bool] = []
+        for fi in range(p_i0, p_i1 + 1):
+            ck = pose_tracks.child[fi]
+            ak = adult_arr[fi]
+            hit = False
+            if np.all(np.isfinite(ck[[5, 6, 11, 12, p_wr]])):
+                sc = celil_d06.body_scale(ck)
+                if sc > 1e-3:
+                    for aw in (9, 10):
+                        if np.all(np.isfinite(ak[aw])):
+                            if float(np.linalg.norm(ck[p_wr] - ak[aw])) / sc <= celil_d03.CONTACT_DIST:
+                                hit = True
+                                break
+            cf_pt.append(hit)
+        if celil_d03._runs(cf_pt, pfps, celil_d03.CONTACT_MIN_S, 0.25):
+            hand_leading = True
+            break
 
     # Çocuğun işaret çevresinde yetişkine doğru bakış/baş değişimi kontrolü (-1 sn .. +2 sn)
     gaze_coord = False
@@ -1251,25 +1292,30 @@ def evaluate_d07(
     tracking: SceneTrackingResult,
     *,
     stimuli: Optional[list[SpeechStimulus]] = None,
+    gaze_tracks: Optional[GazeTrackResult] = None,
     adult_smile_threshold: float = 0.48,
     adult_delta_threshold: float = 0.14,
     child_smile_threshold: float = 0.34,
     child_soft_threshold: float = 0.22,
     response_window_s: float = 6.0,
 ) -> Optional[CardFinding]:
-    """D07 — Gülümsemeye karşılık verme (MediaPipe blendshape + izole uyaran ve profil görünürlük koruması)."""
+    """D07 — Gülümsemeye karşılık verme (MediaPipe blendshape + sosyal yönelim/bakış ve ön-gülümseme koruması)."""
     if not tracking.adult_tracks or tracking.child_track is None:
         return None
 
     # D01/D02 sözel çağrısı ile eşzamanlı yetişkin gülümsemesi izole D07 denemesi değildir
     concurrent_calls = [s for s in (stimuli or []) if s.card_id in ("D01", "D02")]
+    child_all_smiles = [o.smile_score for o in tracking.child_track.observations if o.smile_score is not None]
+    child_baseline = float(np.percentile(child_all_smiles, 35)) if child_all_smiles else 0.0
+    child_cx = 0.5 * (tracking.child_track.anchor_bbox[0] + tracking.child_track.anchor_bbox[2])
 
-    # Yetişkinlerde bazal üstü belirgin gülümseme epizodu ara
-    best_episode: Optional[tuple[float, float, float, str]] = None  # (start_s, end_s, peak_smile, adult_id)
+    # Tüm yetişkinlerde bazal üstü belirgin gülümseme epizodlarını topla (en fazla 1'ine körlemesine kilitlenme!)
+    episodes: list[tuple[float, float, float, str, float]] = []  # (start_s, end_s, peak_smile, adult_id, adult_cx)
     for adult in tracking.adult_tracks:
         smiles = [o.smile_score for o in adult.observations if o.smile_score is not None]
         if len(smiles) < 8:
             continue
+        adult_cx = 0.5 * (adult.anchor_bbox[0] + adult.anchor_bbox[2])
         baseline_smile = float(np.percentile(smiles, 35))
         thresh = max(adult_smile_threshold, baseline_smile + adult_delta_threshold)
         run_start: Optional[float] = None
@@ -1286,24 +1332,110 @@ def evaluate_d07(
                 if run_start is not None:
                     dur = obs.time_s - run_start
                     overlaps_call = any(c.start_s - 1.5 <= run_start <= c.start_s + 2.5 for c in concurrent_calls)
-                    if dur >= 0.45 and not overlaps_call and (best_episode is None or run_peak > best_episode[2]):
-                        best_episode = (run_start, obs.time_s, run_peak, adult.person_id)
+                    if dur >= 0.45 and not overlaps_call:
+                        episodes.append((run_start, obs.time_s, run_peak, adult.person_id, adult_cx))
                     run_start = None
                     run_peak = 0.0
         if run_start is not None and adult.observations:
             end_t = adult.observations[-1].time_s
             dur = end_t - run_start
             overlaps_call = any(c.start_s - 1.5 <= run_start <= c.start_s + 2.5 for c in concurrent_calls)
-            if dur >= 0.45 and not overlaps_call and (best_episode is None or run_peak > best_episode[2]):
-                best_episode = (run_start, end_t, run_peak, adult.person_id)
+            if dur >= 0.45 and not overlaps_call:
+                episodes.append((run_start, end_t, run_peak, adult.person_id, adult_cx))
 
-    if best_episode is None:
+    if not episodes:
         return None
 
-    ep_start, ep_end, adult_peak, adult_id = best_episode
-    w_end = min(tracking.duration_s, ep_start + response_window_s)
-    child_obs = _window_obs(tracking.child_track, ep_start, w_end)
-    expected = max(1.0, (w_end - ep_start) * tracking.sample_fps)
+    def _score_episode(ep: tuple[float, float, float, str, float]) -> tuple[float, dict[str, Any]]:
+        es, ee, a_peak, a_id, a_cx = ep
+        we = min(tracking.duration_s, es + response_window_s)
+        c_win = _window_obs(tracking.child_track, es, we)
+        c_pre = _window_obs(tracking.child_track, max(0.0, es - 2.0), es - 0.1)
+        c_soc = _window_obs(tracking.child_track, max(0.0, es - 4.0), we)
+
+        pre_sm = [o.smile_score for o in c_pre if o.smile_score is not None]
+        win_sm = [o.smile_score for o in c_win if o.smile_score is not None]
+        already_smiling = (len(pre_sm) >= 3 and float(np.median(pre_sm)) >= 0.50)
+
+        # Sosyal yönelim: çocuk gülümseyen yetişkine baktı mı? (PaGE yetişkin bakışı VEYA baş yaw/pitch yönelimi)
+        gaze_hits = 0
+        if gaze_tracks is not None:
+            gw = child_gaze_at_adult_window(gaze_tracks, max(0.0, es - 4.0), we)
+            if gw is not None:
+                gaze_hits = int(gw.get("adult_hits", 0))
+
+        adult_sign = -1.0 if a_cx < child_cx - 0.05 else (1.0 if a_cx > child_cx + 0.05 else 0.0)
+        toward_frames = 0
+        for o in c_soc:
+            if o.yaw_deg is not None and adult_sign != 0.0:
+                if (o.yaw_deg * adult_sign) >= 18.0 and (o.pitch_deg is None or o.pitch_deg <= 15.0):
+                    toward_frames += 1
+        win_pitches = [o.pitch_deg for o in c_win if o.pitch_deg is not None]
+        win_toward = sum(
+            1 for o in c_win
+            if o.yaw_deg is not None and adult_sign != 0.0
+            and (o.yaw_deg * adult_sign) >= 18.0
+            and (o.pitch_deg is None or o.pitch_deg <= 15.0)
+        )
+        looking_down_only = (
+            gaze_hits == 0
+            and win_toward < 2
+            and len(win_pitches) >= 3
+            and float(np.median(win_pitches)) >= 16.0
+        )
+
+        # Çocuk bu sosyal etkileşimde nötrden (<0.15) gülümsemeye geçti mi? (es - 3.5s .. es)
+        # Çocuk yetişkin gülümsemeden 3.5+ sn öncesinden beri aralıksız gülümsüyorsa (min > 0.15)
+        # bu gerçek bir karşılık başlangıcı değildir.
+        c_lead = _window_obs(tracking.child_track, max(0.0, es - 3.5), es + 0.25)
+        lead_sm = [o.smile_score for o in c_lead if o.smile_score is not None]
+        had_neutral_onset = (not already_smiling) or (len(lead_sm) >= 4 and min(lead_sm) <= 0.15)
+        social_engaged = (gaze_hits >= 1) or (toward_frames >= 3)
+
+        score = a_peak
+        if social_engaged:
+            score += 2.0
+        if not looking_down_only:
+            score += 1.0
+        if had_neutral_onset:
+            score += 2.0
+        else:
+            score -= 2.5
+        if already_smiling and looking_down_only:
+            score -= 2.0
+        if win_sm and max(win_sm) >= child_smile_threshold:
+            score += 0.5
+
+        # Sosyal karşılıklılık başlangıcı (yetişkin profilde iken çocuk dönüp gülümsemeye başladıysa pencere başını kapsa)
+        eff_start = es
+        if social_engaged and already_smiling and had_neutral_onset:
+            for o in c_soc:
+                if o.smile_score is not None and o.smile_score >= child_smile_threshold and o.time_s < es:
+                    eff_start = max(0.0, o.time_s - 0.5)
+                    break
+
+        return score, {
+            "eff_start": eff_start,
+            "gaze_adult_hits": gaze_hits,
+            "toward_adult_frames": toward_frames,
+            "looking_down_only": looking_down_only,
+            "already_smiling_pre": already_smiling,
+            "social_engaged": social_engaged,
+        }
+
+    scored = [(_score_episode(ep), ep) for ep in episodes]
+    scored.sort(key=lambda item: item[0][0], reverse=True)
+    (_, best_meta), best_episode = scored[0]
+
+    # Tek aday bile olsa çocuk tamamen yere bakıyorsa ve zaten önceden gülümsüyorsa sahte D07 üretme
+    if best_meta["looking_down_only"] and best_meta["already_smiling_pre"] and not best_meta["social_engaged"]:
+        return None
+
+    ep_start, ep_end, adult_peak, adult_id, _ = best_episode
+    eff_start = float(best_meta["eff_start"])
+    w_end = min(tracking.duration_s, max(ep_start + response_window_s, eff_start + response_window_s))
+    child_obs = _window_obs(tracking.child_track, eff_start, w_end)
+    expected = max(1.0, (w_end - eff_start) * tracking.sample_fps)
     coverage = min(1.0, len(child_obs) / expected)
 
     if len(child_obs) < 4 or coverage < 0.35:
@@ -1311,7 +1443,7 @@ def evaluate_d07(
             code="D07",
             name="Gülümsemeye Karşılık Verme",
             status=STATUS_NOT_ASSESSABLE,
-            start_s=ep_start,
+            start_s=eff_start,
             end_s=w_end,
             explanation=(
                 f"Yetişkinde gülümseme ({ep_start:.1f} sn) gözlendi ancak bu aralıkta çocuk yüzü "
@@ -1320,15 +1452,13 @@ def evaluate_d07(
             metrics={"adult_id": adult_id, "adult_peak_smile": round(adult_peak, 3), "child_coverage": round(coverage, 3)},
         )
 
-    child_all_smiles = [o.smile_score for o in tracking.child_track.observations if o.smile_score is not None]
-    child_baseline = float(np.percentile(child_all_smiles, 35)) if child_all_smiles else 0.0
     window_smiles = [(o.time_s, o.smile_score) for o in child_obs if o.smile_score is not None]
     if not window_smiles:
         return CardFinding(
             code="D07",
             name="Gülümsemeye Karşılık Verme",
             status=STATUS_NOT_ASSESSABLE,
-            start_s=ep_start,
+            start_s=eff_start,
             end_s=w_end,
             explanation="Çocuk yüzünde gülümseme ifadesi ölçülemedi.",
             metrics={"adult_id": adult_id, "child_coverage": round(coverage, 3)},
@@ -1346,6 +1476,9 @@ def evaluate_d07(
         "child_smile_delta": round(delta, 3),
         "child_coverage": round(coverage, 3),
         "child_median_abs_yaw_deg": round(median_abs_yaw, 1),
+        "social_engaged": best_meta["social_engaged"],
+        "gaze_adult_hits": best_meta["gaze_adult_hits"],
+        "toward_adult_frames": best_meta["toward_adult_frames"],
     }
 
     if child_peak >= child_smile_threshold and delta >= 0.10:
@@ -1353,9 +1486,9 @@ def evaluate_d07(
             code="D07",
             name="Gülümsemeye Karşılık Verme",
             status=STATUS_OBSERVED,
-            start_s=ep_start,
+            start_s=eff_start,
             end_s=w_end,
-            latency_s=max(0.0, peak_t - ep_start),
+            latency_s=max(0.0, peak_t - eff_start),
             confidence=min(0.88, 0.5 + 0.35 * coverage),
             explanation=(
                 f"Yetişkinin gülümsemesinden sonra çocukta karşılık gülümseme ifadesi "
@@ -1369,7 +1502,7 @@ def evaluate_d07(
             code="D07",
             name="Gülümsemeye Karşılık Verme",
             status=STATUS_UNCERTAIN,
-            start_s=ep_start,
+            start_s=eff_start,
             end_s=w_end,
             confidence=0.45,
             explanation=(
@@ -2289,38 +2422,58 @@ def _cluster_d09_visits(
             continue
         qualified.append(v)
 
-    if not qualified:
-        return None
-    qualified.sort(key=lambda v: float(v["t0"]))
+    if qualified:
+        qualified.sort(key=lambda v: float(v["t0"]))
 
-    best_cluster: Optional[list[dict[str, Any]]] = None
-    for i, seed in enumerate(qualified):
-        cluster = [seed]
-        cx, cy = seed["xy"]
-        last_t = float(seed["t1"])
-        for cand in qualified[i + 1 :]:
-            if float(cand["t0"]) - last_t > max_time_gap_s:
-                continue
-            dx = float(cand["xy"][0]) - float(cx)
-            dy = float(cand["xy"][1]) - float(cy)
-            if math.hypot(dx, dy) <= max_dist_px:
-                cluster.append(cand)
-                last_t = float(cand["t1"])
-        if len(cluster) >= 2 and (best_cluster is None or len(cluster) > len(best_cluster)):
-            best_cluster = cluster
+        best_cluster: Optional[list[dict[str, Any]]] = None
+        for i, seed in enumerate(qualified):
+            cluster = [seed]
+            cx, cy = seed["xy"]
+            last_t = float(seed["t1"])
+            for cand in qualified[i + 1 :]:
+                if float(cand["t0"]) - last_t > max_time_gap_s:
+                    continue
+                dx = float(cand["xy"][0]) - float(cx)
+                dy = float(cand["xy"][1]) - float(cy)
+                if math.hypot(dx, dy) <= max_dist_px:
+                    cluster.append(cand)
+                    last_t = float(cand["t1"])
+            if len(cluster) >= 2 and (best_cluster is None or len(cluster) > len(best_cluster)):
+                best_cluster = cluster
 
-    if best_cluster is not None:
-        return best_cluster
+        if best_cluster is not None:
+            return best_cluster
 
-    # Tekil sürekli bırakma (ör. Deniz 101,2–104,3 sn: kesintisiz uzanıp blokları kutuya bırakma)
-    sustained = [
-        v for v in qualified
-        if (float(v["t1"]) - float(v["t0"])) >= min_single_duration_s
-        and float(v.get("d_post", 0.0)) >= max(min_diff, float(v.get("glob", 0.0)) * min_single_ratio)
-    ]
-    if sustained:
-        best_single = max(sustained, key=lambda v: float(v["t1"]) - float(v["t0"]))
-        return [best_single]
+        # Tekil sürekli bırakma (ör. Deniz 101,2–104,3 sn: kesintisiz uzanıp blokları kutuya bırakma)
+        sustained = [
+            v for v in qualified
+            if (float(v["t1"]) - float(v["t0"])) >= min_single_duration_s
+            and float(v.get("d_post", 0.0)) >= max(min_diff, float(v.get("glob", 0.0)) * min_single_ratio)
+        ]
+        if sustained:
+            best_single = max(sustained, key=lambda v: float(v["t1"]) - float(v["t0"]))
+            return [best_single]
+
+    # Yüksek kontrastlı kalıcı tek nesne bırakma (ör. büyük ahşap bloğun boş karton kutuya konması):
+    # Genel sahne farkına kıyasla çok güçlü yerel fark (d_post/d_persist >= 40, oran >= 3.5×)
+    # ve kalıcılık kararlılığı (<= %35 sapma) zorunlu (küçük fincan/oyuncak dokunuşlarını dışlar).
+    high_contrast_drops: list[dict[str, Any]] = []
+    for v in visits:
+        if not v.get("withdrew"):
+            continue
+        dur_v = float(v["t1"]) - float(v["t0"])
+        d_post = float(v.get("d_post", -1.0))
+        d_persist = float(v.get("d_late", v.get("d_tail", -1.0)))
+        glob = float(v.get("glob", 99.0))
+        if dur_v < 0.50 or glob > 13.0 or d_post < 40.0 or d_persist < 40.0:
+            continue
+        ratio = d_post / max(glob, 1.0)
+        stability = abs(d_persist - d_post) / max(d_post, 1.0)
+        if ratio >= 3.5 and stability <= 0.35:
+            high_contrast_drops.append(v)
+    if high_contrast_drops:
+        best_hc = max(high_contrast_drops, key=lambda v: float(v.get("d_post", 0.0)))
+        return [best_hc]
     return None
 
 
@@ -2332,6 +2485,7 @@ def evaluate_d09(
     pose_tracks: Optional[PoseTrackResult] = None,
     d08_finding: Optional[CardFinding] = None,
     d10_finding: Optional[CardFinding] = None,
+    container_boxes: Optional[list[list[float]]] = None,
     window_s: float = 10.0,
 ) -> Optional[CardFinding]:
     """D09 — Nesneyi bir kaba yerleştirme (ASR 'kutuya/kaba koy' veya uzak bırakma + Celil d09 INTERIOR_DIFF)."""
@@ -2390,7 +2544,7 @@ def evaluate_d09(
                     ]
                     if len(pts_a) >= 2:
                         span = max(float(np.linalg.norm(p - pts_a[0])) for p in pts_a)
-                        if span >= 0.25 * s_c:
+                        if span >= 0.60 * s_c:
                             active_contact[fi] = True
 
     # 1) Çocuğun gövdesinden dışa doğru oyun yüzeyindeki kaba uzak uzanıp geri çekildiği ziyaretleri topla
@@ -2448,6 +2602,20 @@ def evaluate_d09(
                 "withdrew": clear_t is not None,
                 "clear_t": round(clear_t, 2) if clear_t is not None else None,
             })
+
+    # Grounding DINO kap/kutu kutuları varsa, sözel D09 yönergesi olmayan sahnelerde
+    # yalnızca gerçek bir kabın içine veya yakın kenarına (<= 75 px) düşen ziyaretleri tut.
+    if container_boxes is not None and not d09_calls:
+        if not container_boxes:
+            raw_visits = []
+        else:
+            def _near_container(xy: tuple[float, float], pad: float = 75.0) -> bool:
+                x, y = xy
+                for bx in container_boxes:
+                    if len(bx) == 4 and (bx[0] - pad) <= x <= (bx[2] + pad) and (bx[1] - pad) <= y <= (bx[3] + pad):
+                        return True
+                return False
+            raw_visits = [v for v in raw_visits if _near_container(v["xy"])]
 
     # 2) Her ziyaret bölgesinde Celil INTERIOR_DIFF (ziyaret öncesi vs elin kap ağzından çekildiği
     #    ilk açık kare ve 2,5 sn sonrası kalıcılık karesi + tüm sahne sabitliği) ölç

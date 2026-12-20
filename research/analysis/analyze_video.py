@@ -42,7 +42,7 @@ from research.analysis.evaluators import (
 )
 from research.analysis.gaze_tracker import extract_gaze_tracks, release_page_cuda
 from research.analysis.headpose_recovery import release_repnet_cuda
-from research.analysis.object_verifier import verify_objects_for_findings
+from research.analysis.object_verifier import detect_container_boxes, verify_objects_for_findings
 from research.analysis.person_tracker import track_scene_faces
 from research.analysis.pose_tracker import extract_pose_tracks
 from research.analysis.video_validator import (
@@ -272,18 +272,38 @@ def run_autonomous_analysis(
             pose_model_path=pose_model_path,
             speech_words=speech.get("words", []),
         ),
-        evaluate_d07(tracking, stimuli=stimuli),
+        evaluate_d07(tracking, stimuli=stimuli, gaze_tracks=gaze_tracks),
         d08_res,
-        evaluate_d09(video_path, tracking, stimuli, pose_tracks=pose_tracks, d08_finding=d08_res, d10_finding=d10_res),
         d10_res,
     ):
         if cand is not None:
             findings.append(cand)
     eval_s = time.perf_counter() - t_eval0
 
-    # 6-8 GB VRAM'li dizüstü GPU'larda Ollama VLM ve Grounding DINO'ya yer aç
+    # 6-8 GB VRAM'li dizüstü GPU'larda Grounding DINO ve Ollama VLM'e yer aç
     release_page_cuda()
     release_repnet_cuda()
+
+    # D09 (Nesneyi Kaba Yerleştirme): Grounding DINO açıksa kap/kutu konumlarına kilitleyerek
+    # kaba ait olmayan rastgele oyuncak/fincan dokunuşlarını (ör. D04 hayali oyun anı) dışla.
+    d09_containers = detect_container_boxes(
+        video_path,
+        tracking.duration_s,
+        tracking.fps,
+        device=object_device,
+    )
+    d09_res = evaluate_d09(
+        video_path,
+        tracking,
+        stimuli,
+        pose_tracks=pose_tracks,
+        d08_finding=d08_res,
+        d10_finding=d10_res,
+        container_boxes=d09_containers,
+    )
+    if d09_res is not None:
+        findings.append(d09_res)
+        findings.sort(key=lambda x: x.code)
 
     # D04 (Hayali Oyun — 10. kart): İki aşamalı yerel açık-ağırlıklı VLM (yalnız kurulu yerel vision modeli varsa)
     t_vlm0 = time.perf_counter()

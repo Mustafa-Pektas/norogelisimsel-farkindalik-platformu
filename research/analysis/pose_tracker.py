@@ -387,6 +387,34 @@ def extract_pose_tracks(
                     if best_i is not None:
                         child_k = mp_pose_to_coco133(poses[best_i], width, height)
                         used_indices.add(best_i)
+                # Tam karede küçük çocuk iskeleti kaçtıysa (örn. kolu yukarı kalktığında 3 kişili sahne),
+                # çocuğun çevresinden geniş dikey kırpımda (yukarı paylı) ikinci deneme ile kurtar.
+                if child_anchor is not None and not np.isfinite(child_k[0, 0]):
+                    cx_px = child_anchor[0] * width
+                    half_w = max(120.0, 0.22 * width)
+                    x1 = max(0, int(round(cx_px - half_w)))
+                    x2 = min(width, int(round(cx_px + half_w)))
+                    y1 = max(0, int(round(0.04 * height)))
+                    y2 = min(height, int(round(0.96 * height)))
+                    if (x2 - x1) >= 80 and (y2 - y1) >= 80:
+                        crop_rgb = np.ascontiguousarray(rgb[y1:y2, x1:x2])
+                        res_c = landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=crop_rgb))
+                        c_poses = res_c.pose_landmarks or []
+                        if c_poses:
+                            best_ci = None
+                            best_cd = 0.30
+                            for ci, clms in enumerate(c_poses):
+                                gx = (x1 + float(clms[0].x) * (x2 - x1)) / max(1, width)
+                                gy = (y1 + float(clms[0].y) * (y2 - y1)) / max(1, height)
+                                cd = math.hypot(gx - child_anchor[0], gy - child_anchor[1])
+                                if cd < best_cd:
+                                    best_cd = cd
+                                    best_ci = ci
+                            if best_ci is not None:
+                                ck = mp_pose_to_coco133(c_poses[best_ci], x2 - x1, y2 - y1)
+                                ck[:, 0] += float(x1)
+                                ck[:, 1] += float(y1)
+                                child_k = ck
                 child_frames.append(child_k)
 
                 # Mevcut yetişkin kovalarını bu kare için NaN ile genişlet

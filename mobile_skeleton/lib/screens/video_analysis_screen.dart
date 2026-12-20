@@ -297,6 +297,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
   @override
   void initState() {
     super.initState();
+    unawaited(ServerApiService.getBaseUrl());
     if (widget.experimentalD01) {
       WidgetsBinding.instance.addObserver(this);
     }
@@ -834,6 +835,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         onStage: (stage) {
           if (!mounted || request != _analysisRequest) return;
           final label = switch (stage) {
+            'connecting' => 'Sunucu bağlantısı doğrulanıyor...',
             'uploading' => 'Video sunucuya yükleniyor...',
             'queued' => 'Analiz sıraya alındı...',
             'analyzing_video' => 'Otonom yüz, ses, bakış (PaGE) ve davranış analizi yapılıyor...',
@@ -982,6 +984,133 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     }
   }
 
+  Future<void> _showServerSettingsDialog() async {
+    final currentUrl = await ServerApiService.getBaseUrl();
+    if (!mounted) return;
+    final urlController = TextEditingController(text: currentUrl);
+    String? testMessage;
+    bool? testOk;
+    bool testing = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.dns_outlined, size: 20, color: Color(0xFF0F172A)),
+              SizedBox(width: 8),
+              Text('Sunucu Bağlantı Ayarları', style: TextStyle(fontSize: 16)),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Bilgisayarda çalışan analiz sunucusunun güncel Wi-Fi IP adresini girin:',
+                style: TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: urlController,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Sunucu Adresi',
+                  hintText: 'http://10.164.52.230:18088',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              if (testMessage != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: testOk == true
+                        ? const Color(0xFFECFDF5)
+                        : const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: testOk == true
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFFEF4444),
+                    ),
+                  ),
+                  child: Text(
+                    testMessage!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: testOk == true
+                          ? const Color(0xFF065F46)
+                          : const Color(0xFF991B1B),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: testing
+                  ? null
+                  : () async {
+                      var candidate = urlController.text.trim();
+                      if (candidate.isEmpty) return;
+                      if (!candidate.startsWith('http://') &&
+                          !candidate.startsWith('https://')) {
+                        candidate = 'http://$candidate';
+                      }
+                      if (candidate.endsWith('/')) {
+                        candidate = candidate.substring(0, candidate.length - 1);
+                      }
+                      setDialogState(() {
+                        testing = true;
+                        testMessage = null;
+                      });
+                      final status = await ServerApiService.checkHealth(candidate);
+                      if (!ctx.mounted) return;
+                      setDialogState(() {
+                        testing = false;
+                        testOk = status.isOnline;
+                        testMessage = status.isOnline
+                            ? 'Bağlantı başarılı: $candidate'
+                            : 'Sunucuya ulaşılamadı ($candidate). Aynı Wi-Fi ağında olduğunuzu kontrol edin.';
+                      });
+                    },
+              child: Text(testing ? 'Test ediliyor...' : 'Test Et'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Kapat'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final text = urlController.text.trim();
+                if (text.isEmpty) return;
+                await ServerApiService.setBaseUrl(text);
+                if (!dialogCtx.mounted) return;
+                Navigator.of(dialogCtx).pop();
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Sunucu adresi kaydedildi: ${ServerApiService.baseUrl}',
+                    ),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              },
+              child: const Text('Kaydet'),
+            ),
+          ],
+        ),
+      ),
+    );
+    urlController.dispose();
+  }
+
   void _openFullscreen() {
     if (_openingVideo ||
         _controller == null ||
@@ -1089,7 +1218,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         ? _customFindings
         : const <BehaviorFinding>[];
     final bookmarks = hasServerResult
-        ? _customFindings
+        ? (_customFindings
               .map(
                 (finding) => <String, dynamic>{
                   'timeSec': finding.startSec,
@@ -1104,6 +1233,11 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 },
               )
               .toList()
+            ..sort(
+              (a, b) => (a['seekDuration'] as Duration).compareTo(
+                b['seekDuration'] as Duration,
+              ),
+            ))
         : <Map<String, dynamic>>[];
     final level = hasServerResult ? _customLevel : AwarenessLevel.inconclusive;
     final summary = hasServerResult
@@ -1123,12 +1257,19 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
-          if (!widget.experimentalD01)
+          if (!widget.experimentalD01) ...[
+            IconButton(
+              key: const ValueKey('video-analysis-server-settings'),
+              tooltip: 'Sunucu Adresi',
+              icon: const Icon(Icons.dns_outlined, size: 20),
+              onPressed: _showServerSettingsDialog,
+            ),
             IconButton(
               tooltip: 'Gemini API Anahtarı',
               icon: const Icon(Icons.key_outlined, size: 20),
               onPressed: () => ApiKeyDialog.show(context),
             ),
+          ],
         ],
       ),
       body: SingleChildScrollView(
@@ -1292,7 +1433,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                       AnimatedPositioned(
                         duration: const Duration(milliseconds: 260),
                         curve: Curves.easeOutCubic,
-                        bottom: _showControls ? 58 : 12,
+                        bottom: _showControls
+                            ? (_showAnnotatedVideo ? 74 : 58)
+                            : (_showAnnotatedVideo ? 44 : 12),
                         left: 0,
                         right: 0,
                         child: Center(

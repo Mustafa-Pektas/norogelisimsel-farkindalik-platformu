@@ -42,8 +42,8 @@ PRETEND_SPEECH_KEYWORDS = (
 
 PRETEND_OBJECT_KEYWORDS = (
     "doll", "baby", "cup", "mug", "spoon", "bottle", "teapot", "plate",
-    "bowl", "phone", "telephone", "teddy", "bear", "plush", "bebek",
-    "fincan", "bardak", "kaşık", "biberon", "telefon",
+    "bowl", "phone", "telephone", "teddy", "bear", "plush", "stuffed",
+    "bebek", "fincan", "bardak", "kaşık", "biberon", "telefon",
 )
 
 PRETEND_ACTION_TYPES = {
@@ -85,15 +85,16 @@ D04_SYSTEM_PROMPT = (
     "You are given a numbered 2x2 chronological grid [1]..[4] cropped around a toddler and the play surface. "
     "Decide objectively whether the child is actively performing SYMBOLIC / PRETEND PLAY (D04) or ordinary non-symbolic play.\n"
     "Strict classification rules:\n"
-    "- pretend_feeding: child holds a cup, mug, bottle, or spoon and tilts/brings it toward a baby doll or plush toy's mouth.\n"
+    "- pretend_feeding: child holds a cup, mug, bottle, or spoon and tilts/brings it toward a baby doll or stuffed animal's mouth.\n"
     "- self_drinking: child brings an empty toy cup/mug to their own mouth as if drinking.\n"
     "- pretend_phone: child holds a toy phone/object to their ear as if talking.\n"
-    "- pretend_caring: child rocks, hugs, or puts a baby doll to sleep.\n"
-    "- functional_manipulation: pushing a toy car, stacking blocks/rings, placing blocks in a box, drawing on paper with a crayon, or simply touching/holding toys WITHOUT pretend feeding/drinking/phoning.\n"
+    "- pretend_caring: child actively rocks or puts a baby doll to sleep (simply sitting and holding a plush toy on the lap is functional_manipulation).\n"
+    "- functional_manipulation: pushing a toy car, stacking blocks/rings, placing blocks in a box, drawing on paper with a crayon, or simply holding a toy on the lap WITHOUT pretend feeding/drinking/phoning.\n"
     "- none: child is sitting, looking around, clapping, or hands are idle.\n"
     "- unclear: objects or hand action are occluded or too blurry to tell.\n"
     "IMPORTANT: Do NOT guess pretend play if only a toy car, blocks, or paper/crayon are present. "
-    "Only output a pretend_* type if you clearly see BOTH a symbolic prop (doll, cup/mug, spoon, bottle, phone) AND the pretend gesture in at least 2 frames.\n"
+    "List ONLY 1-4 objects actually visible in the scene. "
+    "Only output a pretend_* type if you clearly see BOTH a symbolic prop AND the pretend gesture in at least 2 frames.\n"
     "Return ONLY valid JSON with exact keys:\n"
     '{"visible_objects": ["list of visible toys/props in English"], "held_object": "object in child hand or none", '
     '"interaction_type": "pretend_feeding|self_drinking|pretend_phone|pretend_caring|functional_manipulation|banging_throwing|none|unclear", '
@@ -113,6 +114,7 @@ OBJECT_TR_MAP: dict[str, str] = {
     "teddy": "peluş oyuncak",
     "bear": "peluş ayı",
     "plush": "peluş oyuncak",
+    "stuffed": "peluş oyuncak",
 }
 
 ACTION_TR_MAP: dict[str, str] = {
@@ -198,7 +200,7 @@ def propose_d04_candidate_windows(
     existing_findings: list[Any],
     *,
     speech_words: Optional[list[dict[str, Any]]] = None,
-    max_windows: int = 4,
+    max_windows: int = 5,
     window_s: float = 7.0,
 ) -> list[dict[str, Any]]:
     """Aşama 1: Mevcut 9 kartın dışındaki aday hayali oyun pencerelerini çıkarır.
@@ -311,13 +313,13 @@ def propose_d04_candidate_windows(
                         prox_score = 1.25 if min_dnose <= 0.72 else (1.05 if min_dnose <= 0.95 else 0.70)
 
                         pitches = [o.pitch_deg for o in child_obs if a <= o.time_s <= b and o.pitch_deg is not None]
-                        focus_score = 1.20 if (pitches and float(np.median(pitches)) >= 8.0) else 0.90
+                        focus_score = 1.25 if (pitches and float(np.median(pitches)) >= 8.0) else 0.85
 
                         mid_t = 0.5 * (a + b)
                         g_idx, g_lo, g_hi = _gap_bounds(mid_t)
-                        g_span = max(1.0, g_hi - g_lo)
-                        edge_dist = min(mid_t - g_lo, g_hi - mid_t) / (0.5 * g_span)
-                        center_bonus = 0.85 + 0.30 * max(0.0, min(1.0, edge_dist))
+                        # Uzun boşlukların (30-40 sn) kenarındaki gerçek oyunları cezalandırma; yalnız ilk/son 5 sn geçişe hafif azaltma uygula
+                        edge_margin = min(mid_t - g_lo, g_hi - mid_t)
+                        center_bonus = 0.88 + 0.12 * max(0.0, min(1.0, edge_margin / 5.0))
 
                         total_score = sp_score * elev_score * prox_score * focus_score * center_bonus
                         scored_by_gap.setdefault(g_idx, []).append((total_score, a, b))
@@ -453,7 +455,7 @@ def _call_ollama_vision(
         "stream": False,
         "format": "json",
         "keep_alive": "5m",
-        "options": {"temperature": 0.0, "num_predict": 260, "num_ctx": 4096},
+        "options": {"temperature": 0.0, "num_predict": 420, "num_ctx": 4096},
         "messages": [
             {"role": "system", "content": D04_SYSTEM_PROMPT},
             {"role": "user", "content": user_msg, "images": b64_imgs},
@@ -557,6 +559,14 @@ def interpret_d04_vlm_response(
         vis_objs.append(held_obj)
     action = str(raw.get("interaction_type") or raw.get("action_category") or "unclear").strip().lower()
     target = str(raw.get("target") or "unclear").strip().lower()
+    summary_en = str(raw.get("summary_en") or "").strip().lower()
+    if (
+        action == "functional_manipulation"
+        and ("mouth" in target)
+        and ("doll" in target or "stuffed" in target or "plush" in target or "baby" in target)
+        and ("pretend" in summary_en and ("feed" in summary_en or "drink" in summary_en))
+    ):
+        action = "pretend_feeding"
     try:
         conf = float(raw.get("confidence", 0.0))
         if not math.isfinite(conf):
@@ -585,6 +595,18 @@ def interpret_d04_vlm_response(
 
     # 1) Sembolik oyun nesnesi (bebek/fincan/kaşık/telefon vb.) yoksa ASLA D04 üretme (Mert gibi araba/kalem videoları korunur)
     if not has_pretend_material:
+        return None
+
+    # 1b) Küçük VLM halüsinasyon / şablon yankısı koruması:
+    # - 6+ nesne yığarak aynı anda biberon+kaşık+telefon sıralayan şablon kopyalarını reddet
+    # - pretend_caring iken hedef child_mouth gibi çelişkili çıktıları reddet
+    if len(vis_objs) >= 6:
+        dump_hits = sum(
+            1 for kw in ("bottle", "spoon", "phone", "teapot", "mug") if any(kw in o for o in vis_objs)
+        )
+        if dump_hits >= 3:
+            return None
+    if action == "pretend_caring" and target in ("child_mouth", "child_ear", "table_floor", "none"):
         return None
 
     metrics = {
@@ -710,6 +732,13 @@ def evaluate_d04_vlm(
 
     best_outcome: Optional[dict[str, Any]] = None
     rank = {"observed": 4, "not_observed": 3, "uncertain": 2, "not_assessable": 1}
+    strong_actions = {"pretend_feeding", "self_drinking", "pretend_phone", "pretend_cooking"}
+
+    def _outcome_priority(o: dict[str, Any]) -> tuple[int, int, float]:
+        act = str((o.get("metrics") or {}).get("interaction_type") or "")
+        act_tier = 2 if act in strong_actions else 1
+        return (rank.get(o["status"], 0), act_tier, float(o.get("confidence", 0.0)))
+
     checked = 0
     errors: list[str] = []
     try:
@@ -735,9 +764,10 @@ def evaluate_d04_vlm(
             )
             if parsed is None:
                 continue
-            if best_outcome is None or rank[parsed["status"]] > rank[best_outcome["status"]]:
+            if best_outcome is None or _outcome_priority(parsed) > _outcome_priority(best_outcome):
                 best_outcome = parsed
-                if best_outcome["status"] == "observed":
+                act_best = str((best_outcome.get("metrics") or {}).get("interaction_type") or "")
+                if best_outcome["status"] == "observed" and act_best in strong_actions:
                     break
     finally:
         if used_ollama_model and checked > 0:

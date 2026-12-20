@@ -18,7 +18,7 @@ const { generateAwarenessSummary } = require('./awareness_explainer');
 const { mp4DurationSeconds } = require('./video_duration');
 
 const JOB_ID_RE = /^[a-f0-9-]{36}$/;
-const MAX_UPLOAD_BYTES = 150 * 1024 * 1024; // 150 MB (2-3 dk 480p-720p MP4)
+const MAX_UPLOAD_BYTES = 350 * 1024 * 1024; // 350 MB (telefon 1080p 2-10 dk MP4)
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000; // 10 dk
 const DEFAULT_MAX_VIDEO_SECONDS = 600; // 10 dakika
 const DEFAULT_MIN_VIDEO_SECONDS = 3;
@@ -265,6 +265,9 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
       job.stage = 'completed';
       job.updatedAt = new Date().toISOString();
       retainCompletedJob(job.jobId);
+      console.log(
+        `[autonomous-analysis] completed job=${job.jobId.slice(0, 8)} level=${decision.overallLevel} findings=${(decision.findings || []).length} annotated=${hasAnnotatedVideo}`,
+      );
     } catch (err) {
       cleanupJobDir(job);
       if (!job.cancelled) {
@@ -273,6 +276,9 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
         job.code = err.code || 'analysis_failed';
         job.error = err.message || 'Analiz tamamlanamadı.';
         job.updatedAt = new Date().toISOString();
+        console.log(
+          `[autonomous-analysis] failed job=${job.jobId.slice(0, 8)} code=${job.code} error=${job.error}`,
+        );
       }
     } finally {
       if (activeJobId === job.jobId) activeJobId = null;
@@ -314,6 +320,11 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
         }
         req.analysisJobId = randomUUID();
         activeJobId = req.analysisJobId;
+        req.on('aborted', () => {
+          if (!res.headersSent && activeJobId === req.analysisJobId) {
+            activeJobId = null;
+          }
+        });
         next();
       },
       (req, res, next) => {
@@ -323,7 +334,9 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
             const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
             return res.status(status).json({
               code: err.code === 'LIMIT_FILE_SIZE' ? 'video_too_large' : 'upload_failed',
-              error: err.message || 'Video yüklenemedi.',
+              error: err.code === 'LIMIT_FILE_SIZE'
+                ? 'Video dosyası çok büyük (en fazla 350 MB).'
+                : (err.message || 'Video yüklenemedi.'),
             });
           }
           next();
@@ -334,6 +347,8 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
           if (activeJobId === req.analysisJobId) activeJobId = null;
           return res.status(400).json({ code: 'video_required', error: 'Analiz için video dosyası gerekli.' });
         }
+        const sizeMb = (req.file.size / (1024 * 1024)).toFixed(2);
+        console.log(`[autonomous-analysis] uploaded job=${req.analysisJobId.slice(0, 8)} size=${sizeMb}MB`);
 
         // Hızlı MP4 başlık süre kontrolü (Python/model başlatmadan önce uzun videoyu reddet)
         const probedDuration = mp4DurationSeconds(req.file.path);

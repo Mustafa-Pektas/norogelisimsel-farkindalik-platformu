@@ -178,9 +178,18 @@ class ServerApiService {
     Duration pollInterval = const Duration(seconds: 2),
     Duration maxWait = const Duration(minutes: 10),
   }) async {
+    final activeBaseUrl = await getBaseUrl();
+    onStage?.call('connecting');
+    final health = await checkHealth(activeBaseUrl);
+    if (!health.isOnline) {
+      throw Exception(
+        'Analiz sunucusuna ulaşılamadı ($activeBaseUrl). Bilgisayarın aynı ağda açık olduğunu ve sağ üstteki sunucu ayarından güncel IP adresini doğrulayın.',
+      );
+    }
+
     final request = http.MultipartRequest(
       'POST',
-      Uri.parse('$baseUrl/api/analysis/jobs'),
+      Uri.parse('$activeBaseUrl/api/analysis/jobs'),
     );
     if (childName != null && childName.trim().isNotEmpty) {
       request.fields['childName'] = childName.trim();
@@ -208,7 +217,7 @@ class ServerApiService {
     while (DateTime.now().isBefore(deadline)) {
       await Future.delayed(pollInterval);
       final statusRes = await http
-          .get(Uri.parse('$baseUrl/api/analysis/jobs/$jobId'))
+          .get(Uri.parse('$activeBaseUrl/api/analysis/jobs/$jobId'))
           .timeout(const Duration(seconds: 20));
       if (statusRes.statusCode != 200) {
         final errBody = jsonDecode(utf8.decode(statusRes.bodyBytes));
@@ -220,7 +229,7 @@ class ServerApiService {
 
       if (status == 'completed') {
         final resultRes = await http
-            .get(Uri.parse('$baseUrl/api/analysis/jobs/$jobId/result'))
+            .get(Uri.parse('$activeBaseUrl/api/analysis/jobs/$jobId/result'))
             .timeout(const Duration(seconds: 30));
         if (resultRes.statusCode != 200) {
           final errBody = jsonDecode(utf8.decode(resultRes.bodyBytes));

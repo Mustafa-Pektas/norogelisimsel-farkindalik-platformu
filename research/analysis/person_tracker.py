@@ -469,6 +469,12 @@ def track_scene_faces(
                 ok, frame = cap.read()
                 if not ok:
                     break
+                # Telefon dikey (rotation=90) MP4'lerinde cap.get() döndürme öncesi boyutu verebilir;
+                # gerçek decode edilen kare boyutunu (frame.shape) esas al.
+                if frame is not None and frame.ndim >= 2:
+                    fh, fw = int(frame.shape[0]), int(frame.shape[1])
+                    if fw > 0 and fh > 0:
+                        width, height = fw, fh
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 t_s = f_idx / fps
                 raw_obs: list[FaceObservation] = []
