@@ -60,6 +60,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
   // Kontrol Çubuğu Otomatik Gizleme & Akıllı Konumlandırma
   bool _showControls = true;
   Timer? _controlsTimer;
+  final ScrollController _scrollController = ScrollController();
   final _previewKey = GlobalKey();
   int _pilotSeekRequest = 0;
   bool _pilotUserMarked = false;
@@ -631,6 +632,30 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     );
   }
 
+  void _scrollToVideoPreview() {
+    final previewContext = _previewKey.currentContext;
+    if (previewContext != null && previewContext.mounted) {
+      unawaited(
+        Scrollable.ensureVisible(
+          previewContext,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+          alignment: 0.02,
+        ),
+      );
+      return;
+    }
+    if (_scrollController.hasClients) {
+      unawaited(
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+  }
+
   void _seekToDuration(Duration position) {
     if (_controller != null && _controller!.value.isInitialized) {
       final duration = _controller!.value.duration;
@@ -663,6 +688,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         });
       }
       _startHideControlsTimer();
+      _scrollToVideoPreview();
     }
   }
 
@@ -1197,6 +1223,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     ++_videoModeRequest;
     widget.tabVisibility?.removeListener(_tabVisibilityChanged);
     _controlsTimer?.cancel();
+    _scrollController.dispose();
     for (final candidate in _pendingCandidates.toList()) {
       final invalidation = _candidateInvalidations[candidate];
       if (invalidation != null && !invalidation.isCompleted) {
@@ -1273,6 +1300,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         ],
       ),
       body: SingleChildScrollView(
+        controller: _scrollController,
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1583,24 +1611,31 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Row(
-                          children: [
-                            Icon(
-                              Icons.bookmarks_outlined,
-                              size: 16,
-                              color: Color(0xFF64748B),
-                            ),
-                            SizedBox(width: 6),
-                            Text(
-                              'Önemli Anlar',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF334155),
+                        const Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.bookmarks_outlined,
+                                size: 16,
+                                color: Color(0xFF64748B),
                               ),
-                            ),
-                          ],
+                              SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'Önemli Anlar',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF334155),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Text(
                           '${bookmarks.length} Kanıt Noktası',
                           style: const TextStyle(
@@ -1650,12 +1685,15 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                                     color: color,
                                   ),
                                   const SizedBox(width: 5),
-                                  Text(
-                                    label,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: color,
+                                  Flexible(
+                                    child: Text(
+                                      label,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: color,
+                                      ),
                                     ),
                                   ),
                                 ],

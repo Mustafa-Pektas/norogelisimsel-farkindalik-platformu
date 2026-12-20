@@ -109,7 +109,10 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -126,8 +129,7 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                                 ),
                               ),
                             ),
-                            if (f.latencySec != null) ...[
-                              const SizedBox(width: 6),
+                            if (f.latencySec != null)
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
@@ -144,7 +146,6 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                                   ),
                                 ),
                               ),
-                            ],
                           ],
                         ),
                         const SizedBox(height: 3),

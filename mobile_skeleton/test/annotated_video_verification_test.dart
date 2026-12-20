@@ -440,4 +440,105 @@ void main() {
       expect(find.textContaining('yan profil gülümseme (%88)', findRichText: true), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Tapping a timestamp in findings or speech stimuli scrolls smoothly back up to the video player',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 680));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VideoAnalysisScreen(
+            pickVideo: (_) async => XFile('mert_scroll_test.mp4'),
+            analyzeVideo: (file, {onStage}) async {
+              return {
+                'schemaVersion': 'wp5-awareness-1.0',
+                'overallLevel': 'green',
+                'summary': 'Değerlendirilen davranışlarda belirgin uyarı göstergesi gözlenmedi. Bu sonuç tanı değildir.',
+                'annotatedVideoUrl': '/api/analysis/jobs/22222222-2222-2222-2222-222222222222/annotated-video',
+                'speech': {
+                  'status': 'ok',
+                  'stimuli': [
+                    {
+                      'card_id': 'D01',
+                      'text': 'Mert.',
+                      'start_s': 4.05,
+                    },
+                  ],
+                },
+                'findings': [
+                  {
+                    'code': 'D01',
+                    'name': 'İsme Tepki Verme',
+                    'detected': true,
+                    'level': 'green',
+                    'latencySec': 0.95,
+                    'startSeconds': 4.05,
+                    'endSeconds': 8.20,
+                    'evidenceTimeframe': '00:04 – 00:08',
+                    'explanation': 'Seslenme sonrası çocuk yetişkine döndü.',
+                    'metrics': {'call_text': 'Mert.'},
+                  },
+                  {
+                    'code': 'D02',
+                    'name': 'İşaret Edilen Hedefe Yönelme',
+                    'detected': true,
+                    'level': 'green',
+                    'latencySec': 1.2,
+                    'startSeconds': 31.2,
+                    'endSeconds': 36.0,
+                    'evidenceTimeframe': '00:31 – 00:36',
+                    'explanation': 'İşaret edilen hedefe bakış gözlendi.',
+                  },
+                ],
+              };
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Video seç ve analizi çalıştır
+      final sourceBtn = find.byKey(const ValueKey('video-source-button'));
+      await tester.ensureVisible(sourceBtn);
+      await tester.tap(sourceBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Galeri'));
+      await tester.pumpAndSettle();
+
+      final analyzeBtn = find.text('Seçilen videodan analiz iste');
+      await tester.ensureVisible(analyzeBtn);
+      await tester.tap(analyzeBtn);
+      await tester.pumpAndSettle();
+
+      // 2. Sayfayı en alta (Ses ve Konuşma Zamanları kartına) kaydır
+      final scrollView = tester.widget<SingleChildScrollView>(
+        find.byType(SingleChildScrollView),
+      );
+      final scrollCtrl = scrollView.controller!;
+      final speechToggle = find.byKey(const ValueKey('speech-stimuli-toggle'));
+      await tester.ensureVisible(speechToggle);
+      await tester.tap(speechToggle);
+      await tester.pumpAndSettle();
+
+      final mertRow = find.text('"Mert."');
+      await tester.ensureVisible(mertRow);
+      await tester.pumpAndSettle();
+
+      final offsetBeforeTap = scrollCtrl.offset;
+      expect(offsetBeforeTap, greaterThan(250));
+
+      // 3. Zaman damgasına dokun -> hem 4050 ms'ye gitmeli hem video oynatıcıya yukarı kaymalı
+      await tester.tap(mertRow);
+      await tester.pumpAndSettle();
+
+      expect(platform.calls, contains(matches(RegExp(r'^seek:\d+:4050$'))));
+      expect(scrollCtrl.offset, lessThan(offsetBeforeTap - 150));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
