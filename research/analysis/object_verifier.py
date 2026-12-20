@@ -14,6 +14,7 @@ import contextlib
 import io
 import math
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, Optional
@@ -106,6 +107,35 @@ def _load_gdino_model(model_name: str, device: str, hf_cache: Path, *, allow_dow
     return torch, model, proc
 
 
+def release_gdino_cuda() -> None:
+    """6 GB VRAM GPU'larda ardışık video hızı için Grounding DINO CUDA belleğini boşaltır."""
+    drop_keys = [k for k in _GDINO_SINGLETON if k.endswith("@cuda")]
+    if not drop_keys:
+        return
+    for k in drop_keys:
+        _GDINO_SINGLETON.pop(k, None)
+    try:
+        import gc
+        import torch
+
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
+def _clean_gdino_label(raw_label: str) -> str:
+    """Grounding DINO'nun bitişik iki istemi birleştirdiği etiketleri ('a plastic bin a container') sadeleştirir."""
+    s = re.sub(r"\s+", " ", str(raw_label or "")).strip(" .,:;")
+    if not s:
+        return ""
+    # İkinci bir ' a ' veya ' an ' ile başlayan tekrarlı istem parçasını ayır (örn. 'a plastic bin a container' -> 'a plastic bin')
+    parts = re.split(r"\s+(?=an?\s+)", s, maxsplit=1)
+    cleaned = parts[0].strip(" .,:;")
+    return cleaned or s
+
+
 def prompt_for_d08_instruction(instruction_text: str) -> str:
     """Türkçe D08 sözel yönergesindeki nesneyi Grounding DINO İngilizce istemine eşler."""
     low = (instruction_text or "").lower()
@@ -159,7 +189,7 @@ def _detect_batch(
         for b, s, l in zip(r["boxes"].cpu().numpy(), r["scores"].cpu().numpy(), labels):
             items.append(
                 {
-                    "label": str(l).strip(),
+                    "label": _clean_gdino_label(str(l)),
                     "box": [round(float(v), 1) for v in b],
                     "score": round(float(s), 3),
                 }
@@ -275,156 +305,168 @@ def verify_objects_for_findings(
     frames_map = _read_frames_at_times(video_path, all_times, tracking.fps)
     verified_cards: list[str] = []
 
-    for f in relevant:
-        ts = card_times.get(f.code) or []
-        frames = [(t, frames_map[t]) for t in ts if t in frames_map]
-        if not frames:
-            continue
+    try:
+        for f in relevant:
+            ts = card_times.get(f.code) or []
+            frames = [(t, frames_map[t]) for t in ts if t in frames_map]
+            if not frames:
+                continue
 
-        if f.code == "D05":
-            prompt = "a small toy. a toy car. a block. a cup. a doll."
-            crops: list[np.ndarray] = []
-            offsets: list[tuple[int, int]] = []
-            for t, fr in frames:
-                added = False
-                if pose_tracks is not None and pose_tracks.frame_count > 0:
-                    pi = min(pose_tracks.frame_count - 1, max(0, int(round(t * pose_tracks.sample_fps))))
-                    k = pose_tracks.child[pi]
-                    scale = celil_d06.body_scale(k) if np.all(np.isfinite(k[[5, 6, 11, 12]])) else 80.0
-                    for side in ("sol", "sag"):
-                        c = celil_hands.hand_center(k, side)
-                        if c is not None and np.all(np.isfinite(c)):
-                            im_c, off = square_crop(fr, c, max(120.0, 2.4 * scale))
-                            crops.append(im_c)
-                            offsets.append(off)
-                            added = True
-                if not added:
-                    crops.append(fr)
-                    offsets.append((0, 0))
-            dets = _run_det(crops, prompt, 0.26)
-            best_obj: Optional[dict[str, Any]] = None
-            hits = 0
-            for off, items in zip(offsets, dets):
-                if items:
-                    hits += 1
-                    top = items[0]
-                    bx = top["box"]
-                    gbox = [round(bx[0] + off[0], 1), round(bx[1] + off[1], 1), round(bx[2] + off[0], 1), round(bx[3] + off[1], 1)]
-                    cand = {**top, "box": gbox}
-                    if best_obj is None or cand["score"] > best_obj["score"]:
-                        best_obj = cand
-            ok_v = best_obj is not None
-            f.metrics["object_in_hand_verified"] = ok_v
-            f.metrics["object_verification"] = {
-                "model": model_name,
-                "prompt": prompt,
-                "verified": ok_v,
-                "hits": hits,
-                "samples": len(crops),
-                "best_label": best_obj["label"] if best_obj else None,
-                "best_score": best_obj["score"] if best_obj else None,
-                "best_box_px": best_obj["box"] if best_obj else None,
-            }
-            if ok_v:
-                verified_cards.append("D05")
-                if "Grounding DINO" not in f.explanation:
-                    f.explanation = (
-                        f.explanation.replace(
-                            "(eldeki nesne detayı insan doğrulamasıyla pekiştirilebilir)",
-                            f"(eldeki nesne Grounding DINO ile doğrulandı: {best_obj['label']}, skor {best_obj['score']:.2f})",
+            if f.code == "D05":
+                prompt = "a small toy. a toy car. a block. a cup. a doll."
+                crops: list[np.ndarray] = []
+                offsets: list[tuple[int, int]] = []
+                for t, fr in frames:
+                    added = False
+                    if pose_tracks is not None and pose_tracks.frame_count > 0:
+                        pi = min(pose_tracks.frame_count - 1, max(0, int(round(t * pose_tracks.sample_fps))))
+                        k = pose_tracks.child[pi]
+                        scale = celil_d06.body_scale(k) if np.all(np.isfinite(k[[5, 6, 11, 12]])) else 80.0
+                        for side in ("sol", "sag"):
+                            c = celil_hands.hand_center(k, side)
+                            if c is not None and np.all(np.isfinite(c)):
+                                im_c, off = square_crop(fr, c, max(120.0, 2.4 * scale))
+                                crops.append(im_c)
+                                offsets.append(off)
+                                added = True
+                    if not added:
+                        crops.append(fr)
+                        offsets.append((0, 0))
+                dets = _run_det(crops, prompt, 0.26)
+                best_obj: Optional[dict[str, Any]] = None
+                hits = 0
+                for off, items in zip(offsets, dets):
+                    if items:
+                        hits += 1
+                        top = items[0]
+                        bx = top["box"]
+                        gbox = [round(bx[0] + off[0], 1), round(bx[1] + off[1], 1), round(bx[2] + off[0], 1), round(bx[3] + off[1], 1)]
+                        cand = {**top, "box": gbox}
+                        if best_obj is None or cand["score"] > best_obj["score"]:
+                            best_obj = cand
+                ok_v = best_obj is not None
+                f.metrics["object_in_hand_verified"] = ok_v
+                f.metrics["object_verification"] = {
+                    "model": model_name,
+                    "prompt": prompt,
+                    "verified": ok_v,
+                    "hits": hits,
+                    "samples": len(crops),
+                    "best_label": best_obj["label"] if best_obj else None,
+                    "best_score": best_obj["score"] if best_obj else None,
+                    "best_box_px": best_obj["box"] if best_obj else None,
+                }
+                if ok_v:
+                    verified_cards.append("D05")
+                    if "Grounding DINO" not in f.explanation:
+                        f.explanation = (
+                            f.explanation.replace(
+                                "(eldeki nesne detayı insan doğrulamasıyla pekiştirilebilir)",
+                                f"(eldeki nesne Grounding DINO ile doğrulandı: {best_obj['label']}, skor {best_obj['score']:.2f})",
+                            )
                         )
-                    )
 
-        elif f.code == "D08":
-            instr = str(f.metrics.get("instruction_text") or "")
-            prompt = prompt_for_d08_instruction(instr)
-            dets = _run_det([fr for _, fr in frames], prompt, 0.26)
-            best_obj = None
-            hits = 0
-            for items in dets:
-                if items:
-                    hits += 1
-                    if best_obj is None or items[0]["score"] > best_obj["score"]:
-                        best_obj = items[0]
-            ok_v = best_obj is not None
-            f.metrics["object_verification"] = {
-                "model": model_name,
-                "prompt": prompt,
-                "verified": ok_v,
-                "hits": hits,
-                "samples": len(frames),
-                "best_label": best_obj["label"] if best_obj else None,
-                "best_score": best_obj["score"] if best_obj else None,
-                "best_box_px": best_obj["box"] if best_obj else None,
-            }
-            if ok_v:
-                verified_cards.append("D08")
+            elif f.code == "D08":
+                instr = str(f.metrics.get("instruction_text") or "")
+                prompt = prompt_for_d08_instruction(instr)
+                dets = _run_det([fr for _, fr in frames], prompt, 0.26)
+                best_obj = None
+                hits = 0
+                for items in dets:
+                    if items:
+                        hits += 1
+                        if best_obj is None or items[0]["score"] > best_obj["score"]:
+                            best_obj = items[0]
+                ok_v = best_obj is not None
+                f.metrics["object_verification"] = {
+                    "model": model_name,
+                    "prompt": prompt,
+                    "verified": ok_v,
+                    "hits": hits,
+                    "samples": len(frames),
+                    "best_label": best_obj["label"] if best_obj else None,
+                    "best_score": best_obj["score"] if best_obj else None,
+                    "best_box_px": best_obj["box"] if best_obj else None,
+                }
+                if ok_v:
+                    verified_cards.append("D08")
 
-        elif f.code == "D09":
-            prompt = "an open box. a plastic bin. a bowl. a basket. a container."
-            dets = _run_det([fr for _, fr in frames], prompt, 0.25)
-            drop_xy = f.metrics.get("drop_center_px")
-            best_obj = None
-            near_drop = False
-            hits = 0
-            for items in dets:
-                if items:
-                    hits += 1
+            elif f.code == "D09":
+                prompt = "an open box. a plastic bin. a bowl. a basket. a container."
+                dets = _run_det([fr for _, fr in frames], prompt, 0.25)
+                drop_xy = f.metrics.get("drop_center_px")
+                best_obj = None
+                near_drop = False
+                hits = 0
+                for items in dets:
+                    if items:
+                        hits += 1
+                        for it in items:
+                            if drop_xy and len(drop_xy) == 2:
+                                cx, cy = _box_center(it["box"])
+                                if math.hypot(cx - float(drop_xy[0]), cy - float(drop_xy[1])) <= 180.0:
+                                    near_drop = True
+                            if best_obj is None or it["score"] > best_obj["score"]:
+                                best_obj = it
+                ok_v = best_obj is not None
+                f.metrics["object_verification"] = {
+                    "model": model_name,
+                    "prompt": prompt,
+                    "verified": ok_v,
+                    "near_drop_zone": near_drop,
+                    "hits": hits,
+                    "samples": len(frames),
+                    "best_label": best_obj["label"] if best_obj else None,
+                    "best_score": best_obj["score"] if best_obj else None,
+                    "best_box_px": best_obj["box"] if best_obj else None,
+                }
+                if ok_v:
+                    verified_cards.append("D09")
+
+            elif f.code == "D10":
+                prompt = "a crayon. a pencil. a pen. a marker. a sheet of white paper."
+                dets = _run_det([fr for _, fr in frames], prompt, 0.24)
+                best_tool: Optional[dict[str, Any]] = None
+                best_paper: Optional[dict[str, Any]] = None
+                hits = 0
+                for items in dets:
+                    if items:
+                        hits += 1
                     for it in items:
-                        if drop_xy and len(drop_xy) == 2:
-                            cx, cy = _box_center(it["box"])
-                            if math.hypot(cx - float(drop_xy[0]), cy - float(drop_xy[1])) <= 180.0:
-                                near_drop = True
-                        if best_obj is None or it["score"] > best_obj["score"]:
-                            best_obj = it
-            ok_v = best_obj is not None
-            f.metrics["object_verification"] = {
-                "model": model_name,
-                "prompt": prompt,
-                "verified": ok_v,
-                "near_drop_zone": near_drop,
-                "hits": hits,
-                "samples": len(frames),
-                "best_label": best_obj["label"] if best_obj else None,
-                "best_score": best_obj["score"] if best_obj else None,
-                "best_box_px": best_obj["box"] if best_obj else None,
-            }
-            if ok_v:
-                verified_cards.append("D09")
+                        lbl = it["label"].lower()
+                        if "paper" in lbl or "sheet" in lbl:
+                            if best_paper is None or it["score"] > best_paper["score"]:
+                                best_paper = it
+                        else:
+                            if best_tool is None or it["score"] > best_tool["score"]:
+                                best_tool = it
+                best_obj = best_tool or best_paper
+                ok_v = best_obj is not None
+                f.metrics["object_verification"] = {
+                    "model": model_name,
+                    "prompt": prompt,
+                    "verified": ok_v,
+                    "tool_verified": best_tool is not None,
+                    "paper_verified": best_paper is not None,
+                    "hits": hits,
+                    "samples": len(frames),
+                    "best_label": best_obj["label"] if best_obj else None,
+                    "best_score": best_obj["score"] if best_obj else None,
+                    "best_box_px": best_obj["box"] if best_obj else None,
+                }
+                if ok_v:
+                    verified_cards.append("D10")
+    finally:
+        if resolved_device == "cuda":
+            try:
+                import torch
 
-        elif f.code == "D10":
-            prompt = "a crayon. a pencil. a pen. a marker. a sheet of white paper."
-            dets = _run_det([fr for _, fr in frames], prompt, 0.24)
-            best_tool: Optional[dict[str, Any]] = None
-            best_paper: Optional[dict[str, Any]] = None
-            hits = 0
-            for items in dets:
-                if items:
-                    hits += 1
-                for it in items:
-                    lbl = it["label"].lower()
-                    if "paper" in lbl or "sheet" in lbl:
-                        if best_paper is None or it["score"] > best_paper["score"]:
-                            best_paper = it
-                    else:
-                        if best_tool is None or it["score"] > best_tool["score"]:
-                            best_tool = it
-            best_obj = best_tool or best_paper
-            ok_v = best_obj is not None
-            f.metrics["object_verification"] = {
-                "model": model_name,
-                "prompt": prompt,
-                "verified": ok_v,
-                "tool_verified": best_tool is not None,
-                "paper_verified": best_paper is not None,
-                "hits": hits,
-                "samples": len(frames),
-                "best_label": best_obj["label"] if best_obj else None,
-                "best_score": best_obj["score"] if best_obj else None,
-                "best_box_px": best_obj["box"] if best_obj else None,
-            }
-            if ok_v:
-                verified_cards.append("D10")
+                if torch.cuda.is_available():
+                    total_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+                    if total_gb <= 8.5:
+                        release_gdino_cuda()
+            except Exception:
+                pass
 
     return {
         "status": "ok",

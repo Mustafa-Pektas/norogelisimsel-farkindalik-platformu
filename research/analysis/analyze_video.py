@@ -40,7 +40,8 @@ from research.analysis.evaluators import (
     evaluate_d09,
     evaluate_d10,
 )
-from research.analysis.gaze_tracker import extract_gaze_tracks
+from research.analysis.gaze_tracker import extract_gaze_tracks, release_page_cuda
+from research.analysis.headpose_recovery import release_repnet_cuda
 from research.analysis.object_verifier import verify_objects_for_findings
 from research.analysis.person_tracker import track_scene_faces
 from research.analysis.pose_tracker import extract_pose_tracks
@@ -279,6 +280,10 @@ def run_autonomous_analysis(
         if cand is not None:
             findings.append(cand)
     eval_s = time.perf_counter() - t_eval0
+
+    # 6-8 GB VRAM'li dizüstü GPU'larda Ollama VLM ve Grounding DINO'ya yer aç
+    release_page_cuda()
+    release_repnet_cuda()
 
     # D04 (Hayali Oyun — 10. kart): İki aşamalı yerel açık-ağırlıklı VLM (yalnız kurulu yerel vision modeli varsa)
     t_vlm0 = time.perf_counter()

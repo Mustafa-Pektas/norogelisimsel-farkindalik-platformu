@@ -32,6 +32,24 @@ if _HP_BENCH_DIR not in sys.path:
 _REPNET_SINGLETON: dict[str, Any] = {}
 
 
+def release_repnet_cuda(*, max_vram_gb: float = 8.5) -> None:
+    """6-8 GB VRAM GPU'larda Ollama VLM / Grounding DINO öncesi 6DRepNet360 VRAM'ini serbest bırakır."""
+    if not _REPNET_SINGLETON:
+        return
+    try:
+        import gc
+        import torch
+
+        if torch.cuda.is_available():
+            total_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+            if total_gb <= max_vram_gb:
+                _REPNET_SINGLETON.clear()
+                gc.collect()
+                torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
 def _default_weights_candidates() -> list[str]:
     repo_parent = Path(__file__).resolve().parents[3]
     return [

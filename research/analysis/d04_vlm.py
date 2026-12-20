@@ -81,19 +81,48 @@ DIAGNOSTIC_BANNED_RE = re.compile(
 )
 
 D04_SYSTEM_PROMPT = (
-    "Sen çocuk oyun videolarında YALNIZCA görsel gözlem yapan nesnel bir video analiz yardımcısısın. "
-    "Asla tıbbi/klinik tanı veya 'otizm' kelimesi kullanma. "
-    "Sana aynı pencereden 4 ardışık video karesi veriliyor. Görevin çocuğun sembolik / hayali oyun "
-    "(ör. boş fincan/kaşıkla oyuncak bebeğe su içirme veya yemek yedirme, boş fincanı kendi ağzına götürüp "
-    "içiyormuş gibi yapma, oyuncağı telefon gibi kulağa tutma, bebeği uyutma) yapıp yapmadığını değerlendirmek.\n"
-    "Kurallar:\n"
-    "1. Yalnız araba sürme, blok dizme, kutuya koyma veya kalemle çizme sembolik oyun DEĞİLDİR -> functional_manipulation.\n"
-    "2. Görüntü bulanık/kapatılmışsa veya nesne seçilemiyorsa -> unclear.\n"
-    "3. SADECE aşağıdaki JSON nesnesini döndür (başka metin ekleme):\n"
-    '{"visible_objects": ["..."], "interaction_type": "pretend_feeding|self_drinking|pretend_phone|pretend_cooking|pretend_caring|symbolic_play|functional_manipulation|banging_throwing|none|unclear", '
+    "You are an objective visual action analyst for child play videos. Never use medical or diagnostic terms. "
+    "You are given a numbered 2x2 chronological grid [1]..[4] cropped around a toddler and the play surface. "
+    "Decide objectively whether the child is actively performing SYMBOLIC / PRETEND PLAY (D04) or ordinary non-symbolic play.\n"
+    "Strict classification rules:\n"
+    "- pretend_feeding: child holds a cup, mug, bottle, or spoon and tilts/brings it toward a baby doll or plush toy's mouth.\n"
+    "- self_drinking: child brings an empty toy cup/mug to their own mouth as if drinking.\n"
+    "- pretend_phone: child holds a toy phone/object to their ear as if talking.\n"
+    "- pretend_caring: child rocks, hugs, or puts a baby doll to sleep.\n"
+    "- functional_manipulation: pushing a toy car, stacking blocks/rings, placing blocks in a box, drawing on paper with a crayon, or simply touching/holding toys WITHOUT pretend feeding/drinking/phoning.\n"
+    "- none: child is sitting, looking around, clapping, or hands are idle.\n"
+    "- unclear: objects or hand action are occluded or too blurry to tell.\n"
+    "IMPORTANT: Do NOT guess pretend play if only a toy car, blocks, or paper/crayon are present. "
+    "Only output a pretend_* type if you clearly see BOTH a symbolic prop (doll, cup/mug, spoon, bottle, phone) AND the pretend gesture in at least 2 frames.\n"
+    "Return ONLY valid JSON with exact keys:\n"
+    '{"visible_objects": ["list of visible toys/props in English"], "held_object": "object in child hand or none", '
+    '"interaction_type": "pretend_feeding|self_drinking|pretend_phone|pretend_caring|functional_manipulation|banging_throwing|none|unclear", '
     '"target": "doll_mouth|child_mouth|child_ear|table_floor|none|unclear", '
-    '"confidence": 0.0, "evidence_frame_indices": [1, 2], "reason_tr": "Kısa nesnel Türkçe görsel özet."}'
+    '"confidence": 0.0, "evidence_frame_indices": [1, 2], "summary_en": "one factual sentence describing what the child actually does"}'
 )
+
+OBJECT_TR_MAP: dict[str, str] = {
+    "doll": "oyuncak bebek",
+    "baby": "oyuncak bebek",
+    "cup": "oyuncak fincan/bardak",
+    "mug": "oyuncak fincan/bardak",
+    "spoon": "kaşık",
+    "bottle": "biberon",
+    "teapot": "çaydanlık",
+    "phone": "telefon",
+    "teddy": "peluş oyuncak",
+    "bear": "peluş ayı",
+    "plush": "peluş oyuncak",
+}
+
+ACTION_TR_MAP: dict[str, str] = {
+    "pretend_feeding": "oyuncak bebeği fincan/kaşıkla besleme veya su içirme taklidi",
+    "self_drinking": "boş fincandan kendi içiyormuş gibi yapma",
+    "pretend_phone": "oyuncağı telefon gibi kulağa tutma",
+    "pretend_cooking": "yemek pişirme/hazırlama taklidi",
+    "pretend_caring": "oyuncak bebeğe bakım/uyutma taklidi",
+    "symbolic_play": "sembolik/hayali oyun",
+}
 
 
 def detect_ollama_vision_model(
@@ -363,6 +392,46 @@ def _extract_cropped_jpegs(
     return times_out, jpegs_out
 
 
+def _compose_temporal_grid_jpeg(jpegs: list[bytes], times_s: list[float]) -> bytes:
+    """Ardışık kırpılmış kareleri numaralı tek bir zaman şeridi (grid) JPEG'ine birleştirir.
+
+    Ollama'nın 6 GB VRAM'deki 4096-token bağlam sınırına (~1200 token) rahatça sığar,
+    4x hızlı çalışır ve VLM'nin ardışık hareket sırasını [1]..[N] tek bakışta görmesini sağlar.
+    """
+    decoded: list[np.ndarray] = []
+    for raw in jpegs:
+        arr = np.frombuffer(raw, dtype=np.uint8)
+        im = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if im is not None:
+            decoded.append(im)
+    if not decoded:
+        return jpegs[0]
+    if len(decoded) == 1:
+        return jpegs[0]
+
+    n = len(decoded)
+    cols = 2 if n <= 4 else 3
+    rows = int(math.ceil(n / cols))
+    tile_w, tile_h = 360, 270
+    pad = 6
+    canvas_h = rows * tile_h + (rows + 1) * pad
+    canvas_w = cols * tile_w + (cols + 1) * pad
+    canvas = np.full((canvas_h, canvas_w, 3), 18, dtype=np.uint8)
+
+    for idx, im in enumerate(decoded):
+        r, c = divmod(idx, cols)
+        y0 = pad + r * (tile_h + pad)
+        x0 = pad + c * (tile_w + pad)
+        tile = cv2.resize(im, (tile_w, tile_h), interpolation=cv2.INTER_AREA)
+        t_lbl = f"[{idx + 1}] {times_s[idx]:.1f}s" if idx < len(times_s) else f"[{idx + 1}]"
+        cv2.rectangle(tile, (4, 4), (118, 28), (15, 23, 42), -1)
+        cv2.putText(tile, t_lbl, (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.56, (255, 240, 120), 2, cv2.LINE_AA)
+        canvas[y0 : y0 + tile_h, x0 : x0 + tile_w] = tile
+
+    ok_enc, buf = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+    return buf.tobytes() if ok_enc else jpegs[0]
+
+
 def _call_ollama_vision(
     model_name: str,
     jpegs: list[bytes],
@@ -372,16 +441,19 @@ def _call_ollama_vision(
     timeout_s: float = 90.0,
 ) -> Optional[dict[str, Any]]:
     url = (base_url or os.environ.get("ANALYSIS_OLLAMA_URL") or "http://127.0.0.1:11434").rstrip("/")
-    b64_imgs = [base64.b64encode(b).decode("ascii") for b in jpegs]
+    grid_jpg = _compose_temporal_grid_jpeg(jpegs, times_s)
+    b64_imgs = [base64.b64encode(grid_jpg).decode("ascii")]
     user_msg = (
-        f"Bu {len(jpegs)} ardışık kare video zamanları {times_s} sn aralığından alınmıştır. "
-        "Çocuğun sembolik / hayali oyun (D04) yapıp yapmadığını yalnızca JSON formatında değerlendir."
+        f"This image is a numbered chronological grid [1]..[{len(jpegs)}] sampled at {times_s} seconds. "
+        "First list only the actual visible toys/objects in visible_objects and what is in the child's hand in held_object. "
+        "Then classify interaction_type objectively as JSON only."
     )
     payload = {
         "model": model_name,
         "stream": False,
         "format": "json",
-        "options": {"temperature": 0.0, "num_predict": 260},
+        "keep_alive": "5m",
+        "options": {"temperature": 0.0, "num_predict": 260, "num_ctx": 4096},
         "messages": [
             {"role": "system", "content": D04_SYSTEM_PROMPT},
             {"role": "user", "content": user_msg, "images": b64_imgs},
@@ -397,6 +469,28 @@ def _call_ollama_vision(
         raw = json.loads(resp.read().decode("utf-8"))
     content = str(((raw.get("message") or {}).get("content")) or "").strip()
     return _parse_json_object(content)
+
+
+def _unload_ollama_model(
+    model_name: str,
+    *,
+    base_url: Optional[str] = None,
+    timeout_s: float = 5.0,
+) -> None:
+    """6 GB VRAM GPU'larda ardışık video/PaGE hızını korumak için VLM modelini bellekten boşaltır."""
+    url = (base_url or os.environ.get("ANALYSIS_OLLAMA_URL") or "http://127.0.0.1:11434").rstrip("/")
+    payload = {"model": model_name, "keep_alive": 0}
+    req = urllib.request.Request(
+        f"{url}/api/chat",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s):
+            pass
+    except Exception:
+        pass
 
 
 def _parse_json_object(text: str) -> Optional[dict[str, Any]]:
@@ -422,9 +516,25 @@ def _parse_json_object(text: str) -> Optional[dict[str, Any]]:
 
 def _sanitize_reason(text: str, fallback: str) -> str:
     clean = (text or "").strip()
-    if not clean or DIAGNOSTIC_BANNED_RE.search(clean):
+    low = clean.lower()
+    if (
+        not clean
+        or len(clean) < 12
+        or "kısa nesnel türkçe görsel özet" in low
+        or "one factual sentence" in low
+        or DIAGNOSTIC_BANNED_RE.search(clean)
+    ):
         return fallback
     return clean[:240]
+
+
+def _describe_props_tr(vis_objs: list[str]) -> str:
+    found: list[str] = []
+    for o in vis_objs:
+        for kw, tr_lbl in OBJECT_TR_MAP.items():
+            if kw in o and tr_lbl not in found:
+                found.append(tr_lbl)
+    return ", ".join(found[:3])
 
 
 def interpret_d04_vlm_response(
@@ -442,6 +552,9 @@ def interpret_d04_vlm_response(
         return None
 
     vis_objs = [str(o).strip().lower() for o in (raw.get("visible_objects") or []) if str(o).strip()]
+    held_obj = str(raw.get("held_object") or "").strip().lower()
+    if held_obj and held_obj not in ("none", "nothing", "empty", "unclear") and held_obj not in vis_objs:
+        vis_objs.append(held_obj)
     action = str(raw.get("interaction_type") or raw.get("action_category") or "unclear").strip().lower()
     target = str(raw.get("target") or "unclear").strip().lower()
     try:
@@ -467,9 +580,11 @@ def interpret_d04_vlm_response(
 
     has_pretend_material = any(any(kw in o for kw in PRETEND_OBJECT_KEYWORDS) for o in vis_objs)
     reason_raw = str(raw.get("reason_tr") or "")
+    props_tr = _describe_props_tr(vis_objs)
+    act_tr = ACTION_TR_MAP.get(action, action)
 
-    # 1) Sembolik oyun nesnesi ve hayali eylem yoksa -> uygulanabilir D04 bağlamı yok (Mert gibi videolar korunur)
-    if action not in PRETEND_ACTION_TYPES and not has_pretend_material:
+    # 1) Sembolik oyun nesnesi (bebek/fincan/kaşık/telefon vb.) yoksa ASLA D04 üretme (Mert gibi araba/kalem videoları korunur)
+    if not has_pretend_material:
         return None
 
     metrics = {
@@ -477,6 +592,7 @@ def interpret_d04_vlm_response(
         "vlm_model": vlm_model,
         "trigger": trigger,
         "visible_objects": vis_objs,
+        "held_object": held_obj or None,
         "interaction_type": action,
         "target": target,
         "vlm_confidence": round(conf, 3),
@@ -484,12 +600,13 @@ def interpret_d04_vlm_response(
         "has_pretend_material": has_pretend_material,
     }
 
-    # 2) Sembolik eylem tespit edildi -> yüksek güven (>=0.70) + >=2 kare kanıtı zorunlu
+    # 2) Sembolik eylem tespit edildi -> sembolik materyal + yüksek güven (>=0.70) + >=2 kare kanıtı zorunlu
     if action in PRETEND_ACTION_TYPES:
-        if conf >= min_confidence and len(valid_ev) >= 2 and (has_pretend_material or target in ("doll_mouth", "child_mouth", "child_ear")):
+        prop_note = f" ({props_tr})" if props_tr else ""
+        if conf >= min_confidence and len(valid_ev) >= 2:
             reason = _sanitize_reason(
                 reason_raw,
-                f"Yerel görsel-dil modeli ({vlm_model}) {window_start_s:.1f}–{window_end_s:.1f} sn aralığında sembolik oyun eylemi ({action}) gözledi.",
+                f"{window_start_s:.1f}–{window_end_s:.1f} sn aralığında {act_tr}{prop_note} gözlendi.",
             )
             return {
                 "status": "observed",
@@ -502,7 +619,7 @@ def interpret_d04_vlm_response(
         if conf >= 0.45:
             reason = _sanitize_reason(
                 reason_raw,
-                f"{window_start_s:.1f}–{window_end_s:.1f} sn aralığında olası hayali oyun hareketi görüldü ancak güven/kare kanıtı kesin onay eşiğinin altında kaldı.",
+                f"{window_start_s:.1f}–{window_end_s:.1f} sn aralığında olası hayali oyun hareketi{prop_note} görüldü ancak güven/kare kanıtı kesin onay eşiğinin altında kaldı.",
             )
             return {
                 "status": "uncertain",
@@ -575,12 +692,14 @@ def evaluate_d04_vlm(
         return None, {"status": "skipped", "reason": "no_candidate_windows", "candidates_checked": 0}
 
     active_model = "custom_vlm"
+    used_ollama_model: Optional[str] = None
     runner = vlm_fn
     if runner is None:
         if vlm_backend in ("auto", "ollama"):
             found = detect_ollama_vision_model(base_url=ollama_url, preferred_model=ollama_model)
             if found:
                 active_model = f"ollama:{found}"
+                used_ollama_model = found
                 runner = lambda jpegs, ts: _call_ollama_vision(found, jpegs, ts, base_url=ollama_url)
         if runner is None:
             return None, {
@@ -592,38 +711,45 @@ def evaluate_d04_vlm(
     best_outcome: Optional[dict[str, Any]] = None
     rank = {"observed": 4, "not_observed": 3, "uncertain": 2, "not_assessable": 1}
     checked = 0
-    for cand in candidates:
-        frame_ts, jpegs = _extract_cropped_jpegs(
-            video_path, tracking, pose_tracks, cand["start_s"], cand["end_s"], n_frames=5
-        )
-        if len(jpegs) < 2:
-            continue
-        checked += 1
-        try:
-            raw = runner(jpegs, frame_ts)
-        except Exception:
-            continue
-        parsed = interpret_d04_vlm_response(
-            raw,
-            window_start_s=cand["start_s"],
-            window_end_s=cand["end_s"],
-            frame_times_s=frame_ts,
-            trigger=cand["trigger"],
-            vlm_model=active_model,
-        )
-        if parsed is None:
-            continue
-        if best_outcome is None or rank[parsed["status"]] > rank[best_outcome["status"]]:
-            best_outcome = parsed
-            if best_outcome["status"] == "observed":
-                break
+    errors: list[str] = []
+    try:
+        for cand in candidates:
+            frame_ts, jpegs = _extract_cropped_jpegs(
+                video_path, tracking, pose_tracks, cand["start_s"], cand["end_s"], n_frames=4
+            )
+            if len(jpegs) < 2:
+                continue
+            checked += 1
+            try:
+                raw = runner(jpegs, frame_ts)
+            except Exception as exc:
+                errors.append(str(exc)[:120])
+                continue
+            parsed = interpret_d04_vlm_response(
+                raw,
+                window_start_s=cand["start_s"],
+                window_end_s=cand["end_s"],
+                frame_times_s=frame_ts,
+                trigger=cand["trigger"],
+                vlm_model=active_model,
+            )
+            if parsed is None:
+                continue
+            if best_outcome is None or rank[parsed["status"]] > rank[best_outcome["status"]]:
+                best_outcome = parsed
+                if best_outcome["status"] == "observed":
+                    break
+    finally:
+        if used_ollama_model and checked > 0:
+            _unload_ollama_model(used_ollama_model, base_url=ollama_url)
 
     if best_outcome is None:
         return None, {
-            "status": "ok",
+            "status": "error" if (checked > 0 and len(errors) == checked) else "ok",
             "model": active_model,
             "candidates_checked": checked,
-            "result": "no_pretend_play_context",
+            "result": "vlm_request_failed" if (checked > 0 and len(errors) == checked) else "no_pretend_play_context",
+            **({"errors": errors} if errors else {}),
         }
 
     finding = CardFinding(

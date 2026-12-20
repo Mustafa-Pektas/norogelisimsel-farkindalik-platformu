@@ -1066,7 +1066,7 @@ class TestD04LocalVLM(unittest.TestCase):
             words = [{"word": "bebeğe", "start_s": 6.0, "end_s": 6.4}]
 
             def fake_vlm(jpegs, times):
-                self.assertEqual(len(jpegs), 5)
+                self.assertEqual(len(jpegs), 4)
                 return {
                     "visible_objects": ["baby_doll", "toy_cup"],
                     "interaction_type": "pretend_feeding",
@@ -1212,6 +1212,68 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
         f = evaluate_d07(tr, stimuli=[])
         self.assertIsNotNone(f)
         self.assertEqual(f.status, STATUS_OBSERVED)
+
+    def test_d04_temporal_grid_strict_material_guard_and_gdino_label_cleanup(self):
+        import cv2
+        from research.analysis.d04_vlm import _compose_temporal_grid_jpeg, interpret_d04_vlm_response
+        from research.analysis.object_verifier import _clean_gdino_label
+
+        # 1) 4 kareden 2x2 zaman ızgarası tek JPEG'e birleştirilmeli
+        jpegs = []
+        for val in (60, 110, 160, 210):
+            ok, buf = cv2.imencode(".jpg", np.full((180, 240, 3), val, dtype=np.uint8))
+            self.assertTrue(ok)
+            jpegs.append(buf.tobytes())
+        grid = _compose_temporal_grid_jpeg(jpegs, [10.0, 12.0, 14.0, 16.0])
+        dec = cv2.imdecode(np.frombuffer(grid, dtype=np.uint8), cv2.IMREAD_COLOR)
+        self.assertIsNotNone(dec)
+        self.assertGreater(dec.shape[0], 300)
+        self.assertGreater(dec.shape[1], 400)
+
+        # 2) Sembolik oyun nesnesi yoksa (yalnızca araba + kâğıt) model hayali eylem tahmin etse bile None dönmeli
+        false_pos = interpret_d04_vlm_response(
+            {
+                "visible_objects": ["red toy car", "white paper"],
+                "held_object": "red toy car",
+                "interaction_type": "pretend_drinking",
+                "target": "child_mouth",
+                "confidence": 0.92,
+                "evidence_frame_indices": [1, 2, 3],
+                "reason_tr": "Kısa nesnel Türkçe görsel özet.",
+            },
+            window_start_s=10.0,
+            window_end_s=17.0,
+            frame_times_s=[10.5, 12.5, 14.5, 16.5],
+            trigger="focused_play_motion",
+            vlm_model="ollama:qwen2.5vl:3b",
+        )
+        self.assertIsNone(false_pos)
+
+        # 3) Placeholder yankısı ("Kısa nesnel Türkçe görsel özet.") temiz Türkçe yedek metinle değiştirilmeli
+        real_d04 = interpret_d04_vlm_response(
+            {
+                "visible_objects": ["baby doll", "toy cup"],
+                "held_object": "toy cup",
+                "interaction_type": "pretend_feeding",
+                "target": "doll_mouth",
+                "confidence": 0.88,
+                "evidence_frame_indices": [1, 2, 3],
+                "reason_tr": "Kısa nesnel Türkçe görsel özet.",
+            },
+            window_start_s=76.5,
+            window_end_s=83.5,
+            frame_times_s=[77.2, 79.0, 80.8, 82.6],
+            trigger="focused_play_motion",
+            vlm_model="ollama:qwen2.5vl:3b",
+        )
+        self.assertIsNotNone(real_d04)
+        self.assertEqual(real_d04["status"], "observed")
+        self.assertNotIn("Kısa nesnel Türkçe görsel özet", real_d04["explanation"])
+        self.assertIn("oyuncak bebek", real_d04["explanation"])
+
+        # 4) Grounding DINO birleşik etiket sadeleştirme
+        self.assertEqual(_clean_gdino_label("a plastic bin a container"), "a plastic bin")
+        self.assertEqual(_clean_gdino_label("a red toy car."), "a red toy car")
 
 
 if __name__ == "__main__":

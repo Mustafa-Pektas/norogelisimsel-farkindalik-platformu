@@ -193,6 +193,24 @@ def _build_head_boxes_series(
 _PAGE_SINGLETON: dict[str, Any] = {}
 
 
+def release_page_cuda(*, max_vram_gb: float = 8.5) -> None:
+    """6-8 GB VRAM GPU'larda Ollama VLM / Grounding DINO öncesi PaGE VRAM'ini serbest bırakır."""
+    if not _PAGE_SINGLETON:
+        return
+    try:
+        import gc
+        import torch
+
+        if torch.cuda.is_available():
+            total_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+            if total_gb <= max_vram_gb:
+                _PAGE_SINGLETON.clear()
+                gc.collect()
+                torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
 def _load_page_model(model_name: str, device: str, hf_cache: Path):
     key = f"{model_name}@{device}"
     if key in _PAGE_SINGLETON:
