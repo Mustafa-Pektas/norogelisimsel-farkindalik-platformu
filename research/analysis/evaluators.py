@@ -32,6 +32,14 @@ from .pose_tracker import (
     extract_child_crop_window_poses,
     observe_pointing_hand,
 )
+from .vlm_verifier import (
+    verify_d06_adult_clapping_vlm,
+    verify_d06_child_clapping_vlm,
+    verify_d07_reciprocal_smile_vlm,
+    verify_d08_handover_vlm,
+    verify_d09_container_drop_vlm,
+    verify_d10_scribble_vlm,
+)
 
 
 # Celil'in saf NumPy/OpenCV kural motorlarına erişim (headpose_benchmark/common)
@@ -1200,7 +1208,7 @@ def evaluate_d05(
     if pose_tracks is None or not pose_tracks.has_child or not pose_tracks.adults:
         return None
 
-    from common import d03 as celil_d03, d05 as celil_d05, d07 as celil_d07, hands as celil_hands
+    from common import d03 as celil_d03, d05 as celil_d05, d06 as celil_d06, d07 as celil_d07, hands as celil_hands
 
     pfps = pose_tracks.sample_fps
     excluded: list[tuple[float, float]] = [
@@ -1210,6 +1218,7 @@ def evaluate_d05(
         excluded.append((d03_finding.start_s - 1.5, d03_finding.end_s + 1.5))
 
     best_event: Optional[dict[str, Any]] = None
+    win_half = max(1, int(round(0.6 * pfps)))
     for a_idx, adult_arr in enumerate(pose_tracks.adults):
         toward_flags: list[bool] = []
         for c_k, a_k in zip(pose_tracks.child, adult_arr):
@@ -1220,21 +1229,54 @@ def evaluate_d05(
                 r = celil_hands.arm_reach(c_k, side)
                 if r is None or r["raise_"] < 0.45:
                     continue
-                if target is not None and r["straight"] >= celil_d05.STRAIGHT_MIN and (
-                    celil_hands.angle_between(r["dir"], target - r["shoulder"]) <= celil_d05.TOWARD_DEG
-                ):
-                    ok = True
-                    break
+                if target is not None:
+                    ang = celil_hands.angle_between(r["dir"], target - r["shoulder"])
+                    straight_show = r["straight"] >= celil_d05.STRAIGHT_MIN and ang <= celil_d05.TOWARD_DEG
+                    # Celil common/d05 RAISE_SHOW (≥ 1.0): küçük çocuklar nesneyi hafif bükülü dirsekle
+                    # göğüs/yüz hizasına kaldırıp yetişkine doğru tutabilir (ör. kırmızı elma gösterme).
+                    high_bent_show = (
+                        r["raise_"] >= celil_d05.RAISE_SHOW
+                        and r["straight"] >= 0.55
+                        and ang <= celil_d05.TOWARD_DEG
+                    )
+                    if straight_show or high_bent_show:
+                        ok = True
+                        break
             toward_flags.append(ok)
 
-        cf = celil_d03.contact_frames(pose_tracks.child, adult_arr)
-        contact_runs = celil_d03._runs(cf, pfps, 0.30, 0.25)
+        # Yalnız yetişkin bileğinin gerçekten hareket ederek nesneyi aldığı aktif teslim temaslarını dışla;
+        # yanında kitap/masa üstünde sabit duran yetişkin eli çocuğun nesne göstermesini silmemelidir.
+        cf_raw = celil_d03.contact_frames(pose_tracks.child, adult_arr)
+        active_cf = [False] * len(cf_raw)
+        for fi, is_c in enumerate(cf_raw):
+            if not is_c or fi >= pose_tracks.frame_count:
+                continue
+            c_k = pose_tracks.child[fi]
+            if not np.all(np.isfinite(c_k[[5, 6, 11, 12]])):
+                continue
+            s_c = max(1e-3, float(celil_d06.body_scale(c_k)))
+            lo = max(0, fi - win_half)
+            hi = min(pose_tracks.frame_count - 1, fi + win_half)
+            adult_moved = False
+            for aw_i in (9, 10):
+                pts_a = [
+                    adult_arr[j, aw_i]
+                    for j in range(lo, hi + 1)
+                    if np.all(np.isfinite(adult_arr[j, aw_i]))
+                ]
+                if len(pts_a) >= 2:
+                    span = max(float(np.linalg.norm(p - pts_a[0])) for p in pts_a)
+                    if span >= 0.45 * s_c:
+                        adult_moved = True
+                        break
+            active_cf[fi] = adult_moved
+        contact_runs = celil_d03._runs(active_cf, pfps, 0.30, 0.25)
 
         for a_i, b_i in celil_d03._runs(toward_flags, pfps, celil_d05.MIN_SHOW_S, 0.25):
             t0, t1 = a_i / pfps, b_i / pfps
             if any(w0 <= t0 <= w1 or w0 <= t1 <= w1 for w0, w1 in excluded):
                 continue
-            # Teslim/alma ayrımı (Celil d05): olay sonrası 2 sn içinde yetişkinle el teması varsa teslimdir, gösterme değil
+            # Teslim/alma ayrımı (Celil d05): olay sonrası 2 sn içinde aktif yetişkin el teması varsa teslimdir
             has_handover_contact = any(
                 (t0 <= ca / pfps <= t1 + celil_d05.POST_S) or (t0 <= cb / pfps <= t1 + celil_d05.POST_S)
                 for ca, cb in contact_runs
@@ -1288,19 +1330,179 @@ def evaluate_d05(
     )
 
 
+def _recover_d07_side_profile_vlm(
+    tracking: SceneTrackingResult,
+    pose_tracks: Optional[PoseTrackResult],
+    gaze_tracks: Optional[GazeTrackResult],
+    concurrent_calls: list[SpeechStimulus],
+    *,
+    video_path: Optional[str | Path],
+    vlm_model: Optional[str],
+    ollama_url: Optional[str] = None,
+    vlm_fn: Optional[Any] = None,
+    child_baseline: float = 0.0,
+) -> Optional[CardFinding]:
+    """90° yan-profil yetişkin (MediaPipe yüz kaybı) sahnelerinde sosyal gülümseme karşılığını VLM ile kurtarır.
+
+    Yalnız çocuk nötr ifadeden (< 0.22) güçlü gülümsemeye (>= 0.48, artış >= 0.30) geçerken doğrudan
+    iskeletle tespit edilen yetişkine baktığında tetiklenir ve yetişkinin gerçekten gülümsediğini
+    yerel VLM ile doğrular (yetişkin nötrse asla sahte D07 üretmez).
+    """
+    if (
+        video_path is None
+        or (vlm_model is None and vlm_fn is None)
+        or tracking.child_track is None
+        or pose_tracks is None
+        or not pose_tracks.adults
+    ):
+        return None
+
+    obs_list = [o for o in tracking.child_track.observations if o.smile_score is not None]
+    if len(obs_list) < 8:
+        return None
+
+    cb = tracking.child_track.anchor_bbox
+    child_cx = 0.5 * (cb[0] + cb[2])
+    adult_xs = [float(ax) for ax in pose_tracks.adult_anchors_x if abs(float(ax) - child_cx) >= 0.08]
+    if not adult_xs:
+        return None
+
+    # Çocuğun güçlü gülümseme patlamalarını topla (bazal + 0.28 ve >= 0.48)
+    sm_thr = max(0.48, child_baseline + 0.28)
+    bursts: list[tuple[float, float, float, float]] = []  # (start_s, end_s, peak_t, peak_val)
+    r_start: Optional[float] = None
+    r_peak_t = 0.0
+    r_peak = 0.0
+    for o in obs_list:
+        sc = float(o.smile_score or 0.0)
+        if sc >= sm_thr:
+            if r_start is None:
+                r_start = o.time_s
+                r_peak_t = o.time_s
+                r_peak = sc
+            elif sc > r_peak:
+                r_peak = sc
+                r_peak_t = o.time_s
+        else:
+            if r_start is not None:
+                if (o.time_s - r_start) >= 0.40:
+                    bursts.append((r_start, o.time_s, r_peak_t, r_peak))
+                r_start = None
+                r_peak = 0.0
+    if r_start is not None and obs_list:
+        if (obs_list[-1].time_s - r_start) >= 0.40:
+            bursts.append((r_start, obs_list[-1].time_s, r_peak_t, r_peak))
+
+    if not bursts:
+        return None
+
+    # Sosyal yönelim ve nötr başlangıç puanlaması
+    scored_cands: list[tuple[float, float, float, float, float, float, int]] = []
+    for bs, be, pk_t, pk_v in bursts:
+        if any(c.start_s - 2.0 <= bs <= c.start_s + 3.0 for c in concurrent_calls):
+            continue
+        pre_obs = _window_obs(tracking.child_track, max(0.0, bs - 3.5), max(0.0, bs - 0.25))
+        pre_sm = [o.smile_score for o in pre_obs if o.smile_score is not None]
+        if pre_sm and min(pre_sm) > 0.24:
+            continue
+        soc_obs = _window_obs(tracking.child_track, max(0.0, bs - 2.0), min(tracking.duration_s, be + 1.5))
+        gaze_hits = 0
+        if gaze_tracks is not None:
+            gw = child_gaze_at_adult_window(gaze_tracks, max(0.0, bs - 2.5), min(tracking.duration_s, be + 1.5))
+            if gw is not None:
+                gaze_hits = int(gw.get("adult_hits", 0))
+        best_ax = adult_xs[0]
+        best_tw = 0
+        for ax in adult_xs:
+            sgn = 1.0 if ax > child_cx else -1.0
+            tw = sum(
+                1 for o in soc_obs
+                if o.yaw_deg is not None
+                and (o.yaw_deg * sgn) >= 16.0
+                and (o.pitch_deg is None or o.pitch_deg <= 18.0)
+            )
+            if tw > best_tw:
+                best_tw = tw
+                best_ax = ax
+        if gaze_hits < 1 and best_tw < 2:
+            continue
+        score = pk_v + 0.4 * min(5, gaze_hits) + 0.2 * min(6, best_tw)
+        scored_cands.append((score, bs, be, pk_t, pk_v, best_ax, gaze_hits))
+
+    if not scored_cands:
+        return None
+    scored_cands.sort(key=lambda x: x[0], reverse=True)
+
+    w = max(1, tracking.video_width)
+    h = max(1, tracking.video_height)
+    for _, bs, be, pk_t, pk_v, target_ax, gaze_hits in scored_cands[:2]:
+        x_lo = max(0.0, min(child_cx, target_ax) - 0.16)
+        x_hi = min(1.0, max(child_cx, target_ax) + 0.16)
+        y_lo = max(0.0, min(cb[1], 0.10) - 0.06)
+        y_hi = min(1.0, max(cb[3] + 0.22, 0.72))
+        pair_crop = (int(x_lo * w), int(y_lo * h), int(x_hi * w), int(y_hi * h))
+        t_samples = [
+            round(max(0.0, bs - 1.5), 2),
+            round(bs, 2),
+            round(pk_t, 2),
+            round(min(tracking.duration_s - 0.2, max(be, pk_t + 1.2)), 2),
+        ]
+        vlm_res = verify_d07_reciprocal_smile_vlm(
+            video_path,
+            t_samples,
+            pair_crop,
+            model_name=vlm_model,
+            base_url=ollama_url,
+            vlm_fn=vlm_fn,
+        )
+        if vlm_res and vlm_res.get("confirmed"):
+            delta = pk_v - child_baseline
+            w_start = max(0.0, bs - 1.5)
+            w_end = min(tracking.duration_s, max(be + 1.0, w_start + 6.0))
+            return CardFinding(
+                code="D07",
+                name="Gülümsemeye Karşılık Verme",
+                status=STATUS_OBSERVED,
+                start_s=w_start,
+                end_s=w_end,
+                latency_s=max(0.0, round(pk_t - w_start, 2)),
+                confidence=min(0.86, 0.55 + 0.30 * float(vlm_res.get("confidence", 0.7))),
+                explanation=(
+                    f"Yan profildeki yetişkinin sıcak gülümsemesi ({w_start:.1f}–{w_end:.1f} sn) yerel VLM ile "
+                    f"doğrulandı ve çocukta bakış eşlikli karşılık gülümseme ölçüldü "
+                    f"(tepe skor {pk_v:.2f}, bazal artış +{delta:.2f})."
+                ),
+                metrics={
+                    "adult_id": "pose_side_profile_adult",
+                    "child_baseline_smile": round(child_baseline, 3),
+                    "child_peak_smile": round(pk_v, 3),
+                    "child_smile_delta": round(delta, 3),
+                    "social_engaged": True,
+                    "gaze_adult_hits": gaze_hits,
+                    "side_profile_vlm_recovery": vlm_res,
+                },
+            )
+    return None
+
+
 def evaluate_d07(
     tracking: SceneTrackingResult,
     *,
     stimuli: Optional[list[SpeechStimulus]] = None,
     gaze_tracks: Optional[GazeTrackResult] = None,
+    pose_tracks: Optional[PoseTrackResult] = None,
+    video_path: Optional[str | Path] = None,
+    vlm_model: Optional[str] = None,
+    ollama_url: Optional[str] = None,
+    vlm_fn: Optional[Any] = None,
     adult_smile_threshold: float = 0.48,
     adult_delta_threshold: float = 0.14,
     child_smile_threshold: float = 0.34,
     child_soft_threshold: float = 0.22,
     response_window_s: float = 6.0,
 ) -> Optional[CardFinding]:
-    """D07 — Gülümsemeye karşılık verme (MediaPipe blendshape + sosyal yönelim/bakış ve ön-gülümseme koruması)."""
-    if not tracking.adult_tracks or tracking.child_track is None:
+    """D07 — Gülümsemeye karşılık verme (MediaPipe blendshape + sosyal yönelim/bakış + yan-profil VLM kurtarma)."""
+    if tracking.child_track is None:
         return None
 
     # D01/D02 sözel çağrısı ile eşzamanlı yetişkin gülümsemesi izole D07 denemesi değildir
@@ -1308,6 +1510,19 @@ def evaluate_d07(
     child_all_smiles = [o.smile_score for o in tracking.child_track.observations if o.smile_score is not None]
     child_baseline = float(np.percentile(child_all_smiles, 35)) if child_all_smiles else 0.0
     child_cx = 0.5 * (tracking.child_track.anchor_bbox[0] + tracking.child_track.anchor_bbox[2])
+
+    if not tracking.adult_tracks:
+        return _recover_d07_side_profile_vlm(
+            tracking,
+            pose_tracks,
+            gaze_tracks,
+            concurrent_calls,
+            video_path=video_path,
+            vlm_model=vlm_model,
+            ollama_url=ollama_url,
+            vlm_fn=vlm_fn,
+            child_baseline=child_baseline,
+        )
 
     # Tüm yetişkinlerde bazal üstü belirgin gülümseme epizodlarını topla (en fazla 1'ine körlemesine kilitlenme!)
     episodes: list[tuple[float, float, float, str, float]] = []  # (start_s, end_s, peak_smile, adult_id, adult_cx)
@@ -1344,7 +1559,17 @@ def evaluate_d07(
                 episodes.append((run_start, end_t, run_peak, adult.person_id, adult_cx))
 
     if not episodes:
-        return None
+        return _recover_d07_side_profile_vlm(
+            tracking,
+            pose_tracks,
+            gaze_tracks,
+            concurrent_calls,
+            video_path=video_path,
+            vlm_model=vlm_model,
+            ollama_url=ollama_url,
+            vlm_fn=vlm_fn,
+            child_baseline=child_baseline,
+        )
 
     def _score_episode(ep: tuple[float, float, float, str, float]) -> tuple[float, dict[str, Any]]:
         es, ee, a_peak, a_id, a_cx = ep
@@ -1429,7 +1654,17 @@ def evaluate_d07(
 
     # Tek aday bile olsa çocuk tamamen yere bakıyorsa ve zaten önceden gülümsüyorsa sahte D07 üretme
     if best_meta["looking_down_only"] and best_meta["already_smiling_pre"] and not best_meta["social_engaged"]:
-        return None
+        return _recover_d07_side_profile_vlm(
+            tracking,
+            pose_tracks,
+            gaze_tracks,
+            concurrent_calls,
+            video_path=video_path,
+            vlm_model=vlm_model,
+            ollama_url=ollama_url,
+            vlm_fn=vlm_fn,
+            child_baseline=child_baseline,
+        )
 
     ep_start, ep_end, adult_peak, adult_id, _ = best_episode
     eff_start = float(best_meta["eff_start"])
@@ -1634,7 +1869,7 @@ def _d06_find_candidate_adult_windows(
     pose_tracks: PoseTrackResult,
     *,
     raised_min: float = 0.42,
-    max_y_diff: float = 0.22,
+    max_y_diff: float = 0.28,
     min_coarse_peak_raised: float = 0.48,
 ) -> list[tuple[float, float, int, float]]:
     """Kaba 6 FPS iskeletten yetişkinin iki elini simetrik ve göğüs hizasına kaldırdığı aday pencereleri çıkarır."""
@@ -1737,9 +1972,13 @@ def evaluate_d06(
     video_path: Optional[str | Path] = None,
     pose_model_path: Optional[str | Path] = None,
     speech_words: Optional[list[dict[str, Any]]] = None,
+    vlm_model: Optional[str] = None,
+    ollama_url: Optional[str] = None,
+    vlm_adult_fn: Optional[Any] = None,
+    vlm_child_fn: Optional[Any] = None,
     window_s: float = 10.0,
 ) -> Optional[CardFinding]:
-    """D06 — Basit motor hareketi taklit etme (el çırpma; kaba-ince 12 Hz + odak kırpımlı Celil D06 motoru)."""
+    """D06 — Basit motor hareketi taklit etme (el çırpma; ön+yan profil 12 Hz + yerel VLM doğrulama)."""
     if pose_tracks is None or not pose_tracks.has_child or not pose_tracks.adults:
         return None
 
@@ -1751,8 +1990,74 @@ def evaluate_d06(
         and Path(pose_model_path).is_file()
         and tracking.child_track is not None
     )
+    has_vlm = video_path is not None and (vlm_model is not None or vlm_adult_fn is not None)
 
-    best_model: Optional[dict[str, Any]] = None
+    # Tüm yetişkin aday el çırpma dizilerini topla (hem yan profil hem ön yüz açılma/kapanma eşikleriyle)
+    candidate_models: list[dict[str, Any]] = []
+
+    def _collect_adult_bursts(a_arr: np.ndarray, afps: float, t_off: float, a_idx: int, ax: float) -> None:
+        a_gaps = [_d06_hand_gap(k, raised_min=0.42, max_y_diff=0.28) for k in a_arr]
+        side_claps, _ = _d06_detect_claps_series(
+            a_gaps, afps, open_gap=0.42, close_gap=0.31, min_drop=0.14, t_offset=t_off
+        )
+        # Ön-yüz yetişkinlerde avuç teması 0.50–0.68, açılma ≥ 1.05 bandındadır (afc84bd2 baba gibi)
+        front_claps, _ = _d06_detect_claps_series(
+            a_gaps, afps, open_gap=1.05, close_gap=0.68, min_drop=0.32, t_offset=t_off
+        )
+        all_claps = sorted(set(side_claps) | set(front_claps))
+        eff_min_raised = 0.46 if has_vlm else 0.53
+        bursts = [
+            b for b in _d06_group_bursts(all_claps, max_gap_s=0.90)
+            if len(b) >= 2
+            and (b[-1] - b[0]) >= 0.30
+            and _d06_burst_has_real_opening(
+                a_gaps, afps, t_off, b[0], b[-1], frames=a_arr, min_peak_raised=eff_min_raised
+            )
+        ]
+        found_any = False
+        for b in bursts:
+            found_any = True
+            candidate_models.append({
+                "adult_idx": a_idx,
+                "adult_anchor_x": ax,
+                "m0": b[0],
+                "m1": b[-1],
+                "adult_claps": len(b),
+                "adult_clap_times": b,
+                "source": "pose_claps",
+            })
+        # 90° yan profilde iki el üst üste bindiğinden 2B gap salınımı bastırılabilir (0110fa82 anne gibi);
+        # yerel VLM aktifse güçlü simetrik göğüs-hizası el kaldırma penceresini VLM doğrulamasına aday göster.
+        if not found_any and has_vlm and len(a_arr) >= int(1.0 * afps):
+            raised_vals: list[float] = []
+            ydiff_vals: list[float] = []
+            valid_ts: list[float] = []
+            for idx_f, k in enumerate(a_arr):
+                if np.all(np.isfinite(k[[5, 6, 9, 10, 11, 12]])):
+                    hip_y = float((k[11][1] + k[12][1]) / 2.0)
+                    sh_y = float((k[5][1] + k[6][1]) / 2.0)
+                    torso = max(1e-3, hip_y - sh_y)
+                    r = (hip_y - max(float(k[9][1]), float(k[10][1]))) / torso
+                    yd = abs(float(k[9][1]) - float(k[10][1])) / torso
+                    if r >= 0.44 and yd <= 0.22:
+                        raised_vals.append(r)
+                        ydiff_vals.append(yd)
+                        valid_ts.append(round(t_off + idx_f / afps, 3))
+            if (
+                len(valid_ts) >= max(6, int(0.8 * afps))
+                and max(raised_vals) >= 0.46
+                and (valid_ts[-1] - valid_ts[0]) >= 0.80
+                and float(np.median(ydiff_vals)) <= 0.18
+            ):
+                candidate_models.append({
+                    "adult_idx": a_idx,
+                    "adult_anchor_x": ax,
+                    "m0": valid_ts[0],
+                    "m1": min(valid_ts[-1], valid_ts[0] + 3.5),
+                    "adult_claps": 2,
+                    "adult_clap_times": [valid_ts[0], valid_ts[-1]],
+                    "source": "side_profile_vlm_candidate",
+                })
 
     if use_refine:
         cb = tracking.child_track.anchor_bbox
@@ -1766,47 +2071,105 @@ def evaluate_d06(
             child_anchor_xy=child_xy,
             target_fps=12.0,
         )
-        for (_, _, a_idx, _), (t_off, afps, a_arr) in zip(cands, batch_results):
+        for (_, _, a_idx, ax), (t_off, afps, a_arr) in zip(cands, batch_results):
             if len(a_arr) < 4:
                 continue
-            a_gaps = [_d06_hand_gap(k, raised_min=0.42, max_y_diff=0.22) for k in a_arr]
-            a_claps, _ = _d06_detect_claps_series(
-                a_gaps, afps, open_gap=0.42, close_gap=0.31, min_drop=0.14, t_offset=t_off
-            )
-            bursts = [
-                b for b in _d06_group_bursts(a_claps, max_gap_s=0.90)
-                if len(b) >= 2 and _d06_burst_has_real_opening(a_gaps, afps, t_off, b[0], b[-1], frames=a_arr)
-            ]
-            for b in bursts:
-                if best_model is None or len(b) > best_model["adult_claps"]:
-                    best_model = {
-                        "adult_idx": a_idx,
-                        "m0": b[0],
-                        "m1": b[-1],
-                        "adult_claps": len(b),
-                        "adult_clap_times": b,
-                    }
+            _collect_adult_bursts(a_arr, afps, t_off, a_idx, ax)
     else:
         # Doğrudan sentetik veya yüksek FPS iskelet serisi (birim testleri)
         pfps = pose_tracks.sample_fps
         for a_idx, a_arr in enumerate(pose_tracks.adults):
-            a_gaps = [_d06_hand_gap(k, raised_min=0.42, max_y_diff=0.22) for k in a_arr]
-            a_claps, _ = _d06_detect_claps_series(
-                a_gaps, pfps, open_gap=0.42, close_gap=0.31, min_drop=0.14, t_offset=0.0
+            ax = pose_tracks.adult_anchors_x[a_idx] if a_idx < len(pose_tracks.adult_anchors_x) else 0.5
+            _collect_adult_bursts(a_arr, pfps, 0.0, a_idx, ax)
+
+    if not candidate_models:
+        return None
+
+    # Çocukların kaba iskeletinde model sonrası el kaldırma/çırpma aktivitesine göre adayları önceliklendir
+    def _child_post_activity_score(m1_s: float) -> float:
+        pfps_c = pose_tracks.sample_fps
+        i0 = min(pose_tracks.frame_count, max(0, int(round(m1_s * pfps_c))))
+        i1 = min(pose_tracks.frame_count, int(round(min(tracking.duration_s, m1_s + window_s) * pfps_c)))
+        if i1 <= i0:
+            return 0.0
+        gaps_c = [_d06_hand_gap(k, raised_min=0.50, max_y_diff=0.28) for k in pose_tracks.child[i0:i1]]
+        raised_hits = sum(1 for g in gaps_c if np.isfinite(g))
+        return float(raised_hits) / max(1.0, pfps_c)
+
+    for cm in candidate_models:
+        cm["child_post_raised_s"] = round(_child_post_activity_score(float(cm["m1"])), 2)
+
+    candidate_models.sort(
+        key=lambda c: (
+            1 if c["child_post_raised_s"] >= 0.45 else 0,
+            1 if c["source"] == "pose_claps" else 0,
+            c["child_post_raised_s"],
+            c["adult_claps"],
+        ),
+        reverse=True,
+    )
+
+    def _adult_crop_for(ax: float) -> tuple[int, int, int, int]:
+        fw = max(1, tracking.video_width)
+        fh = max(1, tracking.video_height)
+        x1 = max(0, int((ax - 0.22) * fw))
+        x2 = min(fw, int((ax + 0.22) * fw))
+        y1 = max(0, int(0.05 * fh))
+        y2 = min(fh, int(0.88 * fh))
+        return (x1, y1, x2, y2)
+
+    def _child_crop() -> Optional[tuple[int, int, int, int]]:
+        if tracking.child_track is None:
+            return None
+        fw = max(1, tracking.video_width)
+        fh = max(1, tracking.video_height)
+        cb = tracking.child_track.anchor_bbox
+        cx = 0.5 * (cb[0] + cb[2])
+        cy = 0.5 * (cb[1] + cb[3])
+        return (
+            max(0, int((cx - 0.20) * fw)),
+            max(0, int((cy - 0.14) * fh)),
+            min(fw, int((cx + 0.20) * fw)),
+            min(fh, int((cy + 0.45) * fh)),
+        )
+
+    best_model: Optional[dict[str, Any]] = None
+    vlm_adult_meta: Optional[dict[str, Any]] = None
+    if has_vlm:
+        # Yerel VLM ile ilk 3 adayı sırayla denetle: kutu açma / çene yaslama gibi sahte poz sıçramalarını ele!
+        for cm in candidate_models[:3]:
+            am0, am1 = float(cm["m0"]), float(cm["m1"])
+            span = max(0.8, am1 - am0)
+            t0_v = max(0.0, am0 - 0.25)
+            t1_v = min(tracking.duration_s - 0.1, am0 + min(3.2, span + 0.25))
+            a_times = [round(t0_v + (t1_v - t0_v) * i / 3.0, 2) for i in range(4)]
+            v_ad = verify_d06_adult_clapping_vlm(
+                video_path,
+                a_times,
+                _adult_crop_for(float(cm["adult_anchor_x"])),
+                model_name=vlm_model,
+                base_url=ollama_url,
+                vlm_fn=vlm_adult_fn,
             )
-            bursts = [
-                b for b in _d06_group_bursts(a_claps, max_gap_s=0.90)
-                if len(b) >= 2 and _d06_burst_has_real_opening(a_gaps, pfps, 0.0, b[0], b[-1], frames=a_arr)
-            ]
-            for b in bursts:
-                if best_model is None or len(b) > best_model["adult_claps"]:
-                    best_model = {
-                        "adult_idx": a_idx,
-                        "m0": b[0],
-                        "m1": b[-1],
-                        "adult_claps": len(b),
-                        "adult_clap_times": b,
-                    }
+            if v_ad is None:
+                if cm["source"] == "pose_claps":
+                    best_model = cm
+                    break
+                continue
+            if v_ad.get("adult_clapping"):
+                best_model = cm
+                vlm_adult_meta = v_ad
+                break
+            # VLM yetişkinin el çırpmadığını açıkça bildirdiyse (kutu açma/çene yaslama) bu adayı reddet!
+            if float(v_ad.get("confidence", 0.0)) >= 0.55:
+                continue
+            if cm["source"] == "pose_claps":
+                best_model = cm
+                vlm_adult_meta = v_ad
+                break
+    else:
+        pose_only = [c for c in candidate_models if c["source"] == "pose_claps"]
+        best_model = pose_only[0] if pose_only else None
 
     if best_model is None:
         return None
@@ -1882,15 +2245,45 @@ def evaluate_d06(
     elif after or any(m1 < t <= w_end for t in all_c_approaches):
         imitation = "kismi_yaklasma"
 
+    # Çocuk iskeleti el çırpmayı kesinleştiremediyse (ör. hızlı çırpma / ön-yan açı kaybı) yerel VLM ile çocuk penceresini doğrula
+    vlm_child_meta: Optional[dict[str, Any]] = None
+    if validity == "gecerli" and imitation != "el_cirpti" and video_path is not None and (vlm_model is not None or vlm_child_fn is not None):
+        # Çocuğun ellerinin en kalkık olduğu 3 sn'lik alt pencereyi seç (yoksa m1+1.5..m1+6.5)
+        raised_ts = [round(c_off + i / cfps, 2) for i, g in enumerate(c_gaps) if np.isfinite(g) and (c_off + i / cfps) > m1]
+        if len(raised_ts) >= 4:
+            ct0 = max(m1 + 0.2, raised_ts[0])
+            ct1 = min(w_end - 0.1, max(ct0 + 1.5, min(raised_ts[-1], ct0 + 4.0)))
+        else:
+            ct0 = min(w_end - 0.5, m1 + 1.5)
+            ct1 = min(w_end - 0.1, m1 + 6.5)
+        if ct1 > ct0 + 0.3:
+            c_times = [round(ct0 + (ct1 - ct0) * i / 3.0, 2) for i in range(4)]
+            v_ch = verify_d06_child_clapping_vlm(
+                video_path,
+                c_times,
+                _child_crop(),
+                model_name=vlm_model,
+                base_url=ollama_url,
+                vlm_fn=vlm_child_fn,
+            )
+            if v_ch is not None:
+                vlm_child_meta = v_ch
+                if v_ch.get("child_clapping") and float(v_ch.get("confidence", 0.0)) >= 0.65:
+                    imitation = "el_cirpti"
+                    latency_s = round(max(0.2, ct0 - m1), 2)
+
     metrics = {
         "adult_index": a_idx,
         "adult_claps": best_model["adult_claps"],
+        "adult_model_source": best_model.get("source"),
         "model_start_s": m0,
         "model_end_s": m1,
         "child_claps": len(after),
         "condition": condition,
         "validity": validity,
         "notes": notes,
+        "vlm_adult_verification": vlm_adult_meta,
+        "vlm_child_verification": vlm_child_meta,
     }
 
     if validity != "gecerli":
@@ -1908,6 +2301,8 @@ def evaluate_d06(
         )
 
     if imitation == "el_cirpti":
+        vlm_note = " (yerel VLM doğrulamalı)" if (vlm_adult_meta or vlm_child_meta) else ""
+        c_cnt_txt = f"{len(after)} kez" if len(after) >= 2 else "VLM görsel doğrulamalı"
         return CardFinding(
             code="D06",
             name="Basit Motor Hareketi Taklit Etme",
@@ -1915,11 +2310,11 @@ def evaluate_d06(
             start_s=m0,
             end_s=w_end,
             latency_s=latency_s,
-            confidence=0.80,
+            confidence=0.82 if vlm_note else 0.80,
             explanation=(
                 f"Yetişkinin el çırpmasını ({best_model['adult_claps']} kez, {m0:.1f}–{m1:.1f} sn) "
-                f"takiben çocukta el çırpma taklidi gözlendi ({len(after)} kez"
-                + (f", gecikme {latency_s:.2f} sn)." if latency_s is not None else ").")
+                f"takiben çocukta el çırpma taklidi gözlendi ({c_cnt_txt}"
+                + (f", gecikme {latency_s:.2f} sn){vlm_note}." if latency_s is not None else f"){vlm_note}.")
             ),
             metrics=metrics,
         )
@@ -1960,6 +2355,9 @@ def evaluate_d08(
     stimuli: list[SpeechStimulus],
     *,
     pose_tracks: Optional[PoseTrackResult] = None,
+    vlm_model: Optional[str] = None,
+    ollama_url: Optional[str] = None,
+    vlm_fn: Optional[Any] = None,
     window_s: float = 10.0,
 ) -> Optional[CardFinding]:
     """D08 — Jestsiz tek basamaklı sözel yönerge (ASR zamanı + hareket + Celil d08 jest desteği kontrolü)."""
@@ -2130,6 +2528,41 @@ def evaluate_d08(
             metrics=metrics,
         )
 
+    # Sıkı bilek-bilek teması (≤ 0.6×ölçek) büyük oyuncak (araba vb.) tesliminde kaçtıysa ve belirgin
+    # motor tepki varsa (peak_motion >= 1.8), yerel VLM ile el-ele teslimi doğrula (a9a039f9 gibi).
+    if vlm_model is not None or vlm_fn is not None:
+        fw, fh = max(1, tracking.video_width), max(1, tracking.video_height)
+        scene_crop = (int(0.05 * fw), int(0.15 * fh), int(0.95 * fw), int(0.96 * fh))
+        t_span = max(2.0, w_end - cmd.end_s)
+        v_times = [round(min(tracking.duration_s - 0.1, cmd.end_s + t_span * f), 2) for f in (0.10, 0.38, 0.66, 0.90)]
+        vlm_res = verify_d08_handover_vlm(
+            video_path,
+            v_times,
+            cmd.text,
+            scene_crop,
+            model_name=vlm_model,
+            base_url=ollama_url,
+            vlm_fn=vlm_fn,
+        )
+        if vlm_res is not None:
+            metrics["vlm_handover_verification"] = vlm_res
+            if vlm_res.get("confirmed"):
+                lat = max(0.0, round(peak_t - cmd.end_s, 2))
+                return CardFinding(
+                    code="D08",
+                    name="Sözel Yönergeyi Yerine Getirme",
+                    status=STATUS_OBSERVED,
+                    start_s=w_start,
+                    end_s=w_end,
+                    latency_s=lat,
+                    confidence=min(0.84, 0.55 + 0.30 * float(vlm_res.get("confidence", 0.7))),
+                    explanation=(
+                        f"'{cmd.text}' yönergesinden sonra jestsiz sözel komutu izleyen nesne teslimi "
+                        f"yerel VLM ile doğrulandı ({vlm_res.get('object_transferred', 'nesne')})."
+                    ),
+                    metrics=metrics,
+                )
+
     return CardFinding(
         code="D08",
         name="Sözel Yönergeyi Yerine Getirme",
@@ -2244,12 +2677,17 @@ def evaluate_d10(
     video_path: str | Path,
     tracking: SceneTrackingResult,
     *,
+    pose_tracks: Optional[PoseTrackResult] = None,
+    paper_boxes_gdino: Optional[list[list[float]]] = None,
+    vlm_model: Optional[str] = None,
+    ollama_url: Optional[str] = None,
+    vlm_fn: Optional[Any] = None,
     sample_interval_s: float = 1.5,
     ink_de: float = 18.0,
     confirm_n: int = 2,
     min_final_ink_frac: float = 0.04,
 ) -> Optional[CardFinding]:
-    """D10 — Kalemle kendiliğinden karalama yapma (Celil common/d10 Lab ΔE kalıcı iz kuralı)."""
+    """D10 — Kalemle kendiliğinden karalama yapma (Lab ΔE + Grounding DINO kâğıt + çocuk eli ziyareti + yerel VLM)."""
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         return None
@@ -2266,11 +2704,42 @@ def evaluate_d10(
             ok, frame = cap.read()
             if not ok:
                 continue
-            boxes = detect_white_paper_rois(frame, exclude_face_boxes=face_boxes, max_candidates=3)
-            if boxes:
-                paper_boxes = boxes
-                first_frame = frame
-                break
+            first_frame = frame
+            break
+
+        # 1) Grounding DINO'nun anlamsal beyaz kâğıt kutularını ÖNCE ekle (güneşli beyaz halı
+        #    Lab yamalarının gerçek kâğıdı deduplikasyonla yutmasını önler — ör. a9a039f9).
+        if first_frame is not None and paper_boxes_gdino:
+            fh, fw = first_frame.shape[:2]
+            for gb in paper_boxes_gdino:
+                if len(gb) != 4:
+                    continue
+                gx1, gy1, gx2, gy2 = float(gb[0]), float(gb[1]), float(gb[2]), float(gb[3])
+                gw, gh = gx2 - gx1, gy2 - gy1
+                px, py = max(2, int(gw * 0.06)), max(1, int(gh * 0.06))
+                bx = max(0, int(gx1) + px)
+                by = max(0, int(gy1) + py)
+                bw = min(fw - bx, int(gw) - 2 * px)
+                bh = min(fh - by, int(gh) - 2 * py)
+                if bw < 20 or bh < 10:
+                    continue
+                paper_boxes.append((bx, by, bw, bh))
+
+        # 2) Klasik Lab beyaz kâğıt adaylarını (GDINO kutularıyla çakışmayanları) ekle
+        if first_frame is not None:
+            for cand_box in detect_white_paper_rois(first_frame, exclude_face_boxes=face_boxes, max_candidates=4):
+                dup = False
+                for prev in paper_boxes:
+                    ix1, iy1 = max(cand_box[0], prev[0]), max(cand_box[1], prev[1])
+                    ix2 = min(cand_box[0] + cand_box[2], prev[0] + prev[2])
+                    iy2 = min(cand_box[1] + cand_box[3], prev[1] + prev[3])
+                    inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+                    denom = min(cand_box[2] * cand_box[3], prev[2] * prev[3])
+                    if denom > 0 and inter / denom >= 0.45:
+                        dup = True
+                        break
+                if not dup:
+                    paper_boxes.append(cand_box)
 
         if not paper_boxes or first_frame is None:
             return None
@@ -2280,7 +2749,7 @@ def evaluate_d10(
             x, y, bw, bh = box
             ref_lab = _bgr_to_lab(first_frame[y:y + bh, x:x + bw])
             ref_chroma = np.hypot(ref_lab[..., 1], ref_lab[..., 2])
-            paper_mask = (ref_lab[..., 0] >= 70.0) & (ref_chroma <= 18.0)
+            paper_mask = (ref_lab[..., 0] >= 68.0) & (ref_chroma <= 20.0)
             paper_frac = float(paper_mask.mean()) if paper_mask.size else 0.0
             if paper_frac < 0.45:
                 continue
@@ -2325,6 +2794,27 @@ def evaluate_d10(
     if not usable:
         return None
 
+    # Çocuk eli erişim filtresi: annenin kucağındaki açık kitap (9fec33be/149dd2f8 36 sn gibi) veya
+    # çocuğun hiç ulaşmadığı arka yüzeyler çocuk bileği tarafından hiç ziyaret edilmez -> dışla!
+    def _child_visits_box(box: tuple[int, int, int, int], t_lo: float = 0.0, t_hi: Optional[float] = None) -> int:
+        if pose_tracks is None or not pose_tracks.has_child:
+            return 999  # iskelet verilmediyse (birim testi) kısıtlama yapma
+        bx, by, bw, bh = box
+        pad = 65.0
+        pfps = pose_tracks.sample_fps
+        i0 = max(0, int(round(t_lo * pfps)))
+        i1 = pose_tracks.frame_count if t_hi is None else min(pose_tracks.frame_count, int(round(t_hi * pfps)) + 1)
+        hits = 0
+        for fi in range(i0, i1):
+            k = pose_tracks.child[fi]
+            for wi in (9, 10):
+                if np.all(np.isfinite(k[wi])):
+                    wx, wy = float(k[wi, 0]), float(k[wi, 1])
+                    if (bx - pad) <= wx <= (bx + bw + pad) and (by - pad) <= wy <= (by + bh + pad):
+                        hits += 1
+                        break
+        return hits
+
     # Kalıcı iz: son 5 örneğin medyanı >= min_final_ink_frac olmalı (geçici el/oyuncak geçişini eler).
     # Başlangıç anı: kalıcı izin nihai düzeyin %45'ini (en az min_final_ink_frac) ilk kez aştığı an.
     evaluated = []
@@ -2336,43 +2826,115 @@ def evaluate_d10(
         onset_s = None
         if final_frac >= min_final_ink_frac:
             thresh = max(min_final_ink_frac, final_frac * 0.45)
-            for t_s, val in ser:
-                if val >= thresh:
-                    onset_s = max(0.0, t_s - sample_interval_s)
+            # Kalıcı izin başlangıcı: videonun sonuna kadar eşik üstünde kalan SON kesintisiz bloğun başı
+            # (arada kâğıttan geçen oyuncak/araba sıçramasını — ör. 9fec33be 55 sn — başlangıç sanmaz!).
+            last_above_idx = None
+            for idx_s in range(len(ser) - 1, -1, -1):
+                if ser[idx_s][1] >= thresh:
+                    last_above_idx = idx_s
                     break
-        evaluated.append((onset_s is not None, final_frac, peak_frac, onset_s, c))
+            if last_above_idx is not None:
+                run_idx = last_above_idx
+                low_thresh = max(min_final_ink_frac * 0.85, thresh * 0.85)
+                while run_idx > 0 and ser[run_idx - 1][1] >= low_thresh:
+                    run_idx -= 1
+                onset_s = max(0.0, ser[run_idx][0] - sample_interval_s)
+        child_total_hits = _child_visits_box(c["box"])
+        child_onset_hits = (
+            _child_visits_box(c["box"], max(0.0, onset_s - 3.5), min(tracking.duration_s, onset_s + 10.0))
+            if onset_s is not None
+            else 0
+        )
+        child_reached = (child_total_hits >= 3) and (onset_s is None or child_onset_hits >= 2)
+        evaluated.append((bool(onset_s is not None and child_reached), final_frac, peak_frac, onset_s, child_onset_hits, c))
 
-    has_onset, final_frac, peak_frac, onset_s, chosen = max(
-        evaluated, key=lambda item: (item[0], item[1], item[2])
-    )
-    metrics = {
-        "paper_box_px": list(chosen["box"]),
-        "paper_clean_frac": round(chosen["paper_frac"], 3),
-        "final_permanent_ink_frac": round(final_frac, 4),
-        "peak_permanent_ink_frac": round(peak_frac, 4),
-        "candidates_checked": len(usable),
-    }
+    # Önce çocuk eliyle ziyaret edilen kalıcı iz adaylarını puan sırasıyla dene (VLM varsa doğrula)
+    evaluated.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    has_vlm = vlm_model is not None or vlm_fn is not None
 
-    if has_onset and onset_s is not None:
+    vlm_rejected_all = False
+    for has_onset, final_frac, peak_frac, onset_s, child_hits, chosen in evaluated:
+        if not has_onset or onset_s is None:
+            continue
+        vlm_meta: Optional[dict[str, Any]] = None
+        # Sınırda / düşük alanlı (< %8.5) kalıcı izlerde (araba köşesi/gölge riski: 149dd2f8 %6.5)
+        # VLM doğrulamasını veto filtresi olarak çalıştır; çok güçlü (%12+) çocuk-ziyaretli karalamaları
+        # (Mert %45.4 gibi yanında oyuncak araba olan masalarda) yanlış veto etme.
+        if has_vlm and final_frac < 0.12:
+            bx, by, bw, bh = chosen["box"]
+            fw, fh = max(1, tracking.video_width), max(1, tracking.video_height)
+            pad_x = max(55, int(bw * 0.55))
+            pad_y = max(45, int(bh * 0.85))
+            p_crop = (
+                max(0, bx - pad_x),
+                max(0, by - pad_y),
+                min(fw, bx + bw + pad_x),
+                min(fh, by + bh + pad_y),
+            )
+            dur = max(2.0, float(tracking.duration_s))
+            t_v = [
+                round(min(dur - 0.2, 1.0), 2),
+                round(min(dur - 0.2, onset_s + 1.5), 2),
+                round(min(dur - 0.2, onset_s + 6.0), 2),
+                round(max(1.0, dur - 1.0), 2),
+            ]
+            v_res = verify_d10_scribble_vlm(
+                video_path,
+                t_v,
+                p_crop,
+                model_name=vlm_model,
+                base_url=ollama_url,
+                vlm_fn=vlm_fn,
+            )
+            if v_res is not None:
+                vlm_meta = v_res
+                if v_res.get("rejected"):
+                    vlm_rejected_all = True
+                    continue
+        metrics = {
+            "paper_box_px": list(chosen["box"]),
+            "paper_clean_frac": round(chosen["paper_frac"], 3),
+            "final_permanent_ink_frac": round(final_frac, 4),
+            "peak_permanent_ink_frac": round(peak_frac, 4),
+            "child_paper_visit_frames": child_hits,
+            "candidates_checked": len(usable),
+            "vlm_scribble_verification": vlm_meta,
+        }
+        vlm_note = " (yerel VLM doğrulamalı)" if (vlm_meta and vlm_meta.get("confirmed")) else ""
         return CardFinding(
             code="D10",
             name="Kalemle Karalama Yapma",
             status=STATUS_OBSERVED,
             start_s=onset_s,
             end_s=min(tracking.duration_s, onset_s + 8.0),
-            confidence=0.78,
+            confidence=0.82 if vlm_note else 0.78,
             explanation=(
                 f"Beyaz kâğıt alanında {onset_s:.1f}. saniye civarında kalıcı karalama izi "
-                f"tespit edildi (Lab ΔE kalıcı alan %{round(final_frac * 100, 1)})."
+                f"tespit edildi (Lab ΔE kalıcı alan %{round(final_frac * 100, 1)}){vlm_note}."
             ),
             metrics=metrics,
         )
 
-    # Kendiliğinden D10 taramasında belirgin mürekkep izi yoksa (< %1.5) beyaz halı/masa/yastık
-    # yüzeyleri için sahte 'D10 uncertain' kartı üretme; yalnız eşik altı sınırda iz varsa belirsiz döndür.
+    if vlm_rejected_all:
+        return None
+
+    # Kendiliğinden D10 taramasında çocuk eliyle ulaşılan kâğıt üzerinde belirgin iz yoksa (< %1.5)
+    # sahte 'D10 uncertain' kartı üretme; yalnız çocuk eliyle ziyaret edilen sınırda izde belirsiz döndür.
+    reached_any = [item for item in evaluated if _child_visits_box(item[5]["box"]) >= 3]
+    if not reached_any:
+        return None
+    _, final_frac, peak_frac, _, child_hits, chosen = reached_any[0]
     if final_frac < 0.015:
         return None
 
+    metrics = {
+        "paper_box_px": list(chosen["box"]),
+        "paper_clean_frac": round(chosen["paper_frac"], 3),
+        "final_permanent_ink_frac": round(final_frac, 4),
+        "peak_permanent_ink_frac": round(peak_frac, 4),
+        "child_paper_visit_frames": child_hits,
+        "candidates_checked": len(usable),
+    }
     return CardFinding(
         code="D10",
         name="Kalemle Karalama Yapma",
@@ -2483,12 +3045,18 @@ def evaluate_d09(
     stimuli: list[SpeechStimulus],
     *,
     pose_tracks: Optional[PoseTrackResult] = None,
+    d05_finding: Optional[CardFinding] = None,
+    d06_finding: Optional[CardFinding] = None,
     d08_finding: Optional[CardFinding] = None,
     d10_finding: Optional[CardFinding] = None,
+    excluded_findings: Optional[list[CardFinding]] = None,
     container_boxes: Optional[list[list[float]]] = None,
+    vlm_model: Optional[str] = None,
+    ollama_url: Optional[str] = None,
+    vlm_fn: Optional[Any] = None,
     window_s: float = 10.0,
 ) -> Optional[CardFinding]:
-    """D09 — Nesneyi bir kaba yerleştirme (ASR 'kutuya/kaba koy' veya uzak bırakma + Celil d09 INTERIOR_DIFF)."""
+    """D09 — Nesneyi bir kaba yerleştirme (ASR 'kutuya/kaba koy' veya kap-ağız ziyareti + INTERIOR_DIFF + VLM)."""
     d09_calls = [s for s in stimuli if s.card_id == "D09"]
     if pose_tracks is None or not pose_tracks.has_child:
         if d09_calls:
@@ -2512,10 +3080,22 @@ def evaluate_d09(
         if d10_finding is not None and isinstance(d10_finding.metrics, dict)
         else None
     )
+    excluded_wins: list[tuple[float, float]] = []
     if d08_finding is not None and d08_finding.start_s is not None and d08_finding.end_s is not None:
-        d08_wins = [(d08_finding.start_s - 0.5, d08_finding.end_s)]
+        excluded_wins.append((d08_finding.start_s - 0.5, d08_finding.end_s))
     else:
-        d08_wins = [(s.start_s - 0.5, s.start_s + 8.5) for s in stimuli if s.card_id == "D08"]
+        excluded_wins.extend((s.start_s - 0.5, s.start_s + 8.5) for s in stimuli if s.card_id == "D08")
+    # D05 (oyuncağı yetişkine göstermek için yerden kaldırma — ör. 4d01d4c9 ayıcık), D06 (alkış) ve diğer aktif kart pencereleri kap bırakma değildir!
+    if d05_finding is not None and d05_finding.start_s is not None and d05_finding.end_s is not None:
+        excluded_wins.append((d05_finding.start_s - 1.5, d05_finding.end_s + 1.5))
+    if d06_finding is not None and d06_finding.start_s is not None and d06_finding.end_s is not None:
+        excluded_wins.append((d06_finding.start_s - 0.5, d06_finding.end_s + 0.5))
+    if d10_finding is not None and d10_finding.start_s is not None and d10_finding.end_s is not None:
+        excluded_wins.append((d10_finding.start_s - 1.0, d10_finding.end_s + 1.5))
+    for ef in excluded_findings or []:
+        if ef is not None and ef.code not in ("D09",) and ef.start_s is not None and ef.end_s is not None:
+            pad_e = 1.0 if ef.code in ("D05", "D10") else 0.5
+            excluded_wins.append((ef.start_s - pad_e, ef.end_s + pad_e))
 
     # Yalnız yetişkin bileği aktif hareket ederken (±0,5 sn içinde ≥ 0,25×ölçek yer değişimi)
     # gerçekleşen el-ele teslim temaslarını dışla; kap yanında masada sabit duran yetişkin eli
@@ -2580,7 +3160,7 @@ def evaluate_d09(
 
         for a_i, b_i in celil_d03._runs(flags, pfps, celil_d09.MIN_VISIT_S, 0.45):
             t0, t1 = a_i / pfps, b_i / pfps
-            if any(w0 <= t0 <= w1 or w0 <= t1 <= w1 for w0, w1 in d08_wins):
+            if any(w0 <= t0 <= w1 or w0 <= t1 <= w1 for w0, w1 in excluded_wins):
                 continue
             valid_pts = [pts_xy[j] for j in range(a_i, b_i + 1) if pts_xy[j] is not None]
             if not valid_pts:
@@ -2601,21 +3181,82 @@ def evaluate_d09(
                 "scale": round(med_s, 1),
                 "withdrew": clear_t is not None,
                 "clear_t": round(clear_t, 2) if clear_t is not None else None,
+                "container_box": None,
+                "visit_source": "arm_reach",
             })
 
-    # Grounding DINO kap/kutu kutuları varsa, sözel D09 yönergesi olmayan sahnelerde
-    # yalnızca gerçek bir kabın içine veya yakın kenarına (<= 75 px) düşen ziyaretleri tut.
+    # Grounding DINO kap/kutu kutuları varsa:
+    # 1) Önce Celil common/d09 mouth_zone yaklaşımıyla çocuğun elinin doğrudan kap ağzına girdiği
+    #    (kutunun ön-orta veya yan konumundan bağımsız!) ziyaretleri de topla (a9a039f9 & 9fec33be gibi).
+    # 2) Ardından sözel yönerge yoksa yalnız gerçek kap bölgesine düşen ziyaretleri tut.
     if container_boxes is not None and not d09_calls:
         if not container_boxes:
             raw_visits = []
         else:
-            def _near_container(xy: tuple[float, float], pad: float = 75.0) -> bool:
+            for bx in container_boxes:
+                if len(bx) != 4:
+                    continue
+                x1, y1, x2, y2 = float(bx[0]), float(bx[1]), float(bx[2]), float(bx[3])
+                bh = max(20.0, y2 - y1)
+                mz = (x1 - 28.0, y1 - 0.90 * bh, x2 + 28.0, y2 + 18.0)
+                for side, wr_idx in (("sol", 9), ("sag", 10)):
+                    in_flags: list[bool] = []
+                    for i, k in enumerate(pose_tracks.child):
+                        hit = False
+                        if not active_contact[i] and np.all(np.isfinite(k[[5, 6, 11, 12, wr_idx]])):
+                            wx, wy = float(k[wr_idx, 0]), float(k[wr_idx, 1])
+                            if mz[0] <= wx <= mz[2] and mz[1] <= wy <= mz[3]:
+                                hit = True
+                        in_flags.append(hit)
+                    for a_i, b_i in celil_d03._runs(in_flags, pfps, celil_d09.MIN_VISIT_S, 0.45):
+                        t0, t1 = a_i / pfps, b_i / pfps
+                        if (t1 - t0) > 12.0:
+                            continue
+                        if any(w0 <= t0 <= w1 or w0 <= t1 <= w1 for w0, w1 in excluded_wins):
+                            continue
+                        if any(abs(v["t0"] - t0) < 1.2 and v["side"] == side for v in raw_visits):
+                            continue
+                        scales_seg = [
+                            celil_d06.body_scale(pose_tracks.child[j])
+                            for j in range(a_i, b_i + 1)
+                            if np.all(np.isfinite(pose_tracks.child[j, [5, 6, 11, 12]]))
+                        ]
+                        med_s = float(np.median(scales_seg)) if scales_seg else 60.0
+                        cxy = (0.5 * (x1 + x2), 0.5 * (y1 + y2))
+                        clear_t = None
+                        for j in range(b_i + 1, min(pose_tracks.frame_count, b_i + int(4.5 * pfps))):
+                            wxy = pose_tracks.child[j, wr_idx]
+                            if np.all(np.isfinite(wxy)):
+                                wx, wy = float(wxy[0]), float(wxy[1])
+                                if not (mz[0] <= wx <= mz[2] and mz[1] <= wy <= mz[3]):
+                                    clear_t = j / pfps
+                                    break
+                        raw_visits.append({
+                            "side": side,
+                            "t0": round(t0, 2),
+                            "t1": round(t1, 2),
+                            "xy": (round(cxy[0], 1), round(cxy[1], 1)),
+                            "scale": round(med_s, 1),
+                            "withdrew": clear_t is not None,
+                            "clear_t": round(clear_t, 2) if clear_t is not None else None,
+                            "container_box": [round(x1, 1), round(y1, 1), round(x2, 1), round(y2, 1)],
+                            "visit_source": "mouth_zone",
+                        })
+
+            def _match_container(xy: tuple[float, float], pad: float = 75.0) -> Optional[list[float]]:
                 x, y = xy
                 for bx in container_boxes:
                     if len(bx) == 4 and (bx[0] - pad) <= x <= (bx[2] + pad) and (bx[1] - pad) <= y <= (bx[3] + pad):
-                        return True
-                return False
-            raw_visits = [v for v in raw_visits if _near_container(v["xy"])]
+                        return [round(float(val), 1) for val in bx]
+                return None
+
+            filtered_visits: list[dict[str, Any]] = []
+            for v in raw_visits:
+                cbx = v.get("container_box") or _match_container(v["xy"])
+                if cbx is not None:
+                    v["container_box"] = cbx
+                    filtered_visits.append(v)
+            raw_visits = filtered_visits
 
     # 2) Her ziyaret bölgesinde Celil INTERIOR_DIFF (ziyaret öncesi vs elin kap ağzından çekildiği
     #    ilk açık kare ve 2,5 sn sonrası kalıcılık karesi + tüm sahne sabitliği) ölç
@@ -2638,18 +3279,36 @@ def evaluate_d09(
                         frame_cache[fi] = fr
                     return frame_cache[fi]
 
-                def _patch_from(fr: Optional[np.ndarray], cx: float, cy: float) -> Optional[np.ndarray]:
+                def _patch_from(
+                    fr: Optional[np.ndarray],
+                    cx: float,
+                    cy: float,
+                    cbox: Optional[list[float]] = None,
+                    visit_source: str = "arm_reach",
+                ) -> Optional[np.ndarray]:
                     if fr is None:
                         return None
-                    # Kap ağzı bırakma anında çocuk bileğinin hafif altında kalır (+12 px)
-                    y1, y2 = max(0, int(cy - 28 + 12)), min(h, int(cy + 28 + 12))
-                    x1, x2 = max(0, int(cx - 38)), min(w, int(cx + 38))
+                    # Yalnız mouth_zone ziyaretlerinde tüm kap içini ölç; arm_reach bırakmalarında
+                    # elin bıraktığı ±38 px odaklı yerel yamayı koru (büyük plastik kaplarda seyrelmeyi önler: Elif).
+                    if visit_source == "mouth_zone" and cbox is not None and len(cbox) == 4:
+                        bx1, by1, bx2, by2 = cbox
+                        bw, bh = bx2 - bx1, by2 - by1
+                        x1 = max(0, int(bx1 + 0.08 * bw))
+                        x2 = min(w, int(bx2 - 0.08 * bw))
+                        y1 = max(0, int(by1 + 0.05 * bh))
+                        y2 = min(h, int(by2 - 0.05 * bh))
+                    else:
+                        # Kap ağzı bırakma anında çocuk bileğinin hafif altında kalır (+12 px)
+                        y1, y2 = max(0, int(cy - 28 + 12)), min(h, int(cy + 28 + 12))
+                        x1, x2 = max(0, int(cx - 38)), min(w, int(cx + 38))
                     if x2 - x1 < 20 or y2 - y1 < 16:
                         return None
                     return fr[y1:y2, x1:x2].astype(np.float32)
 
                 for v in raw_visits:
                     cx, cy = v["xy"]
+                    cbox = v.get("container_box")
+                    vsrc = str(v.get("visit_source") or "arm_reach")
                     pre_t = max(0.5, v["t0"] - 1.5)
                     clear_t_val = v.get("clear_t")
                     post_t = min(tracking.duration_s - 0.3, (clear_t_val + 0.5) if clear_t_val is not None else (v["t1"] + 1.5))
@@ -2657,9 +3316,9 @@ def evaluate_d09(
                     f_pre = _get_frame(pre_t)
                     f_post = _get_frame(post_t)
                     f_late = _get_frame(late_t)
-                    p_pre = _patch_from(f_pre, cx, cy)
-                    p_post = _patch_from(f_post, cx, cy)
-                    p_late = _patch_from(f_late, cx, cy)
+                    p_pre = _patch_from(f_pre, cx, cy, cbox, vsrc)
+                    p_post = _patch_from(f_post, cx, cy, cbox, vsrc)
+                    p_late = _patch_from(f_late, cx, cy, cbox, vsrc)
                     v["d_post"] = (
                         round(float(np.mean(np.abs(p_post - p_pre))), 2)
                         if p_pre is not None and p_post is not None and p_pre.shape == p_post.shape
@@ -2740,8 +3399,64 @@ def evaluate_d09(
             metrics=metrics,
         )
 
-    # Yol B: Sessiz / kendiliğinden kaba yerleştirme (aynı sabit kap bölgesine ≥ 2 kalıcı bırakma veya ≥ 1,5 sn sürekli bırakma)
-    cluster = _cluster_d09_visits(raw_visits, min_diff=min_diff)
+    # Yol B: Sessiz / kendiliğinden kaba yerleştirme:
+    # Önce klasik uzanma (arm_reach) ziyaretlerini değerlendir (Elif/Deniz/6. Senaryo korunur);
+    # bulunamazsa yalnız yakın kap-ağzı (mouth_zone) güçlü kontrastlı (≥10.5, ≥2.2×) ziyaretlere düş.
+    arm_visits = [v for v in raw_visits if v.get("visit_source") != "mouth_zone"]
+    cluster = _cluster_d09_visits(arm_visits, min_diff=min_diff)
+    if cluster is None:
+        mz_visits = [
+            v for v in raw_visits
+            if v.get("visit_source") == "mouth_zone"
+            and float(v.get("d_post", -1.0)) >= 10.5
+            and float(v.get("d_late", -1.0)) >= 10.5
+            and (float(v.get("d_post", -1.0)) / max(1.0, float(v.get("glob", 99.0)))) >= 2.2
+        ]
+        cluster = _cluster_d09_visits(mz_visits, min_diff=min_diff)
+    has_vlm = vlm_model is not None or vlm_fn is not None
+
+    def _container_crop_for(v_item: dict[str, Any]) -> tuple[int, int, int, int]:
+        fw, fh = max(1, tracking.video_width), max(1, tracking.video_height)
+        cbx = v_item.get("container_box")
+        if cbx is not None and len(cbx) == 4:
+            bx1, by1, bx2, by2 = cbx
+            bw, bh = max(40.0, bx2 - bx1), max(30.0, by2 - by1)
+            return (
+                max(0, int(bx1 - 0.85 * bw)),
+                max(0, int(by1 - 1.60 * bh)),
+                min(fw, int(bx2 + 0.85 * bw)),
+                min(fh, int(by2 + 0.55 * bh)),
+            )
+        cx, cy = v_item["xy"]
+        return (
+            max(0, int(cx - 150)),
+            max(0, int(cy - 140)),
+            min(fw, int(cx + 150)),
+            min(fh, int(cy + 100)),
+        )
+
+    vlm_meta: Optional[dict[str, Any]] = None
+    if has_vlm and cluster is not None:
+        v0, v_last = cluster[0], cluster[-1]
+        dur_vid = max(1.0, float(tracking.duration_s))
+        pre_t = max(0.3, float(v0["t0"]) - 1.8)
+        mid_t = 0.5 * (float(v0["t0"]) + float(v0["t1"]))
+        clear_v = v_last.get("clear_t")
+        post_t = min(dur_vid - 0.2, (float(clear_v) + 0.6) if clear_v is not None else (float(v_last["t1"]) + 1.5))
+        late_t = min(dur_vid - 0.2, (float(clear_v) + 2.5) if clear_v is not None else (float(v_last["t1"]) + 3.0))
+        v_res = verify_d09_container_drop_vlm(
+            video_path,
+            [round(pre_t, 2), round(mid_t, 2), round(post_t, 2), round(late_t, 2)],
+            _container_crop_for(v0),
+            model_name=vlm_model,
+            base_url=ollama_url,
+            vlm_fn=vlm_fn,
+        )
+        if v_res is not None:
+            vlm_meta = v_res
+            if v_res.get("rejected"):
+                cluster = None
+
     if cluster is None:
         return None
 
@@ -2756,18 +3471,20 @@ def evaluate_d09(
         "drop_center_px": [mean_cx, mean_cy],
         "mean_interior_diff": mean_diff,
         "visit_times_s": [[v["t0"], v["t1"]] for v in cluster],
+        "vlm_container_verification": vlm_meta,
     }
+    vlm_note = " (yerel VLM doğrulamalı)" if (vlm_meta and vlm_meta.get("confirmed")) else ""
     return CardFinding(
         code="D09",
         name="Nesneyi Kaba Yerleştirme",
         status=STATUS_OBSERVED,
         start_s=ev_start,
         end_s=ev_end,
-        confidence=0.74,
+        confidence=0.82 if vlm_note else 0.74,
         explanation=(
             f"Çocuğun {ev_start:.1f}–{ev_end:.1f} sn aralığında sabit bir bırakma bölgesine "
             f"{len(cluster)} kez uzanıp elini çektiği ve kalıcı nesne yerleşimi görünüm farkı oluşturduğu gözlendi "
-            f"(ort. Δ={mean_diff:.1f}; kap sınırı nesne tespitiyle pekiştirilebilir)."
+            f"(ort. Δ={mean_diff:.1f}){vlm_note}."
         ),
         metrics=metrics,
     )

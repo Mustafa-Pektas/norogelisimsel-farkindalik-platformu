@@ -1328,6 +1328,263 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
         self.assertEqual(f7.status, STATUS_OBSERVED)
         self.assertGreaterEqual(f7.start_s, 18.0)
 
+    def test_audio_recovers_short_voiced_name_and_blocks_youtube_hallucinations(self):
+        from types import SimpleNamespace
+        from research.analysis.audio_events import (
+            SpeechStimulus,
+            WordToken,
+            classify_speech_stimuli,
+            filter_whisper_segments,
+            refine_stimuli_onsets,
+        )
+
+        # 1) Temiz konuşmada kısa 3 harfli ad ("Ella." prob=0.33, no_speech=0.02, avg_logprob=-1.05) kabul edilmeli
+        segs = [
+            SimpleNamespace(
+                no_speech_prob=0.02,
+                avg_logprob=-1.05,
+                words=[SimpleNamespace(start=2.3, end=2.65, probability=0.33, word=" Ella.")],
+            ),
+            # YouTube halüsinasyonu ("abone" prob=0.51) isim sayılmamalı
+            SimpleNamespace(
+                no_speech_prob=0.05,
+                avg_logprob=-0.80,
+                words=[SimpleNamespace(start=5.1, end=5.6, probability=0.51, word=" abone")],
+            ),
+            # Düşük logprob gürültüsü (-1.58) elenmeli
+            SimpleNamespace(
+                no_speech_prob=0.08,
+                avg_logprob=-1.58,
+                words=[SimpleNamespace(start=10.0, end=10.4, probability=0.45, word=" Yağmur.")],
+            ),
+        ]
+        toks = filter_whisper_segments(segs, duration_s=30.0)
+        norms = [t.norm for t in toks]
+        self.assertIn("ella", norms)
+        self.assertNotIn("yağmur", norms)
+
+        stim = classify_speech_stimuli(toks)
+        d01_texts = [s.text for s in stim if s.card_id == "D01"]
+        self.assertEqual(d01_texts, ["Ella."])
+
+        # 2) Sessiz PCM üzerinde düşük güvenli (prob<0.55) bilinmeyen D01 adayı call_onset doğrulayamazsa elenmeli
+        silent_pcm = np.zeros(16000 * 6, dtype=np.float32)
+        refined = refine_stimuli_onsets(
+            [SpeechStimulus("D01", 2.3, 2.65, "Ella.", 0.33)],
+            silent_pcm,
+            sr=16000,
+        )
+        self.assertEqual(refined, [])
+
+    def test_vlm_verifier_d06_d07_d08_d09_d10_contracts_and_empty_box_guard(self):
+        from pathlib import Path
+        import tempfile
+        import cv2
+        from research.analysis.vlm_verifier import (
+            verify_d06_adult_clapping_vlm,
+            verify_d07_reciprocal_smile_vlm,
+            verify_d08_handover_vlm,
+            verify_d09_container_drop_vlm,
+            verify_d10_scribble_vlm,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            vpath = Path(td) / "tiny.mp4"
+            wr = cv2.VideoWriter(str(vpath), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (160, 120))
+            fr = np.full((120, 160, 3), 200, dtype=np.uint8)
+            for _ in range(30):
+                wr.write(fr)
+            wr.release()
+
+            # D06: kutu açma sahte alkışı reddedilmeli
+            v6 = verify_d06_adult_clapping_vlm(
+                vpath,
+                [0.2, 0.8, 1.4, 2.0],
+                (0, 0, 160, 120),
+                vlm_fn=lambda j, t: {"adult_clapping": False, "adult_hands_activity": "opening_box", "confidence": 0.92},
+            )
+            self.assertIsNotNone(v6)
+            self.assertFalse(v6["adult_clapping"])
+
+            # D07: yan-profil karşılıklı gülümseme onayı
+            v7 = verify_d07_reciprocal_smile_vlm(
+                vpath,
+                [0.2, 0.8, 1.4, 2.0],
+                (0, 0, 160, 120),
+                vlm_fn=lambda j, t: {
+                    "adult_smiling_at_child": True,
+                    "child_looking_at_adult": True,
+                    "child_smiling_back": True,
+                    "confidence": 0.88,
+                },
+            )
+            self.assertTrue(v7["confirmed"])
+
+            # D08: el-ele teslim onayı
+            v8 = verify_d08_handover_vlm(
+                vpath,
+                [0.2, 0.8, 1.4, 2.0],
+                "Arabayı bana ver",
+                vlm_fn=lambda j, t: {"child_handed_object_to_adult": True, "object_transferred": "car", "confidence": 0.9},
+            )
+            self.assertTrue(v8["confirmed"])
+
+            # D09: summary_en içinde "container is empty" geçen çelişkili VLM yanıtı reddedilmeli
+            v9 = verify_d09_container_drop_vlm(
+                vpath,
+                [0.2, 0.8, 1.4, 2.0],
+                (0, 0, 160, 120),
+                vlm_fn=lambda j, t: {
+                    "action": "placed_object_into_container",
+                    "new_object_inside_after": True,
+                    "confidence": 0.90,
+                    "summary_en": "The teddy bear was lifted. The container is empty in the final frame.",
+                },
+            )
+            self.assertFalse(v9["confirmed"])
+            self.assertTrue(v9["rejected"])
+
+            # D10: oyuncak araba veya kitap sayfası reddedilmeli, karalama onaylanmalı
+            v10_rej = verify_d10_scribble_vlm(
+                vpath,
+                [0.2, 0.8, 1.4, 2.0],
+                (0, 0, 160, 120),
+                vlm_fn=lambda j, t: {
+                    "is_drawing_paper": True,
+                    "drawn_scribble_marks_visible_at_end": False,
+                    "change_cause": "toy_or_car_on_paper",
+                    "confidence": 0.9,
+                },
+            )
+            self.assertTrue(v10_rej["rejected"])
+            v10_ok = verify_d10_scribble_vlm(
+                vpath,
+                [0.2, 0.8, 1.4, 2.0],
+                (0, 0, 160, 120),
+                vlm_fn=lambda j, t: {
+                    "is_drawing_paper": True,
+                    "drawn_scribble_marks_visible_at_end": True,
+                    "change_cause": "crayon_or_pencil_scribble",
+                    "confidence": 0.9,
+                },
+            )
+            self.assertTrue(v10_ok["confirmed"])
+
+    def test_d06_vlm_vetoes_fake_adult_clapping_and_recovers_child_imitation(self):
+        from pathlib import Path
+        import tempfile
+        import cv2
+        from research.analysis.pose_tracker import PoseTrackResult
+
+        fps = 12.0
+        n = int(12.0 * fps)
+        adult = np.full((n, 133, 2), np.nan, dtype=np.float32)
+        child = np.full((n, 133, 2), np.nan, dtype=np.float32)
+        for i in range(n):
+            adult[i, 5], adult[i, 6] = (140, 100), (220, 100)
+            adult[i, 11], adult[i, 12] = (145, 220), (215, 220)
+            adult[i, 7], adult[i, 8] = (130, 155), (230, 155)
+            child[i, 5], child[i, 6] = (440, 160), (490, 160)
+            child[i, 11], child[i, 12] = (445, 240), (485, 240)
+            child[i, 7], child[i, 8] = (430, 200), (500, 200)
+            child[i, 9], child[i, 10] = (450, 235), (480, 235)
+            # Yetişkin 1.0–2.4 sn arasında el çırpıyor gibi görünür (salınım)
+            t = i / fps
+            if 1.0 <= t <= 2.4:
+                d = 35.0 if (i % 4 < 2) else 6.0
+                adult[i, 9], adult[i, 10] = (180 - d, 145), (180 + d, 145)
+            else:
+                adult[i, 9], adult[i, 10] = (145, 215), (215, 215)
+
+        pt = PoseTrackResult(fps=fps, sample_fps=fps, frame_count=n, child=child, adults=[adult], adult_anchors_x=[0.28])
+        c_obs = [FaceObservation(i, i / 4.0, (0.65, 0.28, 0.78, 0.45), 40.0) for i in range(48)]
+        ch_t = PersonTrack("child", "child", (0.65, 0.28, 0.78, 0.45), c_obs, 48)
+        tr = SceneTrackingResult("ok", "t", 640, 360, fps, 12.0, 4.0, 48, ch_t, [], [ch_t])
+
+        with tempfile.TemporaryDirectory() as td:
+            vpath = Path(td) / "d06.mp4"
+            wr = cv2.VideoWriter(str(vpath), cv2.VideoWriter_fourcc(*"mp4v"), 12.0, (640, 360))
+            fr = np.full((360, 640, 3), 180, dtype=np.uint8)
+            for _ in range(n):
+                wr.write(fr)
+            wr.release()
+
+            # 1) VLM yetişkinin el çırpmadığını (kutu açma) söylerse sahte Kırmızı yerine None dönmeli!
+            vetoed = evaluate_d06(
+                tr,
+                pt,
+                video_path=vpath,
+                vlm_adult_fn=lambda j, t: {"adult_clapping": False, "adult_hands_activity": "opening_box", "confidence": 0.9},
+            )
+            self.assertIsNone(vetoed)
+
+            # 2) VLM hem yetişkin hem çocuk el çırpmasını doğrularsa observed dönmeli!
+            recovered = evaluate_d06(
+                tr,
+                pt,
+                video_path=vpath,
+                vlm_adult_fn=lambda j, t: {"adult_clapping": True, "adult_hands_activity": "clapping", "confidence": 0.95},
+                vlm_child_fn=lambda j, t: {"child_clapping": True, "child_hands_activity": "clapping", "confidence": 0.92},
+            )
+            self.assertIsNotNone(recovered)
+            self.assertEqual(recovered.status, STATUS_OBSERVED)
+
+    def test_d10_child_visit_filter_and_final_continuous_run_onset(self):
+        from pathlib import Path
+        import tempfile
+        import cv2
+        from research.analysis.pose_tracker import PoseTrackResult
+
+        fps = 4.0
+        dur = 20.0
+        n = int(fps * dur)
+        # 640x360 karede iki beyaz dikdörtgen: solda anne kitabı (40..130, 220..265), ortada gerçek kâğıt (270..400, 285..335)
+        with tempfile.TemporaryDirectory() as td:
+            vpath = Path(td) / "d10_book_vs_paper.mp4"
+            wr = cv2.VideoWriter(str(vpath), cv2.VideoWriter_fourcc(*"mp4v"), fps, (640, 360))
+            for i in range(n):
+                t = i / fps
+                fr = np.full((360, 640, 3), (90, 110, 120), dtype=np.uint8)
+                # Anne kitabı (t>=4s'de sayfa çevrilmiş gibi renk değişir)
+                book_col = (245, 245, 245) if t < 4.0 else (120, 120, 200)
+                cv2.rectangle(fr, (40, 220), (130, 265), book_col, -1)
+                # Gerçek beyaz kâğıt: t=5..7s'de geçici araba geçer, sonra temizlenir, t>=14s'de kalıcı kırmızı karalama!
+                cv2.rectangle(fr, (270, 285), (400, 335), (248, 248, 248), -1)
+                if 5.0 <= t <= 7.0:
+                    cv2.rectangle(fr, (295, 295), (345, 325), (200, 80, 40), -1)
+                if t >= 14.0:
+                    cv2.line(fr, (290, 300), (370, 325), (30, 30, 220), 6)
+                    cv2.line(fr, (295, 322), (375, 298), (30, 30, 220), 6)
+                wr.write(fr)
+            wr.release()
+
+            # Çocuk bileği YALNIZCA ortadaki gerçek kâğıda (x=330, y=310) t=13..19s arasında yaklaşıyor (anne kitabına hiç gitmiyor!)
+            child_p = np.full((n, 133, 2), np.nan, dtype=np.float32)
+            for i in range(n):
+                t = i / fps
+                child_p[i, 5], child_p[i, 6] = (300, 160), (360, 160)
+                child_p[i, 11], child_p[i, 12] = (305, 230), (355, 230)
+                if 13.0 <= t <= 19.0:
+                    child_p[i, 9], child_p[i, 10] = (325, 308), (340, 312)
+                else:
+                    child_p[i, 9], child_p[i, 10] = (320, 210), (345, 210)
+            pt = PoseTrackResult(fps=fps, sample_fps=fps, frame_count=n, child=child_p, adults=[], adult_anchors_x=[])
+            ch = PersonTrack("child", "child", (0.45, 0.25, 0.56, 0.40), [], n)
+            tr = SceneTrackingResult("ok", "t", 640, 360, fps, dur, fps, n, ch, [], [ch])
+
+            f10 = evaluate_d10(
+                vpath,
+                tr,
+                pose_tracks=pt,
+                paper_boxes_gdino=[[268.0, 283.0, 402.0, 337.0]],
+                sample_interval_s=1.0,
+            )
+            self.assertIsNotNone(f10)
+            self.assertEqual(f10.status, STATUS_OBSERVED)
+            # Anne kitabı (4s) ve geçici araba (5-7s) atlanıp gerçek karalama başlangıcı (>=12.5s) bulunmalı!
+            self.assertGreaterEqual(f10.start_s, 12.5)
+            self.assertGreater(f10.metrics["paper_box_px"][0], 200)
+
 
 if __name__ == "__main__":
     unittest.main()

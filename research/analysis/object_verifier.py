@@ -237,7 +237,7 @@ def _box_center(box: list[float]) -> tuple[float, float]:
     return (0.5 * (box[0] + box[2]), 0.5 * (box[1] + box[3]))
 
 
-def detect_container_boxes(
+def detect_scene_anchors(
     video_path: str | Path,
     duration_s: float,
     fps: float,
@@ -245,11 +245,11 @@ def detect_container_boxes(
     device: str = "auto",
     model_name: str = DEFAULT_GDINO_MODEL,
     hf_cache_dir: Optional[str | Path] = None,
-    threshold: float = 0.28,
-) -> Optional[list[list[float]]]:
-    """D09 kap/kutu adaylarını fiziksel olarak doğrulamak için 2 temsili karede kap kutularını çıkarır.
+    release_after: bool = True,
+) -> Optional[dict[str, list[list[float]]]]:
+    """Tek Grounding DINO yüklemesiyle sahnedeki kap (D09), beyaz kâğıt (D10) ve sembolik oyun (D04) kutularını çıkarır.
 
-    Grounding DINO kapalı veya mevcut değilse `None` döner (mevcut CPU/test davranışı korunur).
+    Grounding DINO kapalı veya mevcut değilse `None` döner (CPU/birim test davranışı bozulmaz).
     """
     if device == "off":
         return None
@@ -275,37 +275,121 @@ def detect_container_boxes(
         return None
 
     dur = max(0.5, float(duration_s))
-    sample_ts = [round(dur * 0.25, 3), round(dur * 0.75, 3)]
+    sample_ts = [round(dur * 0.20, 3), round(dur * 0.72, 3)]
     frames_map = _read_frames_at_times(video_path, sample_ts, fps)
     imgs = [frames_map[t] for t in sample_ts if t in frames_map]
     if not imgs:
         return None
 
-    prompt = "a box. a cardboard box. a plastic bin. a basket. a container."
-    boxes: list[list[float]] = []
+    def _dedup_boxes(boxes: list[list[float]], iou_thr: float = 0.55) -> list[list[float]]:
+        out: list[list[float]] = []
+        for b in boxes:
+            dup = False
+            for p in out:
+                ix1, iy1 = max(b[0], p[0]), max(b[1], p[1])
+                ix2, iy2 = min(b[2], p[2]), min(b[3], p[3])
+                inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+                a1 = max(1.0, (b[2] - b[0]) * (b[3] - b[1]))
+                a2 = max(1.0, (p[2] - p[0]) * (p[3] - p[1]))
+                if inter / max(1.0, a1 + a2 - inter) >= iou_thr:
+                    dup = True
+                    break
+            if not dup:
+                out.append(b)
+        return out
+
+    containers: list[list[float]] = []
+    papers: list[list[float]] = []
+    symbolic_props: list[list[float]] = []
     try:
-        dets = _detect_batch(torch_mod, model, proc, resolved_device, imgs, prompt, threshold=threshold)
-        for im, items in zip(imgs, dets):
+        c_prompt = "a wooden box. a wooden tray. a cardboard box. a plastic bin. a basket. a container."
+        c_dets = _detect_batch(torch_mod, model, proc, resolved_device, imgs, c_prompt, threshold=0.25)
+        for im, items in zip(imgs, c_dets):
             fh, fw = im.shape[:2]
-            min_w = max(75.0, 0.11 * fw)
+            min_w = max(65.0, 0.08 * fw)
             for it in items:
                 bx = it.get("box")
-                if not bx or len(bx) != 4:
+                lbl = str(it.get("label") or "").lower()
+                if not bx or len(bx) != 4 or not lbl or lbl in ("a", "an"):
+                    continue
+                bw = float(bx[2]) - float(bx[0])
+                bh = float(bx[3]) - float(bx[1])
+                by2 = float(bx[3])
+                # Küçük oyuncak fincanları (< %8 kare genişliği), dev arka plan kutularını (> %45 kare) ve üst rafı (y2 < %45) dışla
+                if min_w <= bw <= 0.45 * fw and bh >= 24.0 and by2 >= 0.45 * fh:
+                    containers.append([round(float(v), 1) for v in bx])
+
+        p_prompt = "a sheet of white paper. a blank white paper."
+        p_dets = _detect_batch(torch_mod, model, proc, resolved_device, [imgs[0]], p_prompt, threshold=0.26)
+        for im, items in zip([imgs[0]], p_dets):
+            fh, fw = im.shape[:2]
+            for it in items:
+                bx = it.get("box")
+                lbl = str(it.get("label") or "").lower()
+                if not bx or len(bx) != 4 or not lbl:
+                    continue
+                bw = float(bx[2]) - float(bx[0])
+                bh = float(bx[3]) - float(bx[1])
+                by2 = float(bx[3])
+                aspect = bw / max(1.0, bh)
+                if bw >= 0.06 * fw and bw <= 0.40 * fw and bh >= 16.0 and by2 >= 0.55 * fh and 1.15 <= aspect <= 8.0:
+                    papers.append([round(float(v), 1) for v in bx])
+
+        s_prompt = "a baby doll. a toy cup. a toy bottle. a toy spoon. a toy phone."
+        s_dets = _detect_batch(torch_mod, model, proc, resolved_device, [imgs[0]], s_prompt, threshold=0.28)
+        for im, items in zip([imgs[0]], s_dets):
+            fh, fw = im.shape[:2]
+            for it in items:
+                bx = it.get("box")
+                lbl = str(it.get("label") or "").lower()
+                if not bx or len(bx) != 4 or not lbl or lbl in ("a", "an"):
                     continue
                 bw = float(bx[2]) - float(bx[0])
                 by2 = float(bx[3])
-                # Küçük oyuncak fincanları (< %11 kare genişliği) ve üst duvardaki raf kutularını (y2 < %45) dışla
-                if bw >= min_w and by2 >= 0.45 * fh:
-                    boxes.append([float(v) for v in bx])
+                if 18.0 <= bw <= 0.35 * fw and by2 >= 0.40 * fh:
+                    symbolic_props.append([round(float(v), 1) for v in bx])
     finally:
-        if resolved_device == "cuda":
+        if release_after and resolved_device == "cuda":
             try:
                 total_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
                 if total_gb <= 8.5:
                     release_gdino_cuda()
             except Exception:
                 pass
-    return boxes
+
+    return {
+        "containers": _dedup_boxes(containers),
+        "papers": _dedup_boxes(papers),
+        "symbolic_props": _dedup_boxes(symbolic_props),
+    }
+
+
+def detect_container_boxes(
+    video_path: str | Path,
+    duration_s: float,
+    fps: float,
+    *,
+    device: str = "auto",
+    model_name: str = DEFAULT_GDINO_MODEL,
+    hf_cache_dir: Optional[str | Path] = None,
+    threshold: float = 0.25,
+) -> Optional[list[list[float]]]:
+    """D09 kap/kutu adaylarını fiziksel olarak doğrulamak için 2 temsili karede kap kutularını çıkarır.
+
+    Grounding DINO kapalı veya mevcut değilse `None` döner (mevcut CPU/test davranışı korunur).
+    """
+    anchors = detect_scene_anchors(
+        video_path,
+        duration_s,
+        fps,
+        device=device,
+        model_name=model_name,
+        hf_cache_dir=hf_cache_dir,
+        release_after=True,
+    )
+    if anchors is None:
+        return None
+    return anchors["containers"]
 
 
 def verify_objects_for_findings(

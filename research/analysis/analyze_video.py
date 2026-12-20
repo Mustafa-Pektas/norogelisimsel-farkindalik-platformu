@@ -42,9 +42,10 @@ from research.analysis.evaluators import (
 )
 from research.analysis.gaze_tracker import extract_gaze_tracks, release_page_cuda
 from research.analysis.headpose_recovery import release_repnet_cuda
-from research.analysis.object_verifier import detect_container_boxes, verify_objects_for_findings
+from research.analysis.object_verifier import detect_scene_anchors, verify_objects_for_findings
 from research.analysis.person_tracker import track_scene_faces
 from research.analysis.pose_tracker import extract_pose_tracks
+from research.analysis.vlm_verifier import resolve_local_vlm, unload_local_vlm
 from research.analysis.video_validator import (
     DEFAULT_MAX_DURATION_S,
     check_observation_relevance,
@@ -234,6 +235,25 @@ def run_autonomous_analysis(
                     d01_speaker = sp
             except Exception:
                 pass
+
+    d01_res = evaluate_d01(
+        tracking,
+        stimuli,
+        video_path=video_path,
+        recovery_device=gaze_device,
+        pose_tracks=pose_tracks,
+        speaker_info=d01_speaker,
+        speaker_by_call=d01_speaker_by_call,
+        gaze_tracks=gaze_tracks,
+    )
+    d02_res = evaluate_d02(
+        tracking,
+        stimuli,
+        video_path=video_path,
+        recovery_device=gaze_device,
+        pose_tracks=pose_tracks,
+        gaze_tracks=gaze_tracks,
+    )
     d03_res = evaluate_d03(
         tracking,
         pose_tracks,
@@ -242,84 +262,105 @@ def run_autonomous_analysis(
         hand_model_path=hand_model_path,
         gaze_tracks=gaze_tracks,
     )
-    d08_res = evaluate_d08(video_path, tracking, stimuli, pose_tracks=pose_tracks)
-    d10_res = evaluate_d10(video_path, tracking)
-    for cand in (
-        evaluate_d01(
+    d05_res = evaluate_d05(tracking, pose_tracks, stimuli, d03_finding=d03_res, gaze_tracks=gaze_tracks)
+    for cand in (d01_res, d02_res, d03_res, d05_res):
+        if cand is not None:
+            findings.append(cand)
+
+    # 6-8 GB VRAM'li dizüstü GPU'larda Grounding DINO ve Ollama VLM'e yer aç (PaGE + 6DRepNet360 serbest)
+    release_page_cuda()
+    release_repnet_cuda()
+
+    # Tek Grounding DINO geçişiyle kap (D09), beyaz kâğıt (D10) ve sembolik oyun (D04) kutularını çıkar
+    scene_anchors = detect_scene_anchors(
+        video_path,
+        tracking.duration_s,
+        tracking.fps,
+        device=object_device,
+        release_after=True,
+    )
+    d09_containers = scene_anchors["containers"] if scene_anchors is not None else None
+    d10_papers = scene_anchors["papers"] if scene_anchors is not None else None
+    d04_props = scene_anchors["symbolic_props"] if scene_anchors is not None else None
+
+    # Yerel açık-ağırlıklı VLM'yi (qwen3-vl:4b / qwen2.5vl:3b) video boyunca TEK oturumda sıcak tut,
+    # iş bitiminde VRAM'den tek seferde boşalt (keep_alive: 0).
+    active_vlm_model = resolve_local_vlm(vlm_backend)
+
+    d04_vlm_s = 0.0
+    d04_vlm_summary: dict[str, Any] = {"status": "off", "candidates_checked": 0}
+    try:
+        d08_res = evaluate_d08(
+            video_path,
             tracking,
             stimuli,
-            video_path=video_path,
-            recovery_device=gaze_device,
             pose_tracks=pose_tracks,
-            speaker_info=d01_speaker,
-            speaker_by_call=d01_speaker_by_call,
-            gaze_tracks=gaze_tracks,
-        ),
-        evaluate_d02(
+            vlm_model=active_vlm_model,
+        )
+        d10_res = evaluate_d10(
+            video_path,
             tracking,
-            stimuli,
-            video_path=video_path,
-            recovery_device=gaze_device,
             pose_tracks=pose_tracks,
-            gaze_tracks=gaze_tracks,
-        ),
-        d03_res,
-        evaluate_d05(tracking, pose_tracks, stimuli, d03_finding=d03_res, gaze_tracks=gaze_tracks),
-        evaluate_d06(
+            paper_boxes_gdino=d10_papers,
+            vlm_model=active_vlm_model,
+        )
+        d06_res = evaluate_d06(
             tracking,
             pose_tracks,
             video_path=video_path,
             pose_model_path=pose_model_path,
             speech_words=speech.get("words", []),
-        ),
-        evaluate_d07(tracking, stimuli=stimuli, gaze_tracks=gaze_tracks),
-        d08_res,
-        d10_res,
-    ):
-        if cand is not None:
-            findings.append(cand)
-    eval_s = time.perf_counter() - t_eval0
+            vlm_model=active_vlm_model,
+        )
+        d07_res = evaluate_d07(
+            tracking,
+            stimuli=stimuli,
+            gaze_tracks=gaze_tracks,
+            pose_tracks=pose_tracks,
+            video_path=video_path,
+            vlm_model=active_vlm_model,
+        )
+        for cand in (d06_res, d07_res, d08_res, d10_res):
+            if cand is not None:
+                findings.append(cand)
 
-    # 6-8 GB VRAM'li dizüstü GPU'larda Grounding DINO ve Ollama VLM'e yer aç
-    release_page_cuda()
-    release_repnet_cuda()
-
-    # D09 (Nesneyi Kaba Yerleştirme): Grounding DINO açıksa kap/kutu konumlarına kilitleyerek
-    # kaba ait olmayan rastgele oyuncak/fincan dokunuşlarını (ör. D04 hayali oyun anı) dışla.
-    d09_containers = detect_container_boxes(
-        video_path,
-        tracking.duration_s,
-        tracking.fps,
-        device=object_device,
-    )
-    d09_res = evaluate_d09(
-        video_path,
-        tracking,
-        stimuli,
-        pose_tracks=pose_tracks,
-        d08_finding=d08_res,
-        d10_finding=d10_res,
-        container_boxes=d09_containers,
-    )
-    if d09_res is not None:
-        findings.append(d09_res)
+        d09_res = evaluate_d09(
+            video_path,
+            tracking,
+            stimuli,
+            pose_tracks=pose_tracks,
+            d05_finding=d05_res,
+            d06_finding=d06_res,
+            d08_finding=d08_res,
+            d10_finding=d10_res,
+            excluded_findings=findings,
+            container_boxes=d09_containers,
+            vlm_model=active_vlm_model,
+        )
+        if d09_res is not None:
+            findings.append(d09_res)
         findings.sort(key=lambda x: x.code)
+        eval_s = time.perf_counter() - t_eval0
 
-    # D04 (Hayali Oyun — 10. kart): İki aşamalı yerel açık-ağırlıklı VLM (yalnız kurulu yerel vision modeli varsa)
-    t_vlm0 = time.perf_counter()
-    d04_finding, d04_vlm_summary = evaluate_d04_vlm(
-        video_path,
-        tracking,
-        pose_tracks,
-        stimuli,
-        findings,
-        speech_words=speech.get("words", []),
-        vlm_backend=vlm_backend,
-    )
-    d04_vlm_s = time.perf_counter() - t_vlm0
-    if d04_finding is not None:
-        findings.append(d04_finding)
-        findings.sort(key=lambda x: x.code)
+        # D04 (Hayali Oyun — 10. kart): İki aşamalı yerel açık-ağırlıklı VLM (tek sıcak oturumda)
+        t_vlm0 = time.perf_counter()
+        d04_finding, d04_vlm_summary = evaluate_d04_vlm(
+            video_path,
+            tracking,
+            pose_tracks,
+            stimuli,
+            findings,
+            speech_words=speech.get("words", []),
+            vlm_backend=vlm_backend,
+            ollama_model=active_vlm_model,
+            unload_after=False,
+        )
+        d04_vlm_s = time.perf_counter() - t_vlm0
+        if d04_finding is not None:
+            findings.append(d04_finding)
+            findings.sort(key=lambda x: x.code)
+    finally:
+        unload_local_vlm(active_vlm_model)
 
     # Pencereli açık-sözlük nesne doğrulaması (Celil Grounding DINO tiny — yalnızca D05/D08/D09/D10 varsa çalışır)
     t_obj0 = time.perf_counter()

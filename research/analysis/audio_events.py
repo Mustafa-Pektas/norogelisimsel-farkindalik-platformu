@@ -48,6 +48,10 @@ NON_NAME_TOKENS = (
         "burada", "orada", "işte", "iste", "ne", "bu", "şu", "su", "o", "çok", "cok",
         "bir", "iki", "üç", "uc", "anne", "baba", "abla", "abi", "teyze", "anneanne",
         "arabayı", "araba", "kalemi", "kalem", "blokları", "blok", "topu", "top", "küp", "kup",
+        # Whisper sessiz/YouTube eğitim verisi halüsinasyon kelimeleri
+        "abone", "izlediğiniz", "izlediginiz", "teşekkürler", "tesekkurler",
+        "altyazı", "altyazi", "beğenmeyi", "begenmeyi", "kanalıma", "kanalima",
+        "müzik", "muzik", "hoşçakal", "hoscakal", "hoşçakalın", "hoscakalin",
     }
 )
 
@@ -65,6 +69,8 @@ class WordToken:
     start_s: float
     end_s: float
     probability: float
+    no_speech_prob: float = 0.0
+    avg_logprob: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -73,6 +79,8 @@ class WordToken:
             "start_s": round(self.start_s, 3),
             "end_s": round(self.end_s, 3),
             "probability": round(self.probability, 3),
+            "no_speech_prob": round(self.no_speech_prob, 3),
+            "avg_logprob": round(self.avg_logprob, 3),
         }
 
 
@@ -140,9 +148,23 @@ def filter_whisper_segments(
                 continue
             if duration_s is not None and start > duration_s + 0.25:
                 continue
-            if prob < 0.35:
+            # Çok temiz konuşma segmentlerinde (no_speech <= 0.15, avg_logprob >= -1.30)
+            # kısa 3 harfli özel adların ("Ela" -> "Ella.", "Ada" -> "Adı.") yazım kararsızlığı
+            # nedeniyle prob 0.30-0.35 bandına düşebildiği için eşiği 0.30'a indir.
+            min_word_prob = 0.30 if (no_speech <= 0.15 and avg_logprob >= -1.30) else 0.35
+            if prob < min_word_prob:
                 continue
-            tokens.append(WordToken(word=raw, norm=norm, start_s=start, end_s=end, probability=prob))
+            tokens.append(
+                WordToken(
+                    word=raw,
+                    norm=norm,
+                    start_s=start,
+                    end_s=end,
+                    probability=prob,
+                    no_speech_prob=float(no_speech),
+                    avg_logprob=float(avg_logprob),
+                )
+            )
     tokens.sort(key=lambda t: t.start_s)
     return tokens
 
@@ -204,10 +226,18 @@ def classify_speech_stimuli(
             )
             if len(utt) >= 2:
                 first = utt[0]
+                clean_short_call = (
+                    first.norm not in NON_NAME_TOKENS
+                    and len(first.norm) >= 3
+                    and (
+                        first.probability >= 0.70
+                        or (first.probability >= 0.42 and first.no_speech_prob <= 0.15 and first.avg_logprob >= -1.30)
+                    )
+                )
                 if first is not bak_tok and (
                     (target_name_norm and first.norm == target_name_norm)
                     or first.norm in COMMON_CHILD_NAMES
-                    or (first.norm not in NON_NAME_TOKENS and len(first.norm) >= 3 and first.probability >= 0.70)
+                    or clean_short_call
                 ):
                     stimuli.append(
                         SpeechStimulus(
@@ -250,7 +280,16 @@ def classify_speech_stimuli(
             )
         elif len(utt) == 1:
             t = utt[0]
-            if t.norm not in NON_NAME_TOKENS and len(t.norm) >= 3 and t.probability >= 0.65:
+            strong_isolated = t.probability >= 0.65
+            # Kısa / nadir 3+ harfli özel adlar ("Ela" -> "Ella.", "Ada" -> "Adı."):
+            # Segment kesin konuşmaysa (no_speech <= 0.15, avg_logprob >= -1.25) kabul et;
+            # ardından refine_stimuli_onsets içinde 70-600 Hz gerçek ses perdesi ile doğrulanır.
+            voiced_name_candidate = (
+                t.probability >= 0.30
+                and t.no_speech_prob <= 0.15
+                and t.avg_logprob >= -1.25
+            )
+            if t.norm not in NON_NAME_TOKENS and len(t.norm) >= 3 and (strong_isolated or voiced_name_candidate):
                 stimuli.append(
                     SpeechStimulus(
                         card_id="D01",
@@ -319,6 +358,14 @@ def refine_stimuli_onsets(
                 )
             )
         else:
+            # Düşük kelime olasılıklı (<0.55) ve bilinen isim listesinde olmayan D01 adayı
+            # 70-600 Hz gerçek insan sesi başlangıcıyla doğrulanamadıysa sessizlik halüsinasyonu sayıp ele.
+            if (
+                s.card_id == "D01"
+                and s.confidence < 0.55
+                and normalize_tr(s.text) not in COMMON_CHILD_NAMES
+            ):
+                continue
             refined.append(
                 SpeechStimulus(
                     card_id=s.card_id,
@@ -622,7 +669,7 @@ def extract_speech_events(
                 "threshold": 0.15,
                 "min_speech_duration_ms": 80,
                 "min_silence_duration_ms": 400,
-                "speech_pad_ms": 200,
+                "speech_pad_ms": 300,
             },
         )
         toks = filter_whisper_segments(segments, duration_s=duration_s)

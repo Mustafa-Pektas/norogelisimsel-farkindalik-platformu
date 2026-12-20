@@ -64,6 +64,8 @@ NON_PRETEND_ACTION_TYPES = {
 OLLAMA_VISION_PREFIXES = (
     "qwen2.5vl",
     "qwen2.5-vl",
+    "qwen3-vl:4b-instruct",
+    "qwen3-vl:8b-instruct",
     "qwen2-vl",
     "gemma3",
     "minicpm-v",
@@ -73,6 +75,7 @@ OLLAMA_VISION_PREFIXES = (
     "moondream",
     "pixtral",
     "bakllava",
+    "qwen3-vl",
 )
 
 DIAGNOSTIC_BANNED_RE = re.compile(
@@ -200,6 +203,7 @@ def propose_d04_candidate_windows(
     existing_findings: list[Any],
     *,
     speech_words: Optional[list[dict[str, Any]]] = None,
+    symbolic_prop_boxes: Optional[list[list[float]]] = None,
     max_windows: int = 5,
     window_s: float = 7.0,
 ) -> list[dict[str, Any]]:
@@ -321,7 +325,22 @@ def propose_d04_candidate_windows(
                         edge_margin = min(mid_t - g_lo, g_hi - mid_t)
                         center_bonus = 0.88 + 0.12 * max(0.0, min(1.0, edge_margin / 5.0))
 
-                        total_score = sp_score * elev_score * prox_score * focus_score * center_bonus
+                        # Grounding DINO sembolik oyun nesnesi (bebek/fincan/biberon/kaşık/telefon) yakınlığı bonusu
+                        prop_bonus = 1.0
+                        if symbolic_prop_boxes:
+                            near_hits = 0
+                            for row in seg_c:
+                                for hi in (9, 10):
+                                    if np.all(np.isfinite(row[hi])):
+                                        wx, wy = float(row[hi, 0]), float(row[hi, 1])
+                                        for pb in symbolic_prop_boxes:
+                                            if len(pb) == 4 and (pb[0] - 55.0) <= wx <= (pb[2] + 55.0) and (pb[1] - 55.0) <= wy <= (pb[3] + 55.0):
+                                                near_hits += 1
+                                                break
+                            if near_hits >= 3:
+                                prop_bonus = 1.45
+
+                        total_score = sp_score * elev_score * prox_score * focus_score * center_bonus * prop_bonus
                         scored_by_gap.setdefault(g_idx, []).append((total_score, a, b))
             t += step_s
 
@@ -450,27 +469,41 @@ def _call_ollama_vision(
         "First list only the actual visible toys/objects in visible_objects and what is in the child's hand in held_object. "
         "Then classify interaction_type objectively as JSON only."
     )
+    # Qwen3-VL akıl yürütme (thinking) tokenları num_predict'ten düştüğü için JSON kesilmesini önle;
+    # llama.cpp multimodal KV-önbellek bozulmasında otomatik boşaltıp 1 kez yeniden dener.
+    pred_tokens = 1024 if model_name.lower().startswith("qwen3") else 420
     payload = {
         "model": model_name,
         "stream": False,
         "format": "json",
         "keep_alive": "5m",
-        "options": {"temperature": 0.0, "num_predict": 420, "num_ctx": 4096},
+        "options": {"temperature": 0.0, "num_predict": pred_tokens, "num_ctx": 4096},
         "messages": [
             {"role": "system", "content": D04_SYSTEM_PROMPT},
             {"role": "user", "content": user_msg, "images": b64_imgs},
         ],
     }
-    req = urllib.request.Request(
-        f"{url}/api/chat",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-        raw = json.loads(resp.read().decode("utf-8"))
-    content = str(((raw.get("message") or {}).get("content")) or "").strip()
-    return _parse_json_object(content)
+    body = json.dumps(payload).encode("utf-8")
+    for attempt in range(2):
+        req = urllib.request.Request(
+            f"{url}/api/chat",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+            content = str(((raw.get("message") or {}).get("content")) or "").strip()
+            parsed = _parse_json_object(content)
+            if parsed is not None:
+                return parsed
+        except Exception:
+            if attempt == 1:
+                raise
+        if attempt == 0:
+            _unload_ollama_model(model_name, base_url=url)
+    return None
 
 
 def _unload_ollama_model(
@@ -693,9 +726,11 @@ def evaluate_d04_vlm(
     existing_findings: list[Any],
     *,
     speech_words: Optional[list[dict[str, Any]]] = None,
+    symbolic_prop_boxes: Optional[list[list[float]]] = None,
     vlm_backend: str = "auto",
     ollama_url: Optional[str] = None,
     ollama_model: Optional[str] = None,
+    unload_after: bool = True,
     vlm_fn: Optional[Callable[[list[bytes], list[float]], Optional[dict[str, Any]]]] = None,
 ) -> tuple[Optional[Any], dict[str, Any]]:
     """D04 Hayali Oyun iki aşamalı yerel VLM değerlendirmesini yürütür.
@@ -708,7 +743,12 @@ def evaluate_d04_vlm(
         return None, {"status": "off", "candidates_checked": 0}
 
     candidates = propose_d04_candidate_windows(
-        tracking, pose_tracks, stimuli, existing_findings, speech_words=speech_words
+        tracking,
+        pose_tracks,
+        stimuli,
+        existing_findings,
+        speech_words=speech_words,
+        symbolic_prop_boxes=symbolic_prop_boxes,
     )
     if not candidates:
         return None, {"status": "skipped", "reason": "no_candidate_windows", "candidates_checked": 0}
@@ -770,7 +810,7 @@ def evaluate_d04_vlm(
                 if best_outcome["status"] == "observed" and act_best in strong_actions:
                     break
     finally:
-        if used_ollama_model and checked > 0:
+        if unload_after and used_ollama_model and checked > 0:
             _unload_ollama_model(used_ollama_model, base_url=ollama_url)
 
     if best_outcome is None:
