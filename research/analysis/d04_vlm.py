@@ -24,6 +24,7 @@ import os
 import re
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -92,10 +93,11 @@ D04_SYSTEM_PROMPT = (
     "- self_drinking: child brings an empty toy cup/mug to their own mouth as if drinking.\n"
     "- pretend_phone: child holds a toy phone/object to their ear as if talking.\n"
     "- pretend_caring: child actively rocks or puts a baby doll to sleep (simply sitting and holding a plush toy on the lap is functional_manipulation).\n"
-    "- functional_manipulation: pushing a toy car, stacking blocks/rings, placing blocks in a box, drawing on paper with a crayon, or simply holding a toy on the lap WITHOUT pretend feeding/drinking/phoning.\n"
+    "- functional_manipulation: pushing a toy car, stacking blocks/rings, placing blocks in a box, drawing on paper with a crayon, or simply sitting and holding a plush toy/bunny on the lap while cups/bottles sit UNTOUCHED on the floor/table.\n"
     "- none: child is sitting, looking around, clapping, or hands are idle.\n"
     "- unclear: objects or hand action are occluded or too blurry to tell.\n"
     "IMPORTANT: Do NOT guess pretend play if only a toy car, blocks, or paper/crayon are present. "
+    "CRITICAL: Only output pretend_feeding or self_drinking if the cup/spoon/bottle is ACTUALLY HELD IN THE CHILD'S HAND and actively moved/tilted toward a doll's or child's mouth across the frames! If the cups remain sitting untouched on the floor/table and the child merely holds a stuffed toy on their lap, set held_object='stuffed_toy' and interaction_type='functional_manipulation'.\n"
     "List ONLY 1-4 objects actually visible in the scene. "
     "Only output a pretend_* type if you clearly see BOTH a symbolic prop AND the pretend gesture in at least 2 frames.\n"
     "Return ONLY valid JSON with exact keys:\n"
@@ -169,16 +171,25 @@ def _child_play_crop_box(
     w: int,
     h: int,
 ) -> tuple[int, int, int, int]:
-    """Çocuk + önündeki masa/halı oyun alanını kapsayan geniş kırpım kutusu (küçük fincan/bebek görünürlüğü için)."""
-    cx, cy = 0.5 * w, 0.55 * h
-    side_w, side_h = int(0.55 * w), int(0.65 * h)
+    """Çocuk + önündeki ve yanındaki masa/halı oyun alanını kapsayan kırpım kutusu.
+
+    Çocuğun uzandığı bilek konumlarını da kapsayarak halı/masa kenarındaki peluş/bebek
+    veya fincanın kırpım kenarında kesilmesini önler.
+    """
+    cx, cy = 0.5 * w, 0.62 * h
+    side_w, side_h = int(0.62 * w), int(0.60 * h)
+    child_top_y = int(0.32 * h)
     if tracking.child_track is not None:
         bx1, by1, bx2, by2 = tracking.child_track.anchor_bbox
         cx = 0.5 * (bx1 + bx2) * w
-        cy = min(0.72 * h, (by2 + 0.14) * h)
-        bw = max(0.12 * w, (bx2 - bx1) * w)
-        side_w = int(max(0.44 * w, min(0.78 * w, bw * 4.2)))
-        side_h = int(max(0.52 * h, min(0.82 * h, bw * 3.8)))
+        cy = min(0.76 * h, (by2 + 0.16) * h)
+        child_top_y = max(0, int((by1 - 0.08) * h))
+        bw = max(0.10 * w, (bx2 - bx1) * w)
+        bh = max(0.10 * h, (by2 - by1) * h)
+        side_w = int(max(0.60 * w, min(0.84 * w, bw * 4.8)))
+        side_h = int(max(0.56 * h, min(0.68 * h, bh * 4.5)))
+    wrist_xs: list[float] = []
+    wrist_ys: list[float] = []
     if pose_tracks is not None and pose_tracks.frame_count > 0:
         pi = min(pose_tracks.frame_count - 1, max(0, int(round(t_s * pose_tracks.sample_fps))))
         k = pose_tracks.child[pi]
@@ -187,12 +198,22 @@ def _child_play_crop_box(
         if len(valid) >= 2:
             cx = 0.5 * cx + 0.5 * float(np.mean(valid[:, 0]))
             cy = 0.4 * cy + 0.6 * float(np.max(valid[:, 1]))
+        for wi in (9, 10):
+            if np.all(np.isfinite(k[wi])):
+                wrist_xs.append(float(k[wi, 0]))
+                wrist_ys.append(float(k[wi, 1]))
     x1 = max(0, int(round(cx - 0.5 * side_w)))
-    y1 = max(0, int(round(cy - 0.45 * side_h)))
+    y1 = max(child_top_y, int(round(cy - 0.42 * side_h)))
     x2 = min(w, x1 + side_w)
     y2 = min(h, y1 + side_h)
     x1 = max(0, x2 - side_w)
-    y1 = max(0, y2 - side_h)
+    y1 = max(child_top_y, y2 - side_h)
+    if wrist_xs:
+        pad_x = max(90, int(0.14 * w))
+        pad_y = max(70, int(0.16 * h))
+        x1 = max(0, min(x1, int(round(min(wrist_xs) - pad_x))))
+        x2 = min(w, max(x2, int(round(max(wrist_xs) + pad_x))))
+        y2 = min(h, max(y2, int(round(max(wrist_ys) + pad_y))))
     return (x1, y1, x2, y2)
 
 
@@ -204,7 +225,7 @@ def propose_d04_candidate_windows(
     *,
     speech_words: Optional[list[dict[str, Any]]] = None,
     symbolic_prop_boxes: Optional[list[list[float]]] = None,
-    max_windows: int = 5,
+    max_windows: int = 6,
     window_s: float = 7.0,
 ) -> list[dict[str, Any]]:
     """Aşama 1: Mevcut 9 kartın dışındaki aday hayali oyun pencerelerini çıkarır.
@@ -287,15 +308,17 @@ def propose_d04_candidate_windows(
                     med_sp = float(np.median(seg_sp))
                     max_sp = float(np.max(seg_sp))
                     if max_sp >= 8.0 and (active >= 0.20 or max_sp >= 25.0):
-                        # Kontrollü manipülasyon eğrisi: nazik fincan/bebek tutma (3..18 px/kare) > aşırı kol savurma (>32 px)
-                        if 2.5 <= med_sp <= 18.0:
-                            sp_score = 1.35
-                        elif med_sp < 2.5:
-                            sp_score = 0.85 if max_sp >= 25.0 else 0.45
-                        elif med_sp <= 30.0:
-                            sp_score = 1.0
+                        # Kontrollü sürekli el manipülasyonu (6 FPS iskelet örneklemesinde aktif oyuncak/fincan
+                        # hareketi 18–48 px/kare civarındadır; 12–17 px sabit oturma gürültüsüdür).
+                        if 18.0 <= med_sp <= 48.0:
+                            sp_score = 1.50
+                        elif 4.0 <= med_sp < 18.0:
+                            sp_score = 1.10
+                        elif med_sp < 4.0:
+                            sp_score = 0.65 if max_sp >= 25.0 else 0.35
                         else:
-                            sp_score = 0.55
+                            sp_score = 0.85
+                        act_score = 0.40 + 1.35 * min(1.0, active)
 
                         d_nose_vals: list[float] = []
                         raise_vals: list[float] = []
@@ -313,17 +336,22 @@ def propose_d04_candidate_windows(
 
                         max_raise = max(raise_vals) if raise_vals else 0.2
                         min_dnose = min(d_nose_vals) if d_nose_vals else 1.2
-                        elev_score = max(0.25, min(1.35, 0.35 + 0.85 * max(0.0, max_raise)))
-                        prox_score = 1.25 if min_dnose <= 0.72 else (1.05 if min_dnose <= 0.95 else 0.70)
+                        # Yerdeki bebeği/peluşu beslerken eller kalça/zemin hizasında kalır; aşırı cezalandırma yapma
+                        elev_score = max(0.65, min(1.20, 0.70 + 0.45 * max(0.0, max_raise)))
+                        prox_score = 1.15 if min_dnose <= 0.72 else (1.05 if min_dnose <= 1.05 else 0.90)
 
                         pitches = [o.pitch_deg for o in child_obs if a <= o.time_s <= b and o.pitch_deg is not None]
-                        focus_score = 1.25 if (pitches and float(np.median(pitches)) >= 8.0) else 0.85
+                        med_pitch = float(np.median(pitches)) if pitches else 0.0
+                        focus_score = 1.40 if med_pitch >= 20.0 else (1.15 if med_pitch >= 8.0 else 0.85)
 
                         mid_t = 0.5 * (a + b)
                         g_idx, g_lo, g_hi = _gap_bounds(mid_t)
-                        # Uzun boşlukların (30-40 sn) kenarındaki gerçek oyunları cezalandırma; yalnız ilk/son 5 sn geçişe hafif azaltma uygula
+                        # Uzun boş oyun aralıklarını (20+ sn) ~18 sn'lik alt dilimlere böl ki
+                        # tek bir erken oturma penceresi 40 sn'lik boşluğun sonundaki gerçek hayali oyunu gizlemesin.
+                        sub_slot = int(max(0.0, mid_t - g_lo) // 18.0)
+                        bucket_key = g_idx * 10 + sub_slot
                         edge_margin = min(mid_t - g_lo, g_hi - mid_t)
-                        center_bonus = 0.88 + 0.12 * max(0.0, min(1.0, edge_margin / 5.0))
+                        center_bonus = 0.92 + 0.08 * max(0.0, min(1.0, edge_margin / 5.0))
 
                         # Grounding DINO sembolik oyun nesnesi (bebek/fincan/biberon/kaşık/telefon) yakınlığı bonusu
                         prop_bonus = 1.0
@@ -334,14 +362,14 @@ def propose_d04_candidate_windows(
                                     if np.all(np.isfinite(row[hi])):
                                         wx, wy = float(row[hi, 0]), float(row[hi, 1])
                                         for pb in symbolic_prop_boxes:
-                                            if len(pb) == 4 and (pb[0] - 55.0) <= wx <= (pb[2] + 55.0) and (pb[1] - 55.0) <= wy <= (pb[3] + 55.0):
+                                            if len(pb) == 4 and (pb[0] - 65.0) <= wx <= (pb[2] + 65.0) and (pb[1] - 65.0) <= wy <= (pb[3] + 65.0):
                                                 near_hits += 1
                                                 break
                             if near_hits >= 3:
-                                prop_bonus = 1.45
+                                prop_bonus = 1.75
 
-                        total_score = sp_score * elev_score * prox_score * focus_score * center_bonus * prop_bonus
-                        scored_by_gap.setdefault(g_idx, []).append((total_score, a, b))
+                        total_score = sp_score * act_score * elev_score * prox_score * focus_score * center_bonus * prop_bonus
+                        scored_by_gap.setdefault(bucket_key, []).append((total_score, a, b))
             t += step_s
 
         for g_list in scored_by_gap.values():
@@ -361,9 +389,17 @@ def propose_d04_candidate_windows(
         for _, a, b in gap_winners + all_remaining:
             if len(candidates) >= max_windows:
                 break
-            if any(max(a, c["start_s"]) < min(b, c["end_s"]) + 1.5 for c in candidates):
+            if any(max(a, c["start_s"]) < min(b, c["end_s"]) - 1.0 for c in candidates):
                 continue
-            candidates.append({"start_s": round(a, 2), "end_s": round(b, 2), "trigger": "focused_play_motion"})
+            i0, i1 = int(round(a * pfps)), min(len(speed), int(round(b * pfps)))
+            seg_sp = speed[i0:i1]
+            peak_sp = round(float(np.max(seg_sp)), 2) if len(seg_sp) else 0.0
+            candidates.append({
+                "start_s": round(a, 2),
+                "end_s": round(b, 2),
+                "trigger": "focused_play_motion",
+                "peak_wrist_speed": peak_sp,
+            })
 
     return candidates[:max_windows]
 
@@ -413,7 +449,13 @@ def _extract_cropped_jpegs(
     return times_out, jpegs_out
 
 
-def _compose_temporal_grid_jpeg(jpegs: list[bytes], times_s: list[float]) -> bytes:
+def _compose_temporal_grid_jpeg(
+    jpegs: list[bytes],
+    times_s: list[float],
+    *,
+    tile_w: int = 360,
+    tile_h: int = 270,
+) -> bytes:
     """Ardışık kırpılmış kareleri numaralı tek bir zaman şeridi (grid) JPEG'ine birleştirir.
 
     Ollama'nın 6 GB VRAM'deki 4096-token bağlam sınırına (~1200 token) rahatça sığar,
@@ -433,7 +475,6 @@ def _compose_temporal_grid_jpeg(jpegs: list[bytes], times_s: list[float]) -> byt
     n = len(decoded)
     cols = 2 if n <= 4 else 3
     rows = int(math.ceil(n / cols))
-    tile_w, tile_h = 360, 270
     pad = 6
     canvas_h = rows * tile_h + (rows + 1) * pad
     canvas_w = cols * tile_w + (cols + 1) * pad
@@ -462,32 +503,37 @@ def _call_ollama_vision(
     timeout_s: float = 90.0,
 ) -> Optional[dict[str, Any]]:
     url = (base_url or os.environ.get("ANALYSIS_OLLAMA_URL") or "http://127.0.0.1:11434").rstrip("/")
-    grid_jpg = _compose_temporal_grid_jpeg(jpegs, times_s)
-    b64_imgs = [base64.b64encode(grid_jpg).decode("ascii")]
     user_msg = (
         f"This image is a numbered chronological grid [1]..[{len(jpegs)}] sampled at {times_s} seconds. "
         "First list only the actual visible toys/objects in visible_objects and what is in the child's hand in held_object. "
         "Then classify interaction_type objectively as JSON only."
     )
     # Qwen3-VL akıl yürütme (thinking) tokenları num_predict'ten düştüğü için JSON kesilmesini önle;
-    # llama.cpp multimodal KV-önbellek bozulmasında otomatik boşaltıp 1 kez yeniden dener.
+    # Qwen2.5-VL GGUF nadir görüntü ızgaralarında 'piece: 8' gramer hatası verirse 2. denemede
+    # ızgara çözünürlüğünü (336x252) değiştirip temiz oturumla yeniden dener.
     pred_tokens = 1024 if model_name.lower().startswith("qwen3") else 420
-    payload = {
-        "model": model_name,
-        "stream": False,
-        "format": "json",
-        "keep_alive": "5m",
-        "options": {"temperature": 0.0, "num_predict": pred_tokens, "num_ctx": 4096},
-        "messages": [
-            {"role": "system", "content": D04_SYSTEM_PROMPT},
-            {"role": "user", "content": user_msg, "images": b64_imgs},
-        ],
-    }
-    body = json.dumps(payload).encode("utf-8")
     for attempt in range(2):
+        tw, th = (360, 270) if attempt == 0 else (336, 252)
+        grid_jpg = _compose_temporal_grid_jpeg(jpegs, times_s, tile_w=tw, tile_h=th)
+        b64_imgs = [base64.b64encode(grid_jpg).decode("ascii")]
+        payload = {
+            "model": model_name,
+            "stream": False,
+            "format": "json",
+            "keep_alive": "5m",
+            "options": {
+                "temperature": 0.0 if attempt == 0 else 0.15,
+                "num_predict": pred_tokens,
+                "num_ctx": 4096,
+            },
+            "messages": [
+                {"role": "system", "content": f"[Eval {uuid.uuid4().hex[:8]}]\n{D04_SYSTEM_PROMPT}"},
+                {"role": "user", "content": user_msg, "images": b64_imgs},
+            ],
+        }
         req = urllib.request.Request(
             f"{url}/api/chat",
-            data=body,
+            data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
@@ -774,10 +820,13 @@ def evaluate_d04_vlm(
     rank = {"observed": 4, "not_observed": 3, "uncertain": 2, "not_assessable": 1}
     strong_actions = {"pretend_feeding", "self_drinking", "pretend_phone", "pretend_cooking"}
 
-    def _outcome_priority(o: dict[str, Any]) -> tuple[int, int, float]:
-        act = str((o.get("metrics") or {}).get("interaction_type") or "")
+    def _outcome_priority(o: dict[str, Any]) -> tuple[int, int, int, float, float]:
+        m = o.get("metrics") or {}
+        act = str(m.get("interaction_type") or "")
         act_tier = 2 if act in strong_actions else 1
-        return (rank.get(o["status"], 0), act_tier, float(o.get("confidence", 0.0)))
+        trig_tier = 1 if m.get("trigger") == "speech_cue" else 0
+        peak_sp = float(m.get("peak_wrist_speed") or 0.0)
+        return (rank.get(o["status"], 0), trig_tier, act_tier, float(o.get("confidence", 0.0)), peak_sp)
 
     checked = 0
     errors: list[str] = []
@@ -804,10 +853,18 @@ def evaluate_d04_vlm(
             )
             if parsed is None:
                 continue
+            if "peak_wrist_speed" in cand and isinstance(parsed.get("metrics"), dict):
+                parsed["metrics"]["peak_wrist_speed"] = cand["peak_wrist_speed"]
             if best_outcome is None or _outcome_priority(parsed) > _outcome_priority(best_outcome):
                 best_outcome = parsed
                 act_best = str((best_outcome.get("metrics") or {}).get("interaction_type") or "")
-                if best_outcome["status"] == "observed" and act_best in strong_actions:
+                # Konuşma ipucuyla doğrulandıysa veya en az 3 aday denetlendiyse erken bitir;
+                # ilk boş penceredeki sabit oturma/tutma anının gerçek aktif besleme sahnesini gölgelemesini önle.
+                if (
+                    best_outcome["status"] == "observed"
+                    and act_best in strong_actions
+                    and (cand["trigger"] == "speech_cue" or checked >= 3)
+                ):
                     break
     finally:
         if unload_after and used_ollama_model and checked > 0:

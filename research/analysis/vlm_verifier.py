@@ -22,6 +22,7 @@ import json
 import math
 import os
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -83,28 +84,28 @@ def call_ollama_grid_json(
     if not jpegs:
         return None
     url = (base_url or os.environ.get("ANALYSIS_OLLAMA_URL") or "http://127.0.0.1:11434").rstrip("/")
-    grid_jpg = _compose_temporal_grid_jpeg(jpegs, times_s)
-    b64_img = base64.b64encode(grid_jpg).decode("ascii")
-    payload: dict[str, Any] = {
-        "model": model_name,
-        "stream": False,
-        "format": "json",
-        "keep_alive": "5m",
-        "options": {
-            "temperature": 0.0,
-            "num_predict": _num_predict_for(model_name, base_tokens),
-            "num_ctx": 4096,
-        },
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt, "images": [b64_img]},
-        ],
-    }
-    body = json.dumps(payload).encode("utf-8")
     for attempt in range(2):
+        tw, th = (360, 270) if attempt == 0 else (336, 252)
+        grid_jpg = _compose_temporal_grid_jpeg(jpegs, times_s, tile_w=tw, tile_h=th)
+        b64_img = base64.b64encode(grid_jpg).decode("ascii")
+        payload: dict[str, Any] = {
+            "model": model_name,
+            "stream": False,
+            "format": "json",
+            "keep_alive": "5m",
+            "options": {
+                "temperature": 0.0 if attempt == 0 else 0.15,
+                "num_predict": _num_predict_for(model_name, base_tokens),
+                "num_ctx": 4096,
+            },
+            "messages": [
+                {"role": "system", "content": f"[Eval {uuid.uuid4().hex[:8]}]\n{system_prompt}"},
+                {"role": "user", "content": user_prompt, "images": [b64_img]},
+            ],
+        }
         req = urllib.request.Request(
             f"{url}/api/chat",
-            data=body,
+            data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
@@ -475,7 +476,7 @@ def verify_d09_container_drop_vlm(
                 act in ("lifted_object_near_container", "took_object_out_of_container", "no_container_visible")
                 or not inside
             )
-            and conf >= 0.60
+            and (conf >= 0.60 or (not inside and act != "placed_object_into_container" and conf <= 0.15))
         ),
         "action": act,
         "new_object_inside_after": inside,
@@ -490,14 +491,17 @@ def verify_d09_container_drop_vlm(
 # ---------------------------------------------------------------------------
 _D10_SCRIBBLE_SYS = (
     "You are an objective visual verifier for child scribbling on paper. You see a numbered chronological grid [1]..[N] "
-    "zoomed around a white rectangular surface: [1] start of video, [2]-[3] mid/activity, [4] end of video.\n"
-    "Decide strictly:\n"
-    "1) Is the surface a blank white drawing paper lying on the floor/table (NOT an open book on an adult's lap, NOT clothing, NOT a cushion)?\n"
-    "2) At the end [3]-[4], are there real DRAWN crayon/pencil/marker scribble lines/marks drawn onto the white paper?\n"
-    "Do NOT mark scribbling if the color change was caused by a toy car rolling onto the paper, a turned book page, "
-    "a shadow, or the child's hand/arm resting on the paper.\n"
-    'Return ONLY JSON: {"is_drawing_paper": true/false, "drawn_scribble_marks_visible_at_end": true/false, '
-    '"change_cause": "crayon_or_pencil_scribble|toy_or_car_on_paper|book_page_turned|hand_or_shadow_only|no_change", '
+    "showing a toddler and their play surface: [1] start of video, [2]-[3] mid/activity, [4] end of video.\n"
+    "Answer strictly from what is actually visible:\n"
+    "1) object_type: Is there a real flat rectangular white DRAWING PAPER sheet lying on the table/floor, "
+    "or is it actually a stuffed_plush_toy (plush lamb/bunny/bear), wooden_cube_or_block, open_book, cardboard_box, or carpet_or_floor?\n"
+    "2) child_drawing_with_crayon_or_pencil: In [2]-[3], is the child actively holding/moving a crayon, pencil, or marker on white paper?\n"
+    "3) drawn_scribble_marks_visible_at_end: At [3]-[4], are real drawn crayon/pencil scribble lines visible on the white paper?\n"
+    "Do NOT mark scribbling if a wooden block or plush toy moved away exposing carpet, a toy car rolled onto paper, "
+    "a book page turned, or only a shadow/hand appeared.\n"
+    'Return ONLY JSON: {"object_type": "flat_white_drawing_paper|stuffed_plush_toy|wooden_cube_or_block|cardboard_box|open_book|carpet_or_floor|other", '
+    '"child_drawing_with_crayon_or_pencil": true/false, "drawn_scribble_marks_visible_at_end": true/false, '
+    '"change_cause": "crayon_or_pencil_scribble|plush_or_toy_moved|toy_or_car_on_paper|book_page_turned|hand_or_shadow_only|no_change", '
     '"confidence": 0.0, "summary_en": "max 15 words"}'
 )
 
@@ -517,9 +521,9 @@ def verify_d10_scribble_vlm(
         paper_crop,
         system_prompt=_D10_SCRIBBLE_SYS,
         user_prompt_fn=lambda ts: (
-            f"Chronological frames [1]..[{len(ts)}] at {ts}s zoomed on the white surface. "
-            "Compare frame [1] (start) with frames [3]-[4] (end). "
-            "Is this white drawing paper with actual crayon/pencil scribble marks drawn on it? Return JSON only."
+            f"Chronological frames [1]..[{len(ts)}] at {ts}s showing the child and play surface. "
+            "Compare [1] (start) with [2]-[4]. Is there flat white drawing paper with the child drawing "
+            "crayon/pencil scribbles on it? Return JSON only."
         ),
         model_name=model_name,
         base_url=base_url,
@@ -527,17 +531,30 @@ def verify_d10_scribble_vlm(
     )
     if raw is None:
         return None
-    is_paper = bool(raw.get("is_drawing_paper"))
+    obj_type = str(raw.get("object_type") or "").strip().lower()
+    if obj_type:
+        is_paper = obj_type == "flat_white_drawing_paper"
+    else:
+        is_paper = bool(raw.get("is_drawing_paper"))
+    # Eski veya özel mock şemalarında is_drawing_paper açıkça False verilmişse saygı göster
+    if "is_drawing_paper" in raw and not bool(raw.get("is_drawing_paper")) and not obj_type:
+        is_paper = False
     has_marks = bool(raw.get("drawn_scribble_marks_visible_at_end"))
+    has_tool = bool(raw.get("child_drawing_with_crayon_or_pencil")) if "child_drawing_with_crayon_or_pencil" in raw else True
     cause = str(raw.get("change_cause") or "no_change").strip().lower()
     conf = _safe_conf(raw)
+    explicit_no_tool = ("child_drawing_with_crayon_or_pencil" in raw) and (not has_tool)
     return {
-        "confirmed": bool(is_paper and has_marks and cause == "crayon_or_pencil_scribble" and conf >= 0.60),
+        "confirmed": bool(is_paper and has_marks and has_tool and cause == "crayon_or_pencil_scribble" and conf >= 0.60),
         "rejected": bool(
-            (not is_paper or not has_marks)
-            and conf >= 0.60
+            (not is_paper and not has_marks)
+            or (not is_paper and (conf >= 0.55 or conf <= 0.15))
+            or (not has_marks and (conf >= 0.55 or conf <= 0.15))
+            or (explicit_no_tool and cause != "crayon_or_pencil_scribble" and (conf >= 0.55 or conf <= 0.15))
         ),
+        "object_type": obj_type or ("flat_white_drawing_paper" if is_paper else "other"),
         "is_drawing_paper": is_paper,
+        "child_drawing_with_crayon_or_pencil": has_tool,
         "drawn_scribble_marks_visible_at_end": has_marks,
         "change_cause": cause,
         "confidence": round(conf, 3),

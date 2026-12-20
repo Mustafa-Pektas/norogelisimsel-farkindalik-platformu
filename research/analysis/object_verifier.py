@@ -332,7 +332,9 @@ def detect_scene_anchors(
                 bh = float(bx[3]) - float(bx[1])
                 by2 = float(bx[3])
                 aspect = bw / max(1.0, bh)
-                if bw >= 0.06 * fw and bw <= 0.40 * fw and bh >= 16.0 and by2 >= 0.55 * fh and 1.15 <= aspect <= 8.0:
+                # Masa/halıdaki düz beyaz çizim kâğıdı perspektiften yatay dikdörtgendir (en/boy >= 1.50);
+                # kare ahşap küpler (1.20) ve peluş oyuncaklar (1.24) elenir.
+                if bw >= 0.06 * fw and bw <= 0.40 * fw and bh >= 16.0 and by2 >= 0.55 * fh and 1.50 <= aspect <= 8.0:
                     papers.append([round(float(v), 1) for v in bx])
 
         s_prompt = "a baby doll. a toy cup. a toy bottle. a toy spoon. a toy phone."
@@ -345,8 +347,10 @@ def detect_scene_anchors(
                 if not bx or len(bx) != 4 or not lbl or lbl in ("a", "an"):
                     continue
                 bw = float(bx[2]) - float(bx[0])
+                bh = float(bx[3]) - float(bx[1])
                 by2 = float(bx[3])
-                if 18.0 <= bw <= 0.35 * fw and by2 >= 0.40 * fh:
+                # Çocuğun kendi gövdesini 'baby doll' sanmasını önle (gerçek oyuncak/fincan <= %22 en, <= %28 boy)
+                if 18.0 <= bw <= 0.22 * fw and 12.0 <= bh <= 0.28 * fh and by2 >= 0.45 * fh:
                     symbolic_props.append([round(float(v), 1) for v in bx])
     finally:
         if release_after and resolved_device == "cuda":
@@ -357,9 +361,23 @@ def detect_scene_anchors(
             except Exception:
                 pass
 
+    dedup_containers = _dedup_boxes(containers)
+
+    def _overlaps_any_container(b: list[float], iou_thr: float = 0.50) -> bool:
+        for p in dedup_containers:
+            ix1, iy1 = max(b[0], p[0]), max(b[1], p[1])
+            ix2, iy2 = min(b[2], p[2]), min(b[3], p[3])
+            inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+            a1 = max(1.0, (b[2] - b[0]) * (b[3] - b[1]))
+            a2 = max(1.0, (p[2] - p[0]) * (p[3] - p[1]))
+            if inter / max(1.0, a1 + a2 - inter) >= iou_thr:
+                return True
+        return False
+
+    clean_papers = [pb for pb in _dedup_boxes(papers) if not _overlaps_any_container(pb)]
     return {
-        "containers": _dedup_boxes(containers),
-        "papers": _dedup_boxes(papers),
+        "containers": dedup_containers,
+        "papers": clean_papers,
         "symbolic_props": _dedup_boxes(symbolic_props),
     }
 
@@ -550,19 +568,28 @@ def verify_objects_for_findings(
                 prompt = "a box. a cardboard box. a plastic bin. a bowl. a basket. a container."
                 dets = _run_det([fr for _, fr in frames], prompt, 0.25)
                 drop_xy = f.metrics.get("drop_center_px")
-                best_obj = None
+                fh = max(1.0, float(tracking.video_height or 480))
+                best_near: Optional[dict[str, Any]] = None
+                best_any: Optional[dict[str, Any]] = None
                 near_drop = False
                 hits = 0
                 for items in dets:
-                    if items:
+                    # Üst duvar rafındaki (by2 < %45 kare yüksekliği) alakasız kapları dışla
+                    floor_items = [it for it in items if len(it.get("box") or []) == 4 and float(it["box"][3]) >= 0.45 * fh]
+                    if floor_items:
                         hits += 1
-                        for it in items:
+                        for it in floor_items:
+                            is_near = False
                             if drop_xy and len(drop_xy) == 2:
                                 cx, cy = _box_center(it["box"])
                                 if math.hypot(cx - float(drop_xy[0]), cy - float(drop_xy[1])) <= 180.0:
                                     near_drop = True
-                            if best_obj is None or it["score"] > best_obj["score"]:
-                                best_obj = it
+                                    is_near = True
+                            if is_near and (best_near is None or it["score"] > best_near["score"]):
+                                best_near = it
+                            if best_any is None or it["score"] > best_any["score"]:
+                                best_any = it
+                best_obj = best_near or best_any
                 ok_v = best_obj is not None
                 f.metrics["object_verification"] = {
                     "model": model_name,

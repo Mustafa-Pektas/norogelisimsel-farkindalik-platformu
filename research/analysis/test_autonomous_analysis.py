@@ -1585,6 +1585,40 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
             self.assertGreaterEqual(f10.start_s, 12.5)
             self.assertGreater(f10.metrics["paper_box_px"][0], 200)
 
+            # VLM olumsuz yanıtta confidence=0.0 veya object_type='wooden_cube_or_block' döndürdüğünde
+            # yüksek mürekkep oranında bile sahte D10 kesinlikle veto edilmeli!
+            f10_veto_zero = evaluate_d10(
+                vpath,
+                tr,
+                pose_tracks=pt,
+                paper_boxes_gdino=[[268.0, 283.0, 402.0, 337.0]],
+                sample_interval_s=1.0,
+                vlm_fn=lambda j, t: {
+                    "object_type": "stuffed_plush_toy",
+                    "is_drawing_paper": False,
+                    "drawn_scribble_marks_visible_at_end": False,
+                    "change_cause": "no_change",
+                    "confidence": 0.0,
+                },
+            )
+            self.assertIsNone(f10_veto_zero)
+
+            f10_veto_cube = evaluate_d10(
+                vpath,
+                tr,
+                pose_tracks=pt,
+                paper_boxes_gdino=[[268.0, 283.0, 402.0, 337.0]],
+                sample_interval_s=1.0,
+                vlm_fn=lambda j, t: {
+                    "object_type": "wooden_cube_or_block",
+                    "is_drawing_paper": True,
+                    "drawn_scribble_marks_visible_at_end": True,
+                    "change_cause": "crayon_or_pencil_scribble",
+                    "confidence": 0.9,
+                },
+            )
+            self.assertIsNone(f10_veto_cube)
+
 
 if __name__ == "__main__":
     unittest.main()

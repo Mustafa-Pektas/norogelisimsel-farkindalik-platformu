@@ -2642,8 +2642,8 @@ def detect_white_paper_rois(
                 continue
             aspect = bw / max(1.0, float(bh))
             rectangularity = area / max(1.0, float(bw * bh))
-            # Yatay/perspektif masa veya yer kâğıdı (en >= boy * 1.15) dikey arka kutuları/kolları dışlar
-            if 1.15 <= aspect <= 8.0 and bh >= 10 and rectangularity >= 0.45:
+            # Yatay/perspektif masa veya yer kâğıdı (en >= boy * 1.50) kare ahşap küpleri (1.20) ve peluşları eler
+            if 1.50 <= aspect <= 8.0 and bh >= 10 and rectangularity >= 0.45:
                 pad_x = max(2, int(bw * 0.08))
                 pad_y = max(1, int(bh * 0.08))
                 if bw - 2 * pad_x >= 16 and bh - 2 * pad_y >= 8:
@@ -2751,7 +2751,7 @@ def evaluate_d10(
             ref_chroma = np.hypot(ref_lab[..., 1], ref_lab[..., 2])
             paper_mask = (ref_lab[..., 0] >= 68.0) & (ref_chroma <= 20.0)
             paper_frac = float(paper_mask.mean()) if paper_mask.size else 0.0
-            if paper_frac < 0.45:
+            if paper_frac < 0.52:
                 continue
             candidates.append({
                 "box": box,
@@ -2857,24 +2857,26 @@ def evaluate_d10(
         if not has_onset or onset_s is None:
             continue
         vlm_meta: Optional[dict[str, Any]] = None
-        # Sınırda / düşük alanlı (< %8.5) kalıcı izlerde (araba köşesi/gölge riski: 149dd2f8 %6.5)
-        # VLM doğrulamasını veto filtresi olarak çalıştır; çok güçlü (%12+) çocuk-ziyaretli karalamaları
-        # (Mert %45.4 gibi yanında oyuncak araba olan masalarda) yanlış veto etme.
-        if has_vlm and final_frac < 0.12:
+        # Yerel VLM varsa TÜM D10 adaylarını (yüksek alan değişimi dahil!) görsel olarak denetle:
+        # beyaz peluş oyuncağın yerinden oynaması (%43+ koyu halı açılması) gibi sahte kâğıt/karalamaları veto et,
+        # gerçek çizim kâğıdındaki yoğun karalamaları (Mert %45.4 gibi) koru.
+        if has_vlm:
             bx, by, bw, bh = chosen["box"]
             fw, fh = max(1, tracking.video_width), max(1, tracking.video_height)
-            pad_x = max(55, int(bw * 0.55))
-            pad_y = max(45, int(bh * 0.85))
+            # Çocuğun elini/kalemini ve yüzeyi birlikte görebilecek geniş bağlam kırpımı
+            pad_x = max(120, int(bw * 0.85))
+            pad_top = max(165, int(bh * 2.2))
+            pad_bot = max(45, int(bh * 0.7))
             p_crop = (
                 max(0, bx - pad_x),
-                max(0, by - pad_y),
+                max(0, by - pad_top),
                 min(fw, bx + bw + pad_x),
-                min(fh, by + bh + pad_y),
+                min(fh, by + bh + pad_bot),
             )
             dur = max(2.0, float(tracking.duration_s))
             t_v = [
                 round(min(dur - 0.2, 1.0), 2),
-                round(min(dur - 0.2, onset_s + 1.5), 2),
+                round(max(1.0, min(dur - 0.2, onset_s + 1.5)), 2),
                 round(min(dur - 0.2, onset_s + 6.0), 2),
                 round(max(1.0, dur - 1.0), 2),
             ]
@@ -3092,8 +3094,11 @@ def evaluate_d09(
         excluded_wins.append((d06_finding.start_s - 0.5, d06_finding.end_s + 0.5))
     if d10_finding is not None and d10_finding.start_s is not None and d10_finding.end_s is not None:
         excluded_wins.append((d10_finding.start_s - 1.0, d10_finding.end_s + 1.5))
+    # Yalnız el/kol/nesne içeren kartların pencerelerini dışla; D01 (baş dönüşü) ve D07 (yüz gülümsemesi)
+    # 6 sn'lik takip penceresiyle hemen ardından gelen kaba yerleştirmeyi (ör. 118 sn) kesmemelidir!
+    hand_action_codes = {"D02", "D03", "D05", "D06", "D08", "D10"}
     for ef in excluded_findings or []:
-        if ef is not None and ef.code not in ("D09",) and ef.start_s is not None and ef.end_s is not None:
+        if ef is not None and ef.code in hand_action_codes and ef.start_s is not None and ef.end_s is not None:
             pad_e = 1.0 if ef.code in ("D05", "D10") else 0.5
             excluded_wins.append((ef.start_s - pad_e, ef.end_s + pad_e))
 
@@ -3243,10 +3248,10 @@ def evaluate_d09(
                             "visit_source": "mouth_zone",
                         })
 
-            def _match_container(xy: tuple[float, float], pad: float = 75.0) -> Optional[list[float]]:
+            def _match_container(xy: tuple[float, float], pad_x: float = 35.0, pad_top: float = 75.0, pad_bottom: float = 25.0) -> Optional[list[float]]:
                 x, y = xy
                 for bx in container_boxes:
-                    if len(bx) == 4 and (bx[0] - pad) <= x <= (bx[2] + pad) and (bx[1] - pad) <= y <= (bx[3] + pad):
+                    if len(bx) == 4 and (bx[0] - pad_x) <= x <= (bx[2] + pad_x) and (bx[1] - pad_top) <= y <= (bx[3] + pad_bottom):
                         return [round(float(val), 1) for val in bx]
                 return None
 
