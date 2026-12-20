@@ -493,7 +493,19 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
     final adultClaps = m['adult_claps'];
     final childClaps = m['child_claps'];
     if (adultClaps is num && childClaps is num) {
-      out.add(('El Çırpma', 'Yetişkin ${adultClaps.round()} · Çocuk ${childClaps.round()}'));
+      final vlmAdult = m['vlm_adult_verification'];
+      final vlmChild = m['vlm_child_verification'];
+      final adultTxt = (m['adult_model_source'] == 'side_profile_vlm_candidate' &&
+              vlmAdult is Map &&
+              vlmAdult['adult_clapping'] == true)
+          ? 'Yetişkin VLM doğrulamalı'
+          : 'Yetişkin ${adultClaps.round()}';
+      final childTxt = (childClaps < 2 &&
+              vlmChild is Map &&
+              vlmChild['child_clapping'] == true)
+          ? 'Çocuk VLM doğrulamalı'
+          : 'Çocuk ${childClaps.round()}';
+      out.add(('El Çırpma', '$adultTxt · $childTxt'));
     }
 
     final smileDelta = m['child_smile_delta'];
@@ -550,7 +562,7 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
       }
     }
 
-    // 6c. Lokal VLM (D04 Hayali Oyun) kanıtları
+    // 6c. Lokal VLM (D04 Hayali Oyun + D06/D07/D08/D09/D10 seçici doğrulama) kanıtları
     final vlmModel = m['vlm_model'];
     if (vlmModel is String && vlmModel.isNotEmpty) {
       final act = (m['interaction_type'] ?? '').toString();
@@ -561,6 +573,41 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
       final objs = m['visible_objects'];
       if (objs is List && objs.isNotEmpty) {
         out.add(('Görülen Nesneler', objs.take(4).join(', ')));
+      }
+    } else {
+      Map<dynamic, dynamic>? activeVlm;
+      String vlmDetail = '';
+      final d07Vlm = m['side_profile_vlm_recovery'];
+      final d06ChildVlm = m['vlm_child_verification'];
+      final d06AdultVlm = m['vlm_adult_verification'];
+      final d08Vlm = m['vlm_handover_verification'];
+      final d09Vlm = m['vlm_container_verification'];
+      final d10Vlm = m['vlm_scribble_verification'];
+      if (d07Vlm is Map && d07Vlm['confirmed'] == true) {
+        activeVlm = d07Vlm;
+        vlmDetail = 'yan profil gülümseme';
+      } else if (d06ChildVlm is Map && d06ChildVlm['child_clapping'] == true) {
+        activeVlm = d06ChildVlm;
+        vlmDetail = 'çocuk el çırpma';
+      } else if (d06AdultVlm is Map && d06AdultVlm['adult_clapping'] == true) {
+        activeVlm = d06AdultVlm;
+        vlmDetail = 'yetişkin el çırpma';
+      } else if (d08Vlm is Map && d08Vlm['confirmed'] == true) {
+        activeVlm = d08Vlm;
+        final obj = (d08Vlm['object_transferred'] ?? '').toString();
+        vlmDetail = obj.isNotEmpty ? 'nesne teslimi ($obj)' : 'nesne teslimi';
+      } else if (d09Vlm is Map && d09Vlm['confirmed'] == true) {
+        activeVlm = d09Vlm;
+        vlmDetail = 'kap içi yerleştirme';
+      } else if (d10Vlm is Map && d10Vlm['confirmed'] == true) {
+        activeVlm = d10Vlm;
+        vlmDetail = 'kalem karalama izi';
+      }
+      if (activeVlm != null) {
+        final mdl = (activeVlm['model'] ?? 'yerel VLM').toString();
+        final conf = activeVlm['confidence'];
+        final confTxt = conf is num ? ' (%${(conf * 100).round()})' : '';
+        out.add(('Lokal VLM Doğrulama', '$mdl · $vlmDetail$confTxt'));
       }
     }
 

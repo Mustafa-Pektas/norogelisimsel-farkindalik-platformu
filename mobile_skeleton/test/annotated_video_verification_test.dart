@@ -366,4 +366,78 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'ExpandableFindingCard renders VLM-verified D06 clapping without contradicting Çocuk 0 and D07 side-profile VLM recovery',
+    (tester) async {
+      const d06 = BehaviorFinding(
+        code: 'D06',
+        name: 'Basit Motor Hareketi Taklit Etme',
+        detected: true,
+        latencySec: 0.70,
+        evidenceTimeframe: '00:57 – 01:09',
+        level: AwarenessLevel.green,
+        explanation: 'Yetişkinin el çırpmasını takiben çocukta el çırpma taklidi gözlendi (yerel VLM doğrulamalı).',
+        metrics: {
+          'adult_claps': 2,
+          'adult_model_source': 'side_profile_vlm_candidate',
+          'child_claps': 0,
+          'vlm_adult_verification': {
+            'adult_clapping': true,
+            'confidence': 0.90,
+            'model': 'ollama:qwen2.5vl:3b',
+          },
+          'vlm_child_verification': {
+            'child_clapping': true,
+            'confidence': 0.85,
+            'model': 'ollama:qwen2.5vl:3b',
+          },
+        },
+      );
+      const d07 = BehaviorFinding(
+        code: 'D07',
+        name: 'Gülümsemeye Karşılık Verme',
+        detected: true,
+        latencySec: 2.33,
+        evidenceTimeframe: '01:12 – 01:18',
+        level: AwarenessLevel.green,
+        explanation: 'Yan profildeki yetişkinin sıcak gülümsemesi yerel VLM ile doğrulandı.',
+        metrics: {
+          'child_smile_delta': 0.48,
+          'side_profile_vlm_recovery': {
+            'confirmed': true,
+            'confidence': 0.88,
+            'model': 'ollama:qwen2.5vl:3b',
+          },
+        },
+      );
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  ExpandableFindingCard(finding: d06),
+                  ExpandableFindingCard(finding: d07),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Basit Motor Hareketi Taklit Etme'));
+      await tester.tap(find.text('Gülümsemeye Karşılık Verme'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Yetişkin VLM doğrulamalı · Çocuk VLM doğrulamalı', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Çocuk 0', findRichText: true), findsNothing);
+      expect(find.textContaining('çocuk el çırpma (%85)', findRichText: true), findsOneWidget);
+      expect(find.textContaining('yan profil gülümseme (%88)', findRichText: true), findsOneWidget);
+    },
+  );
 }
