@@ -320,3 +320,98 @@ test('Autonomous /api/analysis/jobs/:id/annotated-video streams 200, 206 Range, 
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('buildSafeChildEnv strips API secrets while preserving analysis and CUDA env vars', () => {
+  const { buildSafeChildEnv } = require('../autonomous_analysis_jobs');
+  const safe = buildSafeChildEnv({
+    PATH: '/usr/bin',
+    CUDA_VISIBLE_DEVICES: '0',
+    ANALYSIS_OLLAMA_URL: 'http://127.0.0.1:11434',
+    ANALYSIS_ASR_LANGUAGE: 'auto',
+    GEMINI_API_KEY: 'secret-gemini-key',
+    FAL_KEY: 'secret-fal-key',
+    TEAM_ACCESS_KEY: 'secret-team-key',
+    PILOT_D01_WORKER_KEY: 'secret-worker-key',
+  });
+  assert.equal(safe.PATH, '/usr/bin');
+  assert.equal(safe.CUDA_VISIBLE_DEVICES, '0');
+  assert.equal(safe.ANALYSIS_OLLAMA_URL, 'http://127.0.0.1:11434');
+  assert.equal(safe.ANALYSIS_ASR_LANGUAGE, 'auto');
+  assert.equal(safe.GEMINI_API_KEY, undefined);
+  assert.equal(safe.FAL_KEY, undefined);
+  assert.equal(safe.TEAM_ACCESS_KEY, undefined);
+  assert.equal(safe.PILOT_D01_WORKER_KEY, undefined);
+});
+
+test('deployment mode signs annotated-video URL with HMAC and rejects tampered signatures', async () => {
+  const fs = require('node:fs');
+  const sampleBytes = Buffer.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+  const app = createApp({
+    env: {
+      BACKEND_MODE: 'deployment',
+      TEAM_ACCESS_KEY: 'unit-test-secret-key',
+      AUTONOMOUS_ANALYSIS_ENABLED: 'true',
+      PILOT_D01_ENABLED: 'false',
+    },
+    autonomousAnalysis: {
+      runner: async ({ annotatedVideoPath }) => {
+        fs.writeFileSync(annotatedVideoPath, sampleBytes);
+        return {
+          schema_version: 'video-analysis-1.0',
+          video: { path: 'sample.mp4', width: 854, height: 480, fps: 24, duration_s: 12.0 },
+          scene: { status: 'ok', role_reason: 'auto', child_id: 'child', adult_ids: ['adult_1'], tracks: [] },
+          speech: { status: 'ok', word_count: 1, stimuli: [], words: [] },
+          findings: [],
+          timings_s: { total_s: 1.0 },
+        };
+      },
+    },
+  });
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const authHeader = { Authorization: 'Bearer unit-test-secret-key' };
+
+  try {
+    const form = new FormData();
+    form.append('video', new Blob([Buffer.from('fake-mp4-bytes')], { type: 'video/mp4' }), 'sample.mp4');
+    const postRes = await fetch(`${baseUrl}/api/analysis/jobs`, {
+      method: 'POST',
+      headers: authHeader,
+      body: form,
+    });
+    assert.equal(postRes.status, 202);
+    const { jobId } = await postRes.json();
+
+    let statusBody = { status: 'queued' };
+    for (let i = 0; i < 30 && statusBody.status !== 'completed'; i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      const sRes = await fetch(`${baseUrl}/api/analysis/jobs/${jobId}`, { headers: authHeader });
+      statusBody = await sRes.json();
+    }
+    assert.equal(statusBody.status, 'completed');
+
+    const resResp = await fetch(`${baseUrl}/api/analysis/jobs/${jobId}/result`, { headers: authHeader });
+    assert.equal(resResp.status, 200);
+    const body = await resResp.json();
+    assert.match(body.annotatedVideoUrl, /\?exp=\d+&sig=[a-f0-9]{64}$/);
+
+    // Signed URL works without Authorization header (for mobile video players)
+    const signedRes = await fetch(`${baseUrl}${body.annotatedVideoUrl}`);
+    assert.equal(signedRes.status, 200);
+    assert.deepEqual(Buffer.from(await signedRes.arrayBuffer()), sampleBytes);
+
+    // Unsigned URL without Bearer -> 401
+    const unsignedRes = await fetch(`${baseUrl}/api/analysis/jobs/${jobId}/annotated-video`);
+    assert.equal(unsignedRes.status, 401);
+
+    // Tampered signature -> 401
+    const tamperedUrl = body.annotatedVideoUrl.replace(/sig=[a-f0-9]/, 'sig=0');
+    const tamperedRes = await fetch(`${baseUrl}${tamperedUrl}`);
+    assert.equal(tamperedRes.status, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -36,7 +36,7 @@ def silence_native_stderr():
 import cv2
 import numpy as np
 
-from .person_tracker import SceneTrackingResult
+from .person_tracker import SceneTrackingResult, load_mediapipe_base_options
 
 
 # MediaPipe Pose 33 -> COCO-WholeBody 133 anahtar nokta eşlemesi
@@ -343,7 +343,7 @@ def extract_pose_tracks(
             adult_anchors.append((0.5 * (b[0] + b[2]), 0.5 * (b[1] + b[3])))
 
         options = PoseLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(pose_model_path)),
+            base_options=load_mediapipe_base_options(pose_model_path),
             running_mode=RunningMode.IMAGE,
             num_poses=4,
             min_pose_detection_confidence=min_detection_confidence,
@@ -497,7 +497,7 @@ def extract_adult_windows_poses_batch(
         actual_fps = fps / stride
 
         opts = PoseLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(pose_model_path)),
+            base_options=load_mediapipe_base_options(pose_model_path),
             running_mode=RunningMode.IMAGE,
             num_poses=4,
             min_pose_detection_confidence=min_detection_confidence,
@@ -609,7 +609,7 @@ def extract_child_crop_window_poses(
             return start_s, actual_fps, np.empty((0, 133, 2), dtype=np.float32)
 
         opts = PoseLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(pose_model_path)),
+            base_options=load_mediapipe_base_options(pose_model_path),
             running_mode=RunningMode.IMAGE,
             num_poses=1,
             min_pose_detection_confidence=min_detection_confidence,
@@ -721,7 +721,7 @@ def detect_child_pointing_with_hand_model(
             return []
 
         opts = HandLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(hand_model_path)),
+            base_options=load_mediapipe_base_options(hand_model_path),
             running_mode=RunningMode.IMAGE,
             num_hands=2,
             min_hand_detection_confidence=min_hand_confidence,

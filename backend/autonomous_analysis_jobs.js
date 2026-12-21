@@ -73,7 +73,53 @@ function defaultRuntimeConfig(env = process.env) {
   };
 }
 
-function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generateTextFn = null, runner = null } = {}) {
+const SAFE_CHILD_ENV_KEYS = [
+  'PATH',
+  'Path',
+  'PATHEXT',
+  'SystemRoot',
+  'SYSTEMROOT',
+  'WINDIR',
+  'COMSPEC',
+  'TEMP',
+  'TMP',
+  'LOCALAPPDATA',
+  'USERPROFILE',
+  'HOME',
+  'LANG',
+  'LC_ALL',
+  'CUDA_VISIBLE_DEVICES',
+  'CUDA_PATH',
+  'HF_HOME',
+  'HUGGINGFACE_HUB_CACHE',
+  'HF_HUB_OFFLINE',
+  'TRANSFORMERS_OFFLINE',
+  'NOROGELISIM_MODELS',
+  'OLLAMA_HOST',
+  'RTMW_DET_MODEL',
+  'RTMW_POSE_MODEL',
+];
+
+function buildSafeChildEnv(env = process.env) {
+  const childEnv = {
+    PYTHONIOENCODING: 'utf-8',
+    PYTHONUTF8: '1',
+    HF_HUB_DISABLE_TELEMETRY: '1',
+  };
+  for (const key of SAFE_CHILD_ENV_KEYS) {
+    if (env[key] !== undefined && env[key] !== '') {
+      childEnv[key] = env[key];
+    }
+  }
+  for (const [key, val] of Object.entries(env || {})) {
+    if (key.startsWith('ANALYSIS_') && val !== undefined && val !== '') {
+      childEnv[key] = val;
+    }
+  }
+  return childEnv;
+}
+
+function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generateTextFn = null, runner = null, signAnnotatedVideoUrl = null } = {}) {
   const cfg = defaultRuntimeConfig(env);
   fs.mkdirSync(cfg.workRoot, { recursive: true });
 
@@ -154,6 +200,7 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
 
       const child = spawn(cfg.pythonExe, args, {
         windowsHide: true,
+        env: buildSafeChildEnv(env),
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       job.child = child;
@@ -190,7 +237,10 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
           return reject(err);
         }
         if (code !== 0 || !fs.existsSync(job.rawResultPath)) {
-          const err = new Error(`Analiz betiği başarısız oldu (kod=${code}): ${stderr.slice(-400)}`);
+          if (stderr.trim()) {
+            console.error(`[autonomous-analysis] python stderr job=${job.jobId.slice(0, 8)} code=${code}: ${stderr.slice(-400)}`);
+          }
+          const err = new Error('Video analizi sırasında bir işlem hatası oluştu. Lütfen tekrar deneyin.');
           err.code = 'analysis_failed';
           return reject(err);
         }
@@ -257,7 +307,9 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
         d04Vlm: rawAnalysis.d04_vlm || null,
         annotatedVideoReady: hasAnnotatedVideo,
         annotatedVideoUrl: hasAnnotatedVideo
-          ? `/api/analysis/jobs/${job.jobId}/annotated-video`
+          ? (signAnnotatedVideoUrl
+              ? signAnnotatedVideoUrl(job.jobId, `/api/analysis/jobs/${job.jobId}/annotated-video`)
+              : `/api/analysis/jobs/${job.jobId}/annotated-video`)
           : null,
         limitations: rawAnalysis.limitations || [],
       };
@@ -552,6 +604,7 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
 }
 
 module.exports = {
+  buildSafeChildEnv,
   createAutonomousAnalysisJobs,
   defaultRuntimeConfig,
 };

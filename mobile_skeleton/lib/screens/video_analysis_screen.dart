@@ -30,6 +30,7 @@ class VideoAnalysisScreen extends StatefulWidget {
     void Function(String stage)? onStage,
   })?
   analyzeVideo;
+  final Future<void> Function(String jobId)? cancelAnalysisJob;
   final bool experimentalD01;
   final D01PilotApi? pilotApi;
   final String initialPilotAccessKey;
@@ -40,6 +41,7 @@ class VideoAnalysisScreen extends StatefulWidget {
     this.tabVisibility,
     this.analysisService,
     this.analyzeVideo,
+    this.cancelAnalysisJob,
     this.experimentalD01 = false,
     this.pilotApi,
     this.initialPilotAccessKey = '',
@@ -89,6 +91,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
   String? _videoOpenError;
   int _selectionRequest = 0;
   int _analysisRequest = 0;
+  String? _activeServerJobId;
   final Set<VideoPlayerController> _pendingCandidates = {};
   final Map<VideoPlayerController, Future<void>> _candidateDisposals = {};
   final Map<VideoPlayerController, Completer<void>> _candidateInvalidations =
@@ -376,6 +379,16 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     }
   }
 
+  void _cancelActiveServerJob() {
+    final jobId = _activeServerJobId;
+    _activeServerJobId = null;
+    if (jobId != null && jobId.isNotEmpty) {
+      final cancelFn =
+          widget.cancelAnalysisJob ?? ServerApiService.cancelAnalysisJob;
+      unawaited(cancelFn(jobId).catchError((Object _) {}));
+    }
+  }
+
   Future<bool> _openCandidate(
     VideoPlayerController candidate,
     int request, {
@@ -435,6 +448,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         ++_analysisRequest;
         ++_videoModeRequest;
       });
+      _cancelActiveServerJob();
       if (oldController != null) {
         try {
           await oldController.dispose();
@@ -850,28 +864,51 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       return;
     }
     final request = ++_analysisRequest;
+    _cancelActiveServerJob();
     setState(() {
       _isAnalyzing = true;
       _analysisStage = 'Video sunucuya yükleniyor...';
     });
     try {
-      final runFn = widget.analyzeVideo ?? ServerApiService.analyzeVideo;
-      final aiResult = await runFn(
-        file,
-        onStage: (stage) {
-          if (!mounted || request != _analysisRequest) return;
-          final label = switch (stage) {
-            'connecting' => 'Sunucu bağlantısı doğrulanıyor...',
-            'uploading' => 'Video sunucuya yükleniyor...',
-            'queued' => 'Analiz sıraya alındı...',
-            'analyzing_video' => 'Otonom yüz, ses, bakış (PaGE) ve davranış analizi yapılıyor...',
-            'evaluating_wp5' => 'Farkındalık göstergesi (Yeşil/Sarı/Kırmızı) hesaplanıyor...',
-            'generating_summary' => 'Türkçe özet açıklama hazırlanıyor...',
-            _ => 'Analiz işleniyor...',
-          };
-          setState(() => _analysisStage = label);
-        },
-      );
+      void handleStage(String stage) {
+        if (!mounted || request != _analysisRequest) return;
+        final label = switch (stage) {
+          'connecting' => 'Sunucu bağlantısı doğrulanıyor...',
+          'uploading' => 'Video sunucuya yükleniyor...',
+          'queued' => 'Analiz sıraya alındı...',
+          'analyzing_video' =>
+            'Otonom yüz, ses, bakış (PaGE) ve davranış analizi yapılıyor...',
+          'evaluating_wp5' =>
+            'Farkındalık göstergesi (Yeşil/Sarı/Kırmızı) hesaplanıyor...',
+          'generating_summary' => 'Türkçe özet açıklama hazırlanıyor...',
+          _ => 'Analiz işleniyor...',
+        };
+        setState(() => _analysisStage = label);
+      }
+
+      final Map<String, dynamic> aiResult;
+      if (widget.analyzeVideo != null) {
+        aiResult = await widget.analyzeVideo!(file, onStage: handleStage);
+      } else {
+        aiResult = await ServerApiService.analyzeVideo(
+          file,
+          onStage: handleStage,
+          onJobCreated: (jobId) {
+            if (mounted && request == _analysisRequest) {
+              _activeServerJobId = jobId;
+            } else {
+              final cancelFn =
+                  widget.cancelAnalysisJob ??
+                  ServerApiService.cancelAnalysisJob;
+              unawaited(cancelFn(jobId).catchError((Object _) {}));
+            }
+          },
+          isCancelled: () => !mounted || request != _analysisRequest,
+        );
+      }
+      if (request == _analysisRequest) {
+        _activeServerJobId = null;
+      }
       if (!mounted ||
           request != _analysisRequest ||
           !identical(controller, _controller) ||
@@ -985,6 +1022,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         ),
       );
     } catch (err) {
+      if (request == _analysisRequest) {
+        _activeServerJobId = null;
+      }
       if (!mounted ||
           request != _analysisRequest ||
           !identical(controller, _controller)) {
@@ -1221,6 +1261,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     ++_selectionRequest;
     ++_analysisRequest;
     ++_videoModeRequest;
+    _cancelActiveServerJob();
     widget.tabVisibility?.removeListener(_tabVisibilityChanged);
     _controlsTimer?.cancel();
     _scrollController.dispose();

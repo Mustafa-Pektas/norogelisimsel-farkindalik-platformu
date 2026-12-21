@@ -121,6 +121,50 @@ def normalize_tr(text: str) -> str:
     return re.sub(r"[^\wçğıöşü]", "", text.casefold())
 
 
+def levenshtein_distance(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        curr = [i]
+        for j, cb in enumerate(b, 1):
+            cost = 0 if ca == cb else 1
+            curr.append(min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost))
+        prev = curr
+    return prev[-1]
+
+
+def _consonant_skeleton(word: str) -> str:
+    return re.sub(r"[aeıioöuü]", "", word)
+
+
+def name_matches_target(token_norm: str, target_norm: str) -> bool:
+    """Fonetik yazım sapmalarını (ör. Brandon <-> Brendan, Ella <-> Ela) güvenli biçimde eşler."""
+    if not token_norm or not target_norm:
+        return False
+    if token_norm == target_norm:
+        return True
+    if token_norm in NON_NAME_TOKENS:
+        return False
+    dist = levenshtein_distance(token_norm, target_norm)
+    if len(target_norm) >= 5:
+        if len(token_norm) < 4:
+            return False
+        if dist <= 1:
+            return True
+        if dist <= 2 and (
+            token_norm[0] == target_norm[0]
+            or _consonant_skeleton(token_norm) == _consonant_skeleton(target_norm)
+        ):
+            return True
+        return False
+    return dist <= 1 and len(token_norm) >= 3 and token_norm[0] == target_norm[0]
+
+
 def filter_whisper_segments(
     segments: Any,
     duration_s: Optional[float] = None,
@@ -235,7 +279,7 @@ def classify_speech_stimuli(
                     )
                 )
                 if first is not bak_tok and (
-                    (target_name_norm and first.norm == target_name_norm)
+                    (target_name_norm and name_matches_target(first.norm, target_name_norm))
                     or first.norm in COMMON_CHILD_NAMES
                     or clean_short_call
                 ):
@@ -250,10 +294,10 @@ def classify_speech_stimuli(
                     )
             continue
 
-        # 3) D01: Açık çocuk adı verilmişse tam eşleşme
+        # 3) D01: Açık çocuk adı verilmişse tam veya fonetik yakın eşleşme
         if target_name_norm:
             for t in utt:
-                if t.norm == target_name_norm and t.probability >= 0.55:
+                if name_matches_target(t.norm, target_name_norm) and t.probability >= 0.45:
                     stimuli.append(
                         SpeechStimulus(
                             card_id="D01",
@@ -527,8 +571,10 @@ def detect_call_speaker(
         except Exception:
             yield
 
+    from .person_tracker import load_mediapipe_base_options
+
     opts = FaceLandmarkerOptions(
-        base_options=BaseOptions(model_asset_path=str(face_model_path)),
+        base_options=load_mediapipe_base_options(face_model_path),
         running_mode=RunningMode.IMAGE,
         num_faces=2,
         min_face_detection_confidence=0.35,
@@ -625,6 +671,7 @@ def extract_speech_events(
     child_name: Optional[str] = None,
     device: str = "auto",
     refine_onsets: bool = True,
+    language: Optional[str] = None,
 ) -> dict[str, Any]:
     """Videodan offline faster-whisper + Celil call_onset (10 ms perde) ile uyaranları çıkarır."""
     model_dir = Path(whisper_model_dir)
@@ -651,15 +698,18 @@ def extract_speech_events(
     if resolved_device == "cuda":
         _preload_cuda_dlls()
 
+    raw_lang = language if language is not None else os.environ.get("ANALYSIS_ASR_LANGUAGE", "tr")
+    resolved_language = None if str(raw_lang).strip().lower() in ("auto", "none", "") else str(raw_lang).strip()
+
     def _transcribe_with(dev: str):
         compute_type = "int8_float16" if dev == "cuda" else "int8"
         kw = {"cpu_threads": 4} if dev == "cpu" else {}
         model = WhisperModel(str(model_dir), device=dev, compute_type=compute_type, local_files_only=True, **kw)
         # Duyarlı Silero VAD (threshold=0.15): sessiz oyun aralıklarını atlayarak hızlanır;
-        # yumuşak Türkçe hitapları ("Bak.", "Mert.") kesmemek için eşik düşük tutulur, 0 kelime dönerse VAD'sız yenilenir.
+        # yumuşak hitapları ("Bak.", "Mert.") kesmemek için eşik düşük tutulur, 0 kelime dönerse VAD'sız yenilenir.
         segments, _ = model.transcribe(
             str(video_path),
-            language="tr",
+            language=resolved_language,
             task="transcribe",
             word_timestamps=True,
             condition_on_previous_text=False,
@@ -673,10 +723,10 @@ def extract_speech_events(
             },
         )
         toks = filter_whisper_segments(segments, duration_s=duration_s)
-        if not toks and (duration_s is None or duration_s >= 6.0):
+        if not toks and (duration_s is None or duration_s >= 4.0):
             segments, _ = model.transcribe(
                 str(video_path),
-                language="tr",
+                language=resolved_language,
                 task="transcribe",
                 word_timestamps=True,
                 condition_on_previous_text=False,

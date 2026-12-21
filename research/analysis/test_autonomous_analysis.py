@@ -1683,6 +1683,96 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
         self.assertIsNotNone(f_red)
         self.assertEqual(f_red.status, STATUS_NOT_OBSERVED)
 
+    def test_mediapipe_buffer_loading_supports_turkish_unicode_path(self):
+        import tempfile
+        from pathlib import Path
+        from research.analysis.person_tracker import load_mediapipe_base_options
+
+        with tempfile.TemporaryDirectory() as td:
+            tr_dir = Path(td) / "Ekran Kayıtları" / "Çözüm"
+            tr_dir.mkdir(parents=True)
+            model_file = tr_dir / "sahte_model.task"
+            payload = b"MP_TASK_BYTES_TURKCE_YOL_TESTI"
+            model_file.write_bytes(payload)
+            opts = load_mediapipe_base_options(model_file)
+            self.assertEqual(opts.model_asset_buffer, payload)
+            self.assertFalse(opts.model_asset_path)
+
+    def test_pillarbox_and_black_title_card_detection(self):
+        import tempfile
+        from pathlib import Path
+        import cv2
+        from research.analysis.person_tracker import (
+            DISCOVERY_TILES,
+            detect_content_region_and_start,
+            map_tiles_to_content_region,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            vpath = Path(td) / "pillarbox_intro.mp4"
+            fps = 10.0
+            w, h = 320, 180
+            wr = cv2.VideoWriter(str(vpath), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+            # İlk 2.0 sn siyah başlık kartı, sonraki 6.0 sn ortada %40 genişliğinde içerik (%60 pillarbox)
+            for i in range(80):
+                fr = np.zeros((h, w, 3), dtype=np.uint8)
+                if i >= 20:
+                    cv2.rectangle(fr, (96, 10), (224, 170), (140, 160, 180), -1)
+                wr.write(fr)
+            wr.release()
+
+            cap = cv2.VideoCapture(str(vpath))
+            try:
+                start_s, box = detect_content_region_and_start(cap, fps, 8.0)
+            finally:
+                cap.release()
+            self.assertGreaterEqual(start_s, 1.5)
+            self.assertLessEqual(start_s, 2.6)
+            self.assertGreater(box[0], 0.20)
+            self.assertLess(box[2], 0.80)
+            mapped = map_tiles_to_content_region(DISCOVERY_TILES, box)
+            self.assertTrue(all(t[0] >= box[0] - 1e-6 and t[2] <= box[2] + 1e-6 for t in mapped))
+
+    def test_single_person_cluster_merges_moving_infant_without_fake_adult(self):
+        from research.analysis.person_tracker import cluster_discovery_faces
+
+        # Hiçbir tek karede aynı anda 2 yüz yok (max_concurrent=1), ama bebek soldan sağa hareket etmiş
+        dets_single = [
+            [FaceObservation(0, 0.0, (0.20, 0.45, 0.30, 0.58), 48.0)],
+            [FaceObservation(12, 0.5, (0.22, 0.46, 0.32, 0.59), 48.0)],
+            [FaceObservation(24, 1.0, (0.55, 0.44, 0.65, 0.57), 48.0)],
+            [FaceObservation(36, 1.5, (0.56, 0.45, 0.66, 0.58), 48.0)],
+        ]
+        anchors_single = cluster_discovery_faces(dets_single)
+        self.assertEqual(len(anchors_single), 1)
+
+        # Aynı karede 2 yüz varsa (max_concurrent=2) iki ayrı kişi korunmalı!
+        dets_pair = [
+            [
+                FaceObservation(0, 0.0, (0.20, 0.25, 0.30, 0.38), 52.0),
+                FaceObservation(0, 0.0, (0.55, 0.45, 0.65, 0.58), 46.0),
+            ],
+            [
+                FaceObservation(12, 0.5, (0.20, 0.25, 0.30, 0.38), 52.0),
+                FaceObservation(12, 0.5, (0.55, 0.45, 0.65, 0.58), 46.0),
+            ],
+        ]
+        anchors_pair = cluster_discovery_faces(dets_pair)
+        self.assertEqual(len(anchors_pair), 2)
+
+    def test_phonetic_levenshtein_child_name_matching(self):
+        from research.analysis.audio_events import name_matches_target
+
+        self.assertTrue(name_matches_target("brandon", "brendan"))
+        self.assertTrue(name_matches_target("ella", "ela"))
+        self.assertFalse(name_matches_target("araba", "brendan"))
+        self.assertFalse(name_matches_target("bak", "ela"))
+
+        tokens = [WordToken("Brandon!", "brandon", 2.0, 2.5, 0.72, no_speech_prob=0.05, avg_logprob=-0.4)]
+        stims = classify_speech_stimuli(tokens, child_name="Brendan")
+        self.assertEqual(len(stims), 1)
+        self.assertEqual(stims[0].card_id, "D01")
+
 
 if __name__ == "__main__":
     unittest.main()

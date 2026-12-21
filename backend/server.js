@@ -8,7 +8,7 @@ const multer = require('multer');
 const fs = require('fs');
 const path = require('path');
 const { deltaTCompliance } = require('./delta_t');
-const { createHash, timingSafeEqual } = require('node:crypto');
+const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
 const { GoogleGenerativeAI, SchemaType } = require('@google/generative-ai');
 const { generateText, generateTextWithUsage } = require('./gemini_text');
 const { createScenarioInputHandler, defaultCardsPath } = require('./scenario_input_generation');
@@ -65,7 +65,8 @@ if (deployment) {
       (autonomousEnabled &&
         ((req.path === '/api/analysis/jobs' && ['POST', 'OPTIONS'].includes(req.method)) ||
         (/^\/api\/analysis\/jobs\/[^/]+$/.test(req.path) && ['GET', 'DELETE', 'OPTIONS'].includes(req.method)) ||
-        (/^\/api\/analysis\/jobs\/[^/]+\/result$/.test(req.path) && ['GET', 'OPTIONS'].includes(req.method))));
+        (/^\/api\/analysis\/jobs\/[^/]+\/result$/.test(req.path) && ['GET', 'OPTIONS'].includes(req.method)) ||
+        (/^\/api\/analysis\/jobs\/[^/]+\/annotated-video$/.test(req.path) && ['GET', 'HEAD', 'OPTIONS'].includes(req.method))));
     if (!allowed) return res.status(404).json({ success: false, error: 'Endpoint bu çalışma modunda açık değil.' });
     next();
   });
@@ -76,6 +77,20 @@ if (deployment || pilotEnabled) {
     if (!deployment && !req.path.startsWith('/api/pilot-d01/')) return next();
     if (req.path === '/health' || req.method === 'OPTIONS' ||
         (env.VIDEO_PRODUCTION_ENABLED === 'true' && req.path.startsWith('/api/video-production/'))) return next();
+    const annotatedMatch = /^\/api\/analysis\/jobs\/([^/]+)\/annotated-video$/.exec(req.path);
+    if (deployment && autonomousEnabled && annotatedMatch && typeof req.query?.exp === 'string' && typeof req.query?.sig === 'string') {
+      const expMs = Number(req.query.exp);
+      const sigHex = req.query.sig;
+      if (Number.isFinite(expMs) && expMs > Date.now() && /^[a-f0-9]{64}$/i.test(sigHex)) {
+        const expected = createHmac('sha256', teamKeyHash)
+          .update(`annotated-video:${annotatedMatch[1]}:${expMs}`)
+          .digest();
+        const actual = Buffer.from(sigHex, 'hex');
+        if (actual.length === expected.length && timingSafeEqual(expected, actual)) {
+          return next();
+        }
+      }
+    }
     const authorization = req.get('authorization');
     const match = typeof authorization === 'string' ? /^Bearer ([^\s]+)$/i.exec(authorization) : null;
     // Sabit boyutlu hash'ler: uzunluk farkında erken secret karşılaştırması yapılmaz.
@@ -108,8 +123,18 @@ const apiKey = rawKey.replace(/^["']|["']$/g, '').trim();
 const hasApiKey = Boolean(apiKey && !apiKey.includes('BURAYA_GEMINI') && apiKey.length > 15);
 const genAI = injectedGenAI ?? (hasApiKey ? new GoogleGenerativeAI(apiKey) : null);
 if (autonomousEnabled) {
+  const signAnnotatedVideoUrl = deployment
+    ? (jobId, basePath) => {
+        const expMs = Date.now() + 15 * 60 * 1000;
+        const sig = createHmac('sha256', teamKeyHash)
+          .update(`annotated-video:${jobId}:${expMs}`)
+          .digest('hex');
+        return `${basePath}?exp=${expMs}&sig=${sig}`;
+      }
+    : null;
   app.locals.autonomousAnalysis = createAutonomousAnalysisJobs(env, {
     genAI,
+    signAnnotatedVideoUrl,
     ...(autonomousAnalysis || {}),
   });
   app.locals.autonomousAnalysis.install(app);
@@ -154,22 +179,26 @@ const BEHAVIORS = {
   'D10': 'Kalemle kendiliğinden karalama yapma (Spontaneous Scribbling: Pastel boyayla kâğıtta çizgiler oluşturma)',
 };
 
-// Geriye dönük uyumluluk takma adı ve ONT eşlemesi
+// Geriye dönük uyumluluk takma adı ve ONT -> D01..D10 kod eşlemesi
+const ONT_MAP = {
+  'ONT-01': 'D01',
+  'ONT-02': 'D02',
+  'ONT-03': 'D05',
+  'ONT-04': 'D02',
+  'ONT-05': 'D03',
+  'ONT-06': 'D03',
+  'ONT-07': 'D05',
+  'ONT-08': 'D07',
+  'ONT-09': 'D04',
+  'ONT-10': 'D06',
+  'ONT-11': 'D08',
+  'ONT-12': 'D09',
+  'ONT-13': 'D10',
+};
+
 const ONTOLOGIES = {
   ...BEHAVIORS,
-  'ONT-01': BEHAVIORS['D01'],
-  'ONT-02': BEHAVIORS['D02'],
-  'ONT-03': BEHAVIORS['D05'],
-  'ONT-04': BEHAVIORS['D02'],
-  'ONT-05': BEHAVIORS['D03'],
-  'ONT-06': BEHAVIORS['D03'],
-  'ONT-07': BEHAVIORS['D05'],
-  'ONT-08': BEHAVIORS['D07'],
-  'ONT-09': BEHAVIORS['D04'],
-  'ONT-10': BEHAVIORS['D06'],
-  'ONT-11': BEHAVIORS['D08'],
-  'ONT-12': BEHAVIORS['D09'],
-  'ONT-13': BEHAVIORS['D10'],
+  ...Object.fromEntries(Object.entries(ONT_MAP).map(([ont, code]) => [ont, BEHAVIORS[code]])),
 };
 
 const RISK_PROFILES = {

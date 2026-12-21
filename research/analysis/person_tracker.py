@@ -202,12 +202,126 @@ def deduplicate_observations(
     return kept
 
 
+def load_mediapipe_base_options(model_path: str | Path) -> Any:
+    """MediaPipe modelini dosya yolu yerine bellek tamponuyla yükler.
+
+    Windows'ta C++ `model_asset_path` yükleyicisinin Türkçe/Unicode karakterli
+    klasör yollarında (ör. `Ekran Kayıtları`, `Masaüstü`) çökmesini kalıcı olarak önler.
+    """
+    from mediapipe.tasks.python import BaseOptions
+
+    data = Path(model_path).read_bytes()
+    return BaseOptions(model_asset_buffer=data)
+
+
+def detect_content_region_and_start(
+    cap: Any,
+    fps: float,
+    duration_s: float,
+    *,
+    dark_mean_thresh: float = 18.0,
+    dark_p90_thresh: float = 35.0,
+    border_p90_thresh: float = 14.0,
+    min_border_frac: float = 0.18,
+) -> tuple[float, tuple[float, float, float, float]]:
+    """Siyah başlık kartı başlangıcını ve siyah kenarlık (pillarbox/letterbox) bölgesini tespit eder.
+
+    Normal tam-kare videolarda `(0.0, (0.0, 0.0, 1.0, 1.0))` döndürerek sıfır değişiklik yapar.
+    """
+    if fps <= 0.0:
+        return 0.0, (0.0, 0.0, 1.0, 1.0)
+
+    max_intro_s = min(6.0, duration_s * 0.40) if duration_s > 0 else 6.0
+    content_start_s = 0.0
+    sampled_gray: list[np.ndarray] = []
+
+    # 1) İlk karelerden siyah başlık kartını atla
+    probe_times = [round(t * 0.5, 2) for t in range(int(max_intro_s * 2) + 1)]
+    for t_s in probe_times:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(round(t_s * fps)))
+        ok, frame = cap.read()
+        if not ok or frame is None or frame.ndim < 2:
+            break
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        mean_luma = float(np.mean(gray))
+        p90_luma = float(np.percentile(gray, 90))
+        if mean_luma < dark_mean_thresh and p90_luma < dark_p90_thresh:
+            continue
+        content_start_s = t_s
+        sampled_gray.append(gray)
+        break
+
+    if not sampled_gray:
+        return 0.0, (0.0, 0.0, 1.0, 1.0)
+
+    # 2) İçerik bölgesinden 2 ek kare örnekle ve sabit siyah pillarbox/letterbox var mı kontrol et
+    for offset_s in (1.5, 3.5):
+        t_s = content_start_s + offset_s
+        if duration_s > 0 and t_s >= duration_s - 0.2:
+            break
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(round(t_s * fps)))
+        ok, frame = cap.read()
+        if ok and frame is not None and frame.ndim >= 2:
+            sampled_gray.append(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))
+
+    h, w = sampled_gray[0].shape[:2]
+    if w < 32 or h < 32:
+        return content_start_s, (0.0, 0.0, 1.0, 1.0)
+
+    col_p90 = np.max([np.percentile(g, 90, axis=0) for g in sampled_gray], axis=0)
+    row_p90 = np.max([np.percentile(g, 90, axis=1) for g in sampled_gray], axis=0)
+
+    non_black_cols = np.where(col_p90 >= border_p90_thresh)[0]
+    non_black_rows = np.where(row_p90 >= border_p90_thresh)[0]
+
+    cx1, cy1, cx2, cy2 = 0.0, 0.0, 1.0, 1.0
+    if len(non_black_cols) >= max(16, int(0.20 * w)):
+        lx = int(non_black_cols[0])
+        rx = int(non_black_cols[-1]) + 1
+        border_w_frac = (lx + (w - rx)) / float(w)
+        if border_w_frac >= min_border_frac and (rx - lx) >= int(0.25 * w):
+            cx1 = max(0.0, lx / float(w))
+            cx2 = min(1.0, rx / float(w))
+
+    if len(non_black_rows) >= max(16, int(0.20 * h)):
+        ty = int(non_black_rows[0])
+        by = int(non_black_rows[-1]) + 1
+        border_h_frac = (ty + (h - by)) / float(h)
+        if border_h_frac >= min_border_frac and (by - ty) >= int(0.25 * h):
+            cy1 = max(0.0, ty / float(h))
+            cy2 = min(1.0, by / float(h))
+
+    return content_start_s, (cx1, cy1, cx2, cy2)
+
+
+def map_tiles_to_content_region(
+    tiles: tuple[tuple[float, float, float, float], ...],
+    content_box: tuple[float, float, float, float],
+) -> tuple[tuple[float, float, float, float], ...]:
+    """Keşif ızgarasını aktif içerik bölgesine (pillarbox dışı alana) eşler."""
+    cx1, cy1, cx2, cy2 = content_box
+    cw = max(1e-6, cx2 - cx1)
+    ch = max(1e-6, cy2 - cy1)
+    if cx1 <= 0.001 and cy1 <= 0.001 and cx2 >= 0.999 and cy2 >= 0.999:
+        return tiles
+    return tuple(
+        (
+            cx1 + tx1 * cw,
+            cy1 + ty1 * ch,
+            cx1 + tx2 * cw,
+            cy1 + ty2 * ch,
+        )
+        for tx1, ty1, tx2, ty2 in tiles
+    )
+
+
 def cluster_discovery_faces(
     frame_detections: list[list[FaceObservation]],
     cluster_radius: float = 0.11,
     min_hits: int = 2,
 ) -> list[tuple[float, float, float, float]]:
     """Keşif karelerindeki yüzleri uzamsal kümeler halinde birleştirir."""
+    max_concurrent = max((len(dets) for dets in frame_detections), default=0)
     clusters: list[list[FaceObservation]] = []
     for dets in frame_detections:
         for obs in dets:
@@ -242,6 +356,16 @@ def cluster_discovery_faces(
                 float(np.median([m.bbox[i] for m in members])) for i in range(4)
             )
             anchors.append(box)  # type: ignore[arg-type]
+
+    # Hiçbir tek karede aynı anda 2+ yüz görünmediyse (max_concurrent == 1),
+    # hareketli tek bebeğin iki ayrı kümeye bölünüp sahte yetişkin üretmesini önle.
+    if max_concurrent == 1 and len(anchors) >= 2:
+        all_obs = [obs for dets in frame_detections for obs in dets]
+        if all_obs:
+            merged = tuple(
+                float(np.median([m.bbox[i] for m in all_obs])) for i in range(4)
+            )
+            return [merged]  # type: ignore[list-item]
 
     anchors.sort(key=lambda b: (b[0] + b[2]) * 0.5)
     return anchors
@@ -407,7 +531,6 @@ def track_scene_faces(
 ) -> SceneTrackingResult:
     """Video boyunca tüm kişilerin yüzlerini otonom olarak keşfeder ve takip eder."""
     import mediapipe as mp
-    from mediapipe.tasks.python import BaseOptions
     from mediapipe.tasks.python.vision import FaceLandmarker, FaceLandmarkerOptions, RunningMode
 
     video_path = Path(video_path)
@@ -431,7 +554,7 @@ def track_scene_faces(
         duration_s = reported_frames / fps if reported_frames > 0 else 0.0
 
         options = FaceLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(face_model_path)),
+            base_options=load_mediapipe_base_options(face_model_path),
             running_mode=RunningMode.IMAGE,
             num_faces=4,
             min_face_detection_confidence=min_detection_confidence,
@@ -458,29 +581,45 @@ def track_scene_faces(
         with _quiet_stderr():
             landmarker = FaceLandmarker.create_from_options(options)
         with landmarker:
-            # 1) İlk keşif penceresi: örtüşen 4x2 ızgara ile tüm kişileri bul.
-            discovery_end_s = min(discovery_seconds, duration_s if duration_s > 0 else discovery_seconds)
+            # 1) İlk keşif penceresi: siyah başlık kartını atla, pillarbox dışı aktif alanda 4x2 ızgara tara.
+            content_start_s, content_box = detect_content_region_and_start(cap, fps, duration_s)
+            active_tiles = map_tiles_to_content_region(DISCOVERY_TILES, content_box)
+            start_frame = max(0, int(round(content_start_s * fps)))
+            discovery_end_s = min(
+                content_start_s + discovery_seconds,
+                duration_s if duration_s > 0 else content_start_s + discovery_seconds,
+            )
             step_frames = max(1, int(round(discovery_step_s * fps)))
-            max_disc_frame = max(1, int(round(discovery_end_s * fps)))
+            max_disc_frame = max(start_frame + 1, int(round(discovery_end_s * fps)))
             disc_detections: list[list[FaceObservation]] = []
 
-            for f_idx in range(0, max_disc_frame, step_frames):
-                cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
-                ok, frame = cap.read()
-                if not ok:
-                    break
-                # Telefon dikey (rotation=90) MP4'lerinde cap.get() döndürme öncesi boyutu verebilir;
-                # gerçek decode edilen kare boyutunu (frame.shape) esas al.
-                if frame is not None and frame.ndim >= 2:
-                    fh, fw = int(frame.shape[0]), int(frame.shape[1])
-                    if fw > 0 and fh > 0:
-                        width, height = fw, fh
-                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                t_s = f_idx / fps
-                raw_obs: list[FaceObservation] = []
-                for tile in DISCOVERY_TILES:
-                    raw_obs.extend(_extract_observations_from_crop(landmarker, rgb, f_idx, t_s, tile, mp))
-                disc_detections.append(deduplicate_observations(raw_obs))
+            def _scan_discovery_range(f_start: int, f_end: int, f_step: int) -> None:
+                nonlocal width, height
+                for f_idx in range(f_start, f_end, f_step):
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
+                    ok, frame = cap.read()
+                    if not ok:
+                        break
+                    # Telefon dikey (rotation=90) MP4'lerinde cap.get() döndürme öncesi boyutu verebilir;
+                    # gerçek decode edilen kare boyutunu (frame.shape) esas al.
+                    if frame is not None and frame.ndim >= 2:
+                        fh, fw = int(frame.shape[0]), int(frame.shape[1])
+                        if fw > 0 and fh > 0:
+                            width, height = fw, fh
+                    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    t_s = f_idx / fps
+                    raw_obs: list[FaceObservation] = []
+                    for tile in active_tiles:
+                        raw_obs.extend(_extract_observations_from_crop(landmarker, rgb, f_idx, t_s, tile, mp))
+                    disc_detections.append(deduplicate_observations(raw_obs))
+
+            _scan_discovery_range(start_frame, max_disc_frame, step_frames)
+
+            # İlk pencerede yüz bulunamadıysa (ör. çocuk başında yere bakıyorsa) dinamik keşif uzatması yap.
+            if not any(disc_detections) and duration_s > discovery_end_s + 1.0:
+                ext_end_s = min(duration_s, content_start_s + 18.0)
+                ext_max_frame = max(max_disc_frame, int(round(ext_end_s * fps)))
+                _scan_discovery_range(max_disc_frame, ext_max_frame, max(1, int(round(1.2 * fps))))
 
             anchors = cluster_discovery_faces(disc_detections)
             status, reason, child_idx, adult_indices = assign_roles(anchors)

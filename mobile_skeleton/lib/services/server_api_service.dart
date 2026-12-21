@@ -168,6 +168,20 @@ class ServerApiService {
     }
   }
 
+  /// Sunucuda devam eden bir otonom analiz işini en iyi çabayla iptal eder.
+  static Future<void> cancelAnalysisJob(String jobId) async {
+    final trimmed = jobId.trim();
+    if (trimmed.isEmpty) return;
+    try {
+      final activeBaseUrl = await getBaseUrl();
+      await http
+          .delete(Uri.parse('$activeBaseUrl/api/analysis/jobs/$trimmed'))
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // İptal isteği en iyi çaba (best-effort) çalışır; kullanıcı akışını bloklamaz.
+    }
+  }
+
   /// Seçilen 2-3 dk videoyu elle yüz/zaman seçimi olmadan otonom analiz hattına
   /// (/api/analysis/jobs) gönderir, iş tamamlanana kadar izler ve WP5
   /// (yeşil/sarı/kırmızı farkındalık göstergesi + zaman damgalı bulgular) sonucunu döndürür.
@@ -175,6 +189,8 @@ class ServerApiService {
     File videoFile, {
     String? childName,
     void Function(String stage)? onStage,
+    void Function(String jobId)? onJobCreated,
+    bool Function()? isCancelled,
     Duration pollInterval = const Duration(seconds: 2),
     Duration maxWait = const Duration(minutes: 10),
   }) async {
@@ -185,6 +201,10 @@ class ServerApiService {
       throw Exception(
         'Analiz sunucusuna ulaşılamadı ($activeBaseUrl). Bilgisayarın aynı ağda açık olduğunu ve sağ üstteki sunucu ayarından güncel IP adresini doğrulayın.',
       );
+    }
+
+    if (isCancelled?.call() == true) {
+      throw Exception('Analiz iptal edildi.');
     }
 
     final request = http.MultipartRequest(
@@ -213,9 +233,23 @@ class ServerApiService {
       throw Exception('Sunucu analiz iş kimliği döndürmedi.');
     }
 
+    if (isCancelled?.call() == true) {
+      await cancelAnalysisJob(jobId);
+      throw Exception('Analiz iptal edildi.');
+    }
+    onJobCreated?.call(jobId);
+
     final deadline = DateTime.now().add(maxWait);
     while (DateTime.now().isBefore(deadline)) {
+      if (isCancelled?.call() == true) {
+        await cancelAnalysisJob(jobId);
+        throw Exception('Analiz iptal edildi.');
+      }
       await Future.delayed(pollInterval);
+      if (isCancelled?.call() == true) {
+        await cancelAnalysisJob(jobId);
+        throw Exception('Analiz iptal edildi.');
+      }
       final statusRes = await http
           .get(Uri.parse('$activeBaseUrl/api/analysis/jobs/$jobId'))
           .timeout(const Duration(seconds: 20));

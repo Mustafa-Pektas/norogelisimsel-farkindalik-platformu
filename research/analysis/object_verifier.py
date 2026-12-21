@@ -92,7 +92,13 @@ def _load_gdino_model(model_name: str, device: str, hf_cache: Path, *, allow_dow
     with contextlib.redirect_stdout(io.StringIO()):
         try:
             src = local_dir or model_name
-            kw: dict[str, Any] = {"local_files_only": local_dir is not None}
+            offline_forced = (
+                local_dir is not None
+                or os.environ.get("HF_HUB_OFFLINE") == "1"
+                or os.environ.get("TRANSFORMERS_OFFLINE") == "1"
+                or os.environ.get("ANALYSIS_OFFLINE") == "1"
+            )
+            kw: dict[str, Any] = {"local_files_only": offline_forced}
             if local_dir is None:
                 kw["cache_dir"] = cache_str
             proc = AutoProcessor.from_pretrained(src, **kw)
