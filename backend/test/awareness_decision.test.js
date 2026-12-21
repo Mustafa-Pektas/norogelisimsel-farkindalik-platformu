@@ -407,8 +407,9 @@ test('deployment mode signs annotated-video URL with HMAC and rejects tampered s
     const unsignedRes = await fetch(`${baseUrl}/api/analysis/jobs/${jobId}/annotated-video`);
     assert.equal(unsignedRes.status, 401);
 
-    // Tampered signature -> 401
-    const tamperedUrl = body.annotatedVideoUrl.replace(/sig=[a-f0-9]/, 'sig=0');
+    // Tampered signature -> 401 (always flip first hex digit even when HMAC starts with '0')
+    const tamperedUrl = body.annotatedVideoUrl.replace(/sig=([a-f0-9])/, (_, ch) => `sig=${ch === '0' ? '1' : '0'}`);
+    assert.notEqual(tamperedUrl, body.annotatedVideoUrl);
     const tamperedRes = await fetch(`${baseUrl}${tamperedUrl}`);
     assert.equal(tamperedRes.status, 401);
   } finally {
