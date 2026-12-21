@@ -449,7 +449,12 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
     (
       id: 'kitchen_atypical',
       label: 'Mutfak · Atipik',
-      scene: '20 aylık erkek çocuk ve babası aydınlık mutfak köşesinde çocuk masasında oturuyor; baba çocuğun adını söylediğinde çocuk dönmeden önündeki plastik fincanlarla oynamaya devam ediyor (atipik tepki).',
+      scene: '24 aylık erkek çocuk ve babası aydınlık mutfak köşesinde çocuk masasında oturuyor; çocuğun önünde küçük kırmızı oyuncak araba, üç ahşap blok, açık mavi kutu, boş beyaz kâğıt ve kalın mavi boya kalemi, karşı rafta sarı ördek duruyor.',
+    ),
+    (
+      id: 'playroom_mixed',
+      label: 'Oyun Köşesi · Karma',
+      scene: '28 aylık kız çocuk, annesi ve babasıyla aydınlık oturma odasında halıda oynuyor; çocuğun önünde bez bebek, boş küçük oyuncak bardak, kırmızı ahşap tren ve açık sepet, karşı alçak rafta peluş köpek ve şeffaf kapalı kutuda sarı ayı duruyor.',
     ),
   ];
 

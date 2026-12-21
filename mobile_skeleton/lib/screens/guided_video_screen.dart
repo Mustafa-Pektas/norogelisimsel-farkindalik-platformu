@@ -59,6 +59,10 @@ class GuidedVideoScreen extends StatefulWidget {
         'Sahne planı seçilen davranış kurallarını karşılamadı. Yeniden hazırlayabilirsiniz.',
       'guided_instruction_call_invalid' =>
         'D08 (jestsiz sözel yönerge) için kısa bir Türkçe yönerge cümlesi planlanamadı. Planı yeniden hazırlayabilirsiniz.',
+      'guided_behavior_profiles_invalid' =>
+        'Seçilen davranış profilleri seçili kartlarla uyuşmuyor. Profilleri kontrol edip tekrar deneyin.',
+      'guided_profile_mismatch' =>
+        'Üretilen sahne planı seçtiğiniz Gözlendi / Gözlenmedi / Belirsiz profiliyle uyuşmadı. Planı yeniden hazırlayabilirsiniz.',
       'guided_revision_invalid' =>
         'Görsel düzeltme notu geçersiz veya çok uzun (en fazla 400 karakter). Daha kısa yazıp tekrar deneyin.',
       'guided_request_invalid' =>
@@ -200,6 +204,41 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
 
   static const _timedBehaviors = {'D01', 'D02', 'D06', 'D07', 'D08'};
 
+  // Tüm 10 davranış kartı (serbest mod profil seçimi ve etiketleme için).
+  static const _allCardNames = {
+    'D01': 'İsme tepki',
+    'D02': 'İşarete yönelme',
+    'D03': 'İstemek için işaret',
+    'D04': 'Hayali oyun',
+    'D05': 'Nesne gösterme',
+    'D06': 'Motor taklit',
+    'D07': 'Gülümsemeye karşılık',
+    'D08': 'Jestsiz sözel yönerge',
+    'D09': 'Kaba yerleştirme',
+    'D10': 'Karalama',
+  };
+
+  static String _profileLabel(String? profile) => switch (profile) {
+        'atipik' => 'Gözlenmedi',
+        'belirsiz' => 'Belirsiz',
+        'tipik' => 'Gözlendi',
+        _ => 'Gözlendi',
+      };
+
+  static String? _profileSummaryBadge(dynamic rawProfiles) {
+    if (rawProfiles is! Map || rawProfiles.isEmpty) return null;
+    final values = rawProfiles.values.map((v) => v.toString()).toSet();
+    if (values.length == 1) {
+      return switch (values.first) {
+        'atipik' => 'Atipik',
+        'belirsiz' => 'Belirsiz',
+        'tipik' => 'Tipik',
+        _ => null,
+      };
+    }
+    return 'Karma';
+  }
+
   // 3 × 45 sn şablon modu (kural tabanlı plan; Gemini planı kullanılmaz).
   static const _templateCardNames = {
     'D01': 'İsme tepki',
@@ -252,9 +291,27 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       if (ordered.contains('D02') && _target.text.trim().isNotEmpty)
         'target': _target.text.trim(),
       'cards': [
-        for (final id in ordered) [id, _profiles[id] ?? 'tipik'],
+        for (final id in ordered)
+          [id, _profiles[id] == 'atipik' ? 'atipik' : 'tipik'],
       ],
     };
+  }
+
+  Map<String, String> _freeProfilesBody() => {
+        for (final id in _behaviorIds) id: _profiles[id] ?? 'tipik',
+      };
+
+  void _applyProfilePreset(String preset) {
+    setState(() {
+      for (var i = 0; i < _behaviorIds.length; i++) {
+        final id = _behaviorIds[i];
+        _profiles[id] = switch (preset) {
+          'atipik' => 'atipik',
+          'karma' => i.isEven ? 'atipik' : 'tipik',
+          _ => 'tipik',
+        };
+      }
+    });
   }
 
   String _gateReasonText(Object? reasons) {
@@ -679,7 +736,11 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     }
     final project = await _request(
       '/guided/projects',
-      body: {'request': widget.request, 'seconds': seconds},
+      body: {
+        'request': widget.request,
+        'seconds': seconds,
+        'behaviorProfiles': _freeProfilesBody(),
+      },
     );
     final id = project['id'] as String;
     final prefs = await SharedPreferences.getInstance();
@@ -826,6 +887,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
         body: {
           'request': request,
           'seconds': guided['seconds'] ?? guided['plan']?['duration'],
+          if (guided['behaviorProfiles'] is Map)
+            'behaviorProfiles': guided['behaviorProfiles'],
           'deferImage': true,
         },
       );
@@ -1047,6 +1110,38 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                               foreground: statusColor,
                               background: statusColor.withValues(alpha: 0.12),
                             ),
+                            if (_profileSummaryBadge(item['behaviorProfiles']) !=
+                                null)
+                              AppStatusBadge(
+                                label: _profileSummaryBadge(
+                                  item['behaviorProfiles'],
+                                )!,
+                                foreground:
+                                    _profileSummaryBadge(
+                                          item['behaviorProfiles'],
+                                        ) ==
+                                        'Atipik'
+                                    ? AppColors.rose
+                                    : _profileSummaryBadge(
+                                            item['behaviorProfiles'],
+                                          ) ==
+                                          'Karma'
+                                    ? AppColors.amber
+                                    : AppColors.emerald,
+                                background:
+                                    (_profileSummaryBadge(
+                                              item['behaviorProfiles'],
+                                            ) ==
+                                            'Atipik'
+                                        ? AppColors.rose
+                                        : _profileSummaryBadge(
+                                                item['behaviorProfiles'],
+                                              ) ==
+                                              'Karma'
+                                        ? AppColors.amber
+                                        : AppColors.emerald)
+                                        .withValues(alpha: 0.12),
+                              ),
                           ],
                         ),
                         subtitle: Text(
@@ -1531,6 +1626,103 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                     ],
                     const SizedBox(height: 16),
                     if (!_useTemplate) ...[
+                      const Text(
+                        'Davranış profili (hedef tepki)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Her kart için Gözlendi, Gözlenmedi (atipik) veya Belirsiz seçebilirsiniz.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.inkMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          ActionChip(
+                            key: const ValueKey('guided-profile-preset-tipik'),
+                            label: const Text('Tümü Gözlendi'),
+                            onPressed: busy
+                                ? null
+                                : () => _applyProfilePreset('tipik'),
+                          ),
+                          ActionChip(
+                            key: const ValueKey('guided-profile-preset-atipik'),
+                            label: const Text('Tümü Gözlenmedi (Atipik)'),
+                            onPressed: busy
+                                ? null
+                                : () => _applyProfilePreset('atipik'),
+                          ),
+                          ActionChip(
+                            key: const ValueKey('guided-profile-preset-karma'),
+                            label: const Text('Karma (Atipik + Tipik)'),
+                            onPressed: busy
+                                ? null
+                                : () => _applyProfilePreset('karma'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      for (final id in _behaviorIds)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$id · ${_allCardNames[id] ?? ''}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  for (final opt in const [
+                                    ('tipik', 'Gözlendi', AppColors.emeraldSoft),
+                                    ('atipik', 'Gözlenmedi', AppColors.roseSoft),
+                                    ('belirsiz', 'Belirsiz', AppColors.amberSoft),
+                                  ])
+                                    ChoiceChip(
+                                      key: ValueKey(
+                                        'guided-free-profile-$id-${opt.$1}',
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(
+                                        opt.$2,
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      selected:
+                                          (_profiles[id] ?? 'tipik') == opt.$1,
+                                      selectedColor: opt.$3,
+                                      onSelected: busy
+                                          ? null
+                                          : (selected) {
+                                              if (selected) {
+                                                setState(
+                                                  () => _profiles[id] = opt.$1,
+                                                );
+                                              }
+                                            },
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      const SizedBox(height: 8),
                       TextField(
                         key: const ValueKey('guided-duration-input'),
                         controller: _duration,
@@ -1889,7 +2081,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                             child: Align(
                               alignment: Alignment.centerLeft,
                               child: Text(
-                                '${cue['behaviorId']} · ${cue['start']}–${cue['end']} sn · gözlem ${cue['observeUntil']} sn\'ye kadar'
+                                '${cue['behaviorId']}'
+                                '${cue['profile'] == null ? '' : ' [${_profileLabel(cue['profile'] as String?)}]'}'
+                                ' · ${cue['start']}–${cue['end']} sn · gözlem ${cue['observeUntil']} sn\'ye kadar'
                                 '${cue['target'] == null ? '' : ' (${cue['target']})'}',
                                 style: const TextStyle(
                                   fontSize: 12.5,

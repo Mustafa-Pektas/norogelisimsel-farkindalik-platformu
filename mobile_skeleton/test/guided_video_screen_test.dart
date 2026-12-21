@@ -1187,4 +1187,134 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'GuidedVideoScreen free mode sends per-card tipik/atipik/belirsiz behaviorProfiles and formats profile errors',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      expect(
+        GuidedVideoScreen.formatApiError('guided_behavior_profiles_invalid'),
+        contains('davranış profilleri'),
+      );
+      expect(
+        GuidedVideoScreen.formatApiError('guided_profile_mismatch'),
+        contains('Gözlendi / Gözlenmedi / Belirsiz'),
+      );
+      Map<String, dynamic>? createBody;
+      final project = <String, dynamic>{
+        'id': 'proj-atipik',
+        'state': 'DRAFT',
+        'simulated': false,
+        'targetSeconds': 45,
+        'attempts': 0,
+        'operations': const [],
+        'context': {
+          'guided': {
+            'request': {
+              'requestVersion': '3.0',
+              'behaviors': const [
+                {'behaviorId': 'D01', 'cardVersion': '0.2'},
+                {'behaviorId': 'D02', 'cardVersion': '0.2'},
+                {'behaviorId': 'D07', 'cardVersion': '0.2'},
+              ],
+              'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+              'sceneContext': 'Anne ve çocuk masada oynuyor.',
+            },
+            'behaviorProfiles': const {
+              'D01': 'atipik',
+              'D02': 'belirsiz',
+              'D07': 'atipik',
+            },
+            'planState': 'ready',
+            'plan': {
+              'duration': 45,
+              'imagePrompt': 'Wide 16:9 candid photo...',
+              'videoPrompt': 'Generate 45 seconds...',
+              'cues': const [
+                {
+                  'behaviorId': 'D01',
+                  'profile': 'atipik',
+                  'start': 4,
+                  'end': 5,
+                  'observeUntil': 15,
+                  'target': 'mother',
+                },
+                {
+                  'behaviorId': 'D02',
+                  'profile': 'belirsiz',
+                  'start': 18,
+                  'end': 19,
+                  'observeUntil': 30,
+                  'target': 'yellow duck',
+                },
+              ],
+            },
+          },
+        },
+      };
+      final client = MockClient((req) async {
+        if (req.url.path.endsWith('/guided/config')) {
+          return http.Response(
+            jsonEncode({
+              'geminiEnabled': true,
+              'aiReady': true,
+              'imageReady': true,
+              'liveEnabled': true,
+            }),
+            200,
+          );
+        }
+        if (req.method == 'POST' &&
+            req.url.path.endsWith('/guided/projects')) {
+          createBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response(jsonEncode(project), 200);
+        }
+        return http.Response(jsonEncode(project), 200);
+      });
+      tester.view.physicalSize = const Size(1000, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: GuidedVideoScreen(
+            request: const {
+              'requestVersion': '3.0',
+              'behaviors': [
+                {'behaviorId': 'D01', 'cardVersion': '0.2'},
+                {'behaviorId': 'D02', 'cardVersion': '0.2'},
+                {'behaviorId': 'D07', 'cardVersion': '0.2'},
+              ],
+              'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+              'sceneContext': 'Anne ve çocuk masada oynuyor.',
+            },
+            accessKey: 'test-key',
+            client: client,
+            resolveServerUrl: () async => 'http://127.0.0.1:8000',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Apply 'Tümü Gözlenmedi (Atipik)' preset, then switch D02 to 'Belirsiz'.
+      await tester.tap(
+        find.byKey(const ValueKey('guided-profile-preset-atipik')),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('guided-free-profile-D02-belirsiz')),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('guided-prepare-button')));
+      await tester.pumpAndSettle();
+
+      expect(createBody?['behaviorProfiles'], {
+        'D01': 'atipik',
+        'D02': 'belirsiz',
+        'D07': 'atipik',
+      });
+    },
+  );
 }

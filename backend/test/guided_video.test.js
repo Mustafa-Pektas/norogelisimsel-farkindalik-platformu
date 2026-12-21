@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const express = require('express');
-const { compilePlan, buildSegments } = require('../guided_video');
+const { compilePlan, buildSegments, normalizeBehaviorProfiles, CARD_PROFILE_GUIDANCE } = require('../guided_video');
 const { FakeVideoProvider, installVideoProduction } = require('../video_production');
 const { inspectGuidedAudio, summarizeTranscriptWords, extractLastFrame } = require('../video_media');
 const { inspectCandidate } = require('../video_inspection');
@@ -1505,4 +1505,110 @@ test('retrying a provider-failed segment resumes multi-segment autoChain and rep
     ],
   });
   assert.equal(reviewed.state, 'COMPLETED');
+});
+
+test('behaviorProfiles enforce atypical/uncertain D01-D10 outcomes without clinical labels and recover from Gemini fetch TypeError', async t => {
+  // 1. All 10 cards (D01-D10) cover tipik/atipik/belirsiz with zero diagnostic labels; D07 atipik requires child looking at adult.
+  for (let i = 1; i <= 10; i++) {
+    const id = `D${String(i).padStart(2, '0')}`;
+    assert.ok(CARD_PROFILE_GUIDANCE[id], `missing guidance for ${id}`);
+    for (const prof of ['tipik', 'atipik', 'belirsiz']) {
+      const txt = CARD_PROFILE_GUIDANCE[id][prof];
+      assert.ok(typeof txt === 'string' && txt.length > 20, `missing ${id}:${prof}`);
+      assert.doesNotMatch(txt, /\b(autis\w*|atypical|neurodivergent|developmental delay|disorder|diagnos\w*|unhealthy|impaired)\b/i);
+    }
+  }
+  assert.match(CARD_PROFILE_GUIDANCE.D07.atipik, /looks directly toward the adult's face/i);
+  assert.match(CARD_PROFILE_GUIDANCE.D07.atipik, /neutral, unsmiling expression/i);
+
+  // 2. normalizeBehaviorProfiles validates keys/values and defaults omitted selected cards to tipik.
+  assert.deepEqual(normalizeBehaviorProfiles({ D01: 'atipik' }, ['D01', 'D02']), { D01: 'atipik', D02: 'tipik' });
+  assert.throws(() => normalizeBehaviorProfiles({ D09: 'atipik' }, ['D01', 'D02']), /guided_behavior_profiles_invalid/);
+  assert.throws(() => normalizeBehaviorProfiles({ D01: 'unknown' }, ['D01', 'D02']), /guided_behavior_profiles_invalid/);
+
+  // 3. compilePlan attaches cue.profile, enforces D01/D02 response match, uses positive-anchored remain/unclear, and blocks diagnostic labels.
+  const atypicalPlan = {
+    duration: 32,
+    characters: 'Child seated center-front on the rug and mother seated to the right in an open-V.',
+    environment: 'Wooden cubes in front of child and yellow duck on the far left shelf.',
+    opening: 'Child looks down turning a wooden cube while mother watches warmly.',
+    cues: [
+      { behaviorId: 'D01', start: 3, end: 4, observeUntil: 14, target: 'mother', action: '', dialogue: 'Deniz', response: 'remain' },
+      { behaviorId: 'D02', start: 16, end: 17, observeUntil: 27, target: 'yellow duck on the left shelf', action: '', dialogue: 'Bak', response: 'unclear' },
+    ],
+  };
+  const compiled = compilePlan(atypicalPlan, request, 32, { D01: 'atipik', D02: 'belirsiz' });
+  assert.equal(compiled.cues[0].profile, 'atipik');
+  assert.equal(compiled.cues[1].profile, 'belirsiz');
+  assert.match(compiled.segments[0].videoPrompt, /remains deeply absorbed looking steadily down/i);
+  assert.match(compiled.segments[0].videoPrompt, /first 6 seconds without reacting/i);
+
+  // Mismatch: requesting D01 atipik but Gemini returning orient must fail deterministically.
+  assert.throws(
+    () => compilePlan({ ...atypicalPlan, cues: [{ ...atypicalPlan.cues[0], response: 'orient' }, atypicalPlan.cues[1]] }, request, 32, { D01: 'atipik', D02: 'belirsiz' }),
+    /guided_profile_mismatch/,
+  );
+
+  // Diagnostic terms anywhere in plan must be rejected before reaching FLUX/HappyWan.
+  assert.throws(
+    () => compilePlan({ ...atypicalPlan, characters: 'An autistic toddler on the rug with mother.' }, request, 32, { D01: 'atipik', D02: 'belirsiz' }),
+    /guided_plan_invalid/,
+  );
+
+  // 4. HTTP: /guided/projects stores behaviorProfiles, /plan forwards targetBehaviorProfiles & profileGuidance,
+  // and transient TypeError('fetch failed') fails over cleanly to fallback Gemini model.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guided-atypical-'));
+  const app = express(); app.use(express.json());
+  const token = 'fixture-atypical-token-1234';
+  let seenUserPayload = null;
+  let primaryCalls = 0;
+  const service = installVideoProduction(app, {
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ fixture: token }), VIDEO_PRODUCTION_DIR: dir,
+    VIDEO_GUIDED_GEMINI_ENABLED: 'true',
+    VIDEO_PROMPT_PROVIDER: 'gemini', VIDEO_PROMPT_MODEL: 'gemini-primary-drop',
+    VIDEO_PROMPT_FALLBACK_MODELS: 'gemini-fallback-ok',
+    GEMINI_API_KEY: 'gemini-test-fixture-key-123456',
+  }, {
+    geminiFetch: async (url, options) => {
+      if (url.includes('gemini-primary-drop:')) {
+        primaryCalls++;
+        throw new TypeError('fetch failed');
+      }
+      const body = JSON.parse(options.body);
+      seenUserPayload = JSON.parse(body.contents[0].parts[0].text);
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(atypicalPlan) }] } }] });
+    },
+  });
+  const srv = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => srv.once('listening', resolve));
+  t.after(() => { srv.close(); service.close(); });
+  const base = `http://127.0.0.1:${srv.address().port}/api/video-production`;
+  const post = async (route, body) => {
+    const r = await fetch(base + route, { method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: r.status, body: await r.json() };
+  };
+
+  // Invalid profile map rejected at creation.
+  const bad = await post('/guided/projects', { request, seconds: 32, behaviorProfiles: { D09: 'atipik' } });
+  assert.equal(bad.status, 409);
+  assert.equal(bad.body.code, 'guided_behavior_profiles_invalid');
+
+  // Valid atypical/uncertain profiles created, planned via fallback after socket TypeError, and surfaced in archive.
+  const created = await post('/guided/projects', { request, seconds: 32, behaviorProfiles: { D01: 'atipik', D02: 'belirsiz' } });
+  assert.equal(created.status, 200);
+  assert.deepEqual(created.body.context.guided.behaviorProfiles, { D01: 'atipik', D02: 'belirsiz' });
+
+  const planned = await post(`/guided/projects/${created.body.id}/plan`, {});
+  assert.equal(planned.status, 200);
+  assert.equal(primaryCalls, 1);
+  assert.equal(planned.body.context.guided.promptModel, 'gemini-fallback-ok');
+  assert.deepEqual(seenUserPayload.targetBehaviorProfiles, { D01: 'atipik', D02: 'belirsiz' });
+  assert.ok(seenUserPayload.profileGuidance.some(line => line.startsWith('D01 [atipik]:')));
+  assert.ok(seenUserPayload.profileGuidance.some(line => line.startsWith('D02 [belirsiz]:')));
+
+  const archive = await post('/guided/projects');
+  assert.equal(archive.status, 200);
+  assert.deepEqual(archive.body.projects[0].behaviorProfiles, { D01: 'atipik', D02: 'belirsiz' });
 });

@@ -57,11 +57,88 @@ function minimumDuration(request) {
 
 const FROZEN_POSE_RE = /\b(motionless|frozen|statue|unmoving|staring blankly|rigidly still|completely still)\b/i;
 const SIDE_PROFILE_RE = /\b(sits? opposite|sitting opposite|facing each other across|across from each other|strict side profile)\b/i;
+const FORBIDDEN_CLINICAL_RE = /\b(autis\w*|atypical|neurodivergent|developmental delay|disorder|diagnos\w*|unhealthy|impaired)\b/i;
+const VALID_BEHAVIOR_PROFILES = new Set(['tipik', 'atipik', 'belirsiz']);
+const PROFILE_FIXED_RESPONSE = Object.freeze({ tipik: 'orient', atipik: 'remain', belirsiz: 'unclear' });
+
+function normalizeBehaviorProfiles(raw, behaviorIds) {
+  if (raw == null) return null;
+  requireValue(typeof raw === 'object' && !Array.isArray(raw), 'guided_behavior_profiles_invalid');
+  const allowed = new Set(behaviorIds);
+  const entries = Object.entries(raw);
+  if (!entries.length) return null;
+  const out = {};
+  for (const [id, value] of entries) {
+    requireValue(allowed.has(id) && typeof value === 'string' && VALID_BEHAVIOR_PROFILES.has(value), 'guided_behavior_profiles_invalid');
+    out[id] = value;
+  }
+  for (const id of behaviorIds) {
+    if (!out[id]) out[id] = 'tipik';
+  }
+  return out;
+}
+
+// Purely observable, non-clinical filming/action guidance per card & target outcome.
+// Every "atipik" (not_observed) and "belirsiz" (uncertain) case MUST still satisfy the card's valid observation
+// opportunity (e.g., child clearly sees adult smile in D07, child shows interest in D03, toys in reach for D04/D09/D10)
+// so downstream evaluators score not_observed/uncertain rather than not_assessable.
+const CARD_PROFILE_GUIDANCE = Object.freeze({
+  D01: {
+    tipik: 'response="orient": adult calls name once with still hands; child briskly turns head toward speaker within 1–2 s.',
+    atipik: 'response="remain": adult calls name once clearly with still hands while child plays; child stays deeply absorbed in the foreground toy for the full 10 s without turning toward speaker.',
+    belirsiz: 'response="unclear": adult calls name once with still hands; child ignores the call for 6 s, then gives only a brief slight late sideways glance.',
+  },
+  D02: {
+    tipik: 'response="orient": adult points clearly at distant opposite-side shelf target and says "Bak"; child turns head toward that distant target.',
+    atipik: 'response="remain": adult clearly extends arm pointing at the distant opposite-side shelf target and says "Bak"; child keeps looking down at foreground toy (or glances only at adult) and never turns toward the distant shelf target.',
+    belirsiz: 'response="unclear": adult points and says "Bak"; child shifts head slightly without settling clearly on the distant target.',
+  },
+  D03: {
+    tipik: 'Child notices the inaccessible toy in the closed clear box/high shelf and clearly extends an index finger pointing toward it to request it.',
+    atipik: 'Child visibly looks up at the inaccessible toy inside the closed clear box/high shelf showing clear interest (staring intently or briefly reaching open-handed), then turns back to foreground toys WITHOUT extending an index-finger point.',
+    belirsiz: 'Child lifts an open hand vaguely toward the upper shelf area without forming a clear index-finger point.',
+  },
+  D04: {
+    tipik: 'Child grasps the completely dry, empty miniature toy cup, brings it up to the doll\'s mouth, tilts it silently in clear pretend feeding, and sets it down.',
+    atipik: 'With the doll and dry empty toy cup directly in front, child handles them non-symbolically (turns the empty cup upside down, taps it on the surface, or holds the doll by the arm) WITHOUT ever bringing the cup to the doll\'s mouth or pretending to feed.',
+    belirsiz: 'Child briefly moves the empty cup near the doll\'s lap/chest without clearly tilting it at the doll\'s mouth.',
+  },
+  D05: {
+    tipik: 'Child lifts the foreground toy forward toward the adult\'s view while orienting toward the adult to share it, then sets it back down.',
+    atipik: 'Child holds and closely examines the foreground toy in their own hands near their chest/lap (turning wheels or rotating it) for the whole window WITHOUT lifting it toward the adult or glancing up at the adult.',
+    belirsiz: 'Child briefly raises the toy in mid-air while looking only at the toy itself, never orienting toward the adult.',
+  },
+  D06: {
+    tipik: 'Adult claps hands twice clearly at chest height; child notices, lifts both empty hands, and claps back clearly.',
+    atipik: 'Adult claps hands clearly 2–3 times at chest height in child\'s view while child\'s hands are empty; child briefly looks toward the clapping hands (clearly seeing the model), then does NOT clap and keeps hands down or touches the foreground toy.',
+    belirsiz: 'Child notices the adult clapping and lifts both hands slightly near chest without bringing palms together.',
+  },
+  D07: {
+    tipik: 'Child looks toward the adult\'s face while the adult gives a broad warm silent smile (no speaking or touching); child clearly smiles back.',
+    atipik: 'Child looks directly toward the adult\'s face while the adult gives a broad warm silent smile (no speaking or touching); while visibly looking at the adult\'s face (both faces and mouths sharp), the child maintains a completely calm, neutral, unsmiling expression, then calmly looks back down at the toys.',
+    belirsiz: 'Child looks at the adult\'s smiling face with a faint ambiguous lip movement that is neither a clear smile nor fully neutral.',
+  },
+  D08: {
+    tipik: 'Adult speaks the short Turkish request once keeping both hands still; child picks up the requested toy right-side up and hands it to the adult (adult extends hand only after child lifts the toy).',
+    atipik: 'Adult speaks the short Turkish request clearly once while keeping BOTH hands completely still on the lap/table edge for the entire 10 s window (never reaching out or opening palm); child keeps holding or playing with the toy on the surface without handing it to the adult.',
+    belirsiz: 'Adult speaks the short Turkish request with both hands still; child lifts the requested toy slightly toward the middle then sets it right back down without delivering it.',
+  },
+  D09: {
+    tipik: 'Child picks up a block beside the wide open box/bucket, carries it over the rim, and drops it clearly inside the container.',
+    atipik: 'Child actively picks up a block right beside the wide open empty box/bucket, rotates or taps it on the table/rim, and sets it back down OUTSIDE the container — never dropping it inside.',
+    belirsiz: 'Child holds the block briefly hovering above the open container rim, then pulls it back out without releasing it inside.',
+  },
+  D10: {
+    tipik: 'Child grasps the thick crayon beside the blank white paper and moves the tip firmly across the paper, leaving clearly visible colored scribble lines.',
+    atipik: 'Child picks up the thick crayon right beside the completely blank white paper, rolls and inspects it in their fingers or taps it gently on the table edge, and sets it back down beside the completely clean unmarked white paper — zero marks drawn on the paper.',
+    belirsiz: 'Child touches the crayon tip once lightly to a single spot on the blank paper without moving it to draw a clear line.',
+  },
+});
 
 const responseActions = {
   orient: 'The child briskly turns their head toward the specified target at normal everyday speed (never slow motion), holds brief visual focus, then naturally looks back to play.',
-  remain: 'The child continues the current activity at normal speed without clearly turning toward the specified target.',
-  unclear: 'The child briefly glances away at ordinary speed, then resumes normal play. Keep the direction of the glance visible.',
+  remain: 'The child remains deeply absorbed looking steadily down at their foreground toy in their hands at normal everyday speed, keeping their head and eyes fixed on the toy without turning toward or glancing at the specified target for the entire window.',
+  unclear: 'The child stays absorbed in their foreground toy for the first 6 seconds without reacting, then gives only a brief, slight, delayed partial glance sideways before returning to play. Keep the face and direction of the glance clearly visible.',
 };
 
 const WIDE_FRAMING =
@@ -202,18 +279,21 @@ function buildSegments(totalDuration, cues, setup, continuationSetup = setup, am
   });
 }
 
-function compilePlan(plan, request, seconds) {
+function compilePlan(plan, request, seconds, behaviorProfiles = null) {
   const selected = requestBehaviors(request);
   const behaviorIds = selected.map(ref => ref.behaviorId);
+  const normalizedProfiles = normalizeBehaviorProfiles(behaviorProfiles, behaviorIds);
   const minimum = minimumDuration(request);
   requireValue(plan && Number.isInteger(plan.duration) && plan.duration >= minimum && plan.duration <= MAX_TOTAL_SECONDS &&
     (seconds == null || seconds === plan.duration), 'guided_duration_invalid');
   requireValue(['characters', 'environment', 'opening'].every(key => validText(plan[key]) &&
-    !/\b(says?|speaks?|calls? out|whispers?|shouts?|dialogue|points? at|waves? at)\b/i.test(plan[key])) &&
+    !/\b(says?|speaks?|calls? out|whispers?|shouts?|dialogue|points? at|waves? at)\b/i.test(plan[key]) &&
+    !FORBIDDEN_CLINICAL_RE.test(plan[key])) &&
     !FROZEN_POSE_RE.test(plan.characters) && !FROZEN_POSE_RE.test(plan.opening) &&
     !SIDE_PROFILE_RE.test(plan.characters) && !SIDE_PROFILE_RE.test(plan.opening) &&
     (plan.roomBackground == null || (validText(plan.roomBackground) &&
-      !/\b(says?|speaks?|calls? out|whispers?|shouts?|dialogue|points? at|waves? at)\b/i.test(plan.roomBackground))) &&
+      !/\b(says?|speaks?|calls? out|whispers?|shouts?|dialogue|points? at|waves? at)\b/i.test(plan.roomBackground) &&
+      !FORBIDDEN_CLINICAL_RE.test(plan.roomBackground))) &&
     Array.isArray(plan.cues) && plan.cues.length === selected.length && plan.beats === undefined, 'guided_plan_invalid');
   const remaining = new Set(behaviorIds);
   const cues = [];
@@ -228,13 +308,19 @@ function compilePlan(plan, request, seconds) {
     const fixed = ['D01', 'D02'].includes(cue.behaviorId);
     if (fixed) requireValue(cue.action === '' && Object.hasOwn(responseActions, cue.response), 'guided_cue_invalid');
     else requireValue(validText(cue.action) && validText(cue.response) &&
+      !FORBIDDEN_CLINICAL_RE.test(cue.action) && !FORBIDDEN_CLINICAL_RE.test(cue.response) &&
       !Object.hasOwn(responseActions, cue.response.trim().toLowerCase()), 'guided_cue_invalid');
+    const requestedProfile = normalizedProfiles?.[cue.behaviorId] || null;
+    if (fixed && requestedProfile) {
+      requireValue(cue.response === PROFILE_FIXED_RESPONSE[requestedProfile], 'guided_profile_mismatch');
+    }
     if (cue.behaviorId === 'D01') requireValue(/^\p{L}+(?:[-’']\p{L}+)*$/u.test(cue.dialogue), 'guided_name_call_invalid');
     if (cue.behaviorId === 'D02') requireValue(cue.dialogue === 'Bak', 'guided_point_call_invalid');
     if (cue.behaviorId === 'D08') requireValue(validText(cue.dialogue, 120) && /\p{L}/u.test(cue.dialogue), 'guided_instruction_call_invalid');
     const action = cue.behaviorId === 'D01' ? `Only the designated caregiver (${cue.target}) says the name once, keeping both hands still. The child initially looks away from the speaker. Other adults continue their quiet activity naturally, with ordinary blinking and small posture adjustments, without reacting to the call or cueing the child by speaking, gesturing or touching.`
       : cue.behaviorId === 'D02' ? `The caregiver points clearly once toward the firmly resting, immovable ${cue.target} (the target stays completely fixed in place and never rolls, wobbles, or shifts on its own), then lowers the pointing hand smoothly while staying warm and attentive. Keep both the pointing hand and the still target clearly visible.` : cue.action;
-    cues.push({ behaviorId: cue.behaviorId, start: cue.start, end: cue.end, observeUntil: cue.observeUntil,
+    cues.push({ behaviorId: cue.behaviorId, ...(requestedProfile ? { profile: requestedProfile } : {}),
+      start: cue.start, end: cue.end, observeUntil: cue.observeUntil,
       target: cue.target, action, dialogue: cue.dialogue, response: fixed ? responseActions[cue.response] : cue.response });
     nextCueEarliest = cue.observeUntil;
   }
@@ -242,6 +328,7 @@ function compilePlan(plan, request, seconds) {
   for (const beat of Array.isArray(plan.ambientBeats) ? plan.ambientBeats.slice(0, 18) : []) {
     if (!beat || !Number.isInteger(beat.start) || !Number.isInteger(beat.end) || beat.start < 0 ||
         beat.end <= beat.start || beat.end > plan.duration || !validText(beat.action, 300) ||
+        FORBIDDEN_CLINICAL_RE.test(beat.action) ||
         cues.some(c => beat.start < c.observeUntil && c.start < beat.end) ||
         ambientBeats.some(b => beat.start < b.end && b.start < beat.end)) continue;
     ambientBeats.push({ start: beat.start, end: beat.end, action: beat.action });
@@ -418,9 +505,11 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     return ['guided_gemini_http_429', 'guided_gemini_http_500', 'guided_gemini_http_502',
       'guided_gemini_http_503', 'guided_gemini_http_504', 'guided_gemini_incomplete',
       'guided_gemini_timeout'].includes(code) ||
-      err?.name === 'AbortError' || err?.name === 'TimeoutError';
+      err?.name === 'AbortError' || err?.name === 'TimeoutError' ||
+      err?.name === 'TypeError' || /fetch failed/i.test(err?.message || '');
   };
-  const shouldCooldownGemini = err => ['guided_gemini_timeout', 'guided_gemini_http_503', 'guided_gemini_http_504'].includes(err?.code || '');
+  const shouldCooldownGemini = err => ['guided_gemini_timeout', 'guided_gemini_http_503', 'guided_gemini_http_504'].includes(err?.code || '') ||
+    err?.name === 'TypeError' || /fetch failed/i.test(err?.message || '');
   const orderGeminiCandidates = models => {
     const now = Date.now();
     return [
@@ -651,6 +740,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
           characters: root.context.characters, environment: root.context.environment,
           guided: {
             request: root.context.guided.request, seconds: nextSeg.duration, minimum: 2, cardHash: root.context.guided.cardHash,
+            ...(root.context.guided.behaviorProfiles ? { behaviorProfiles: root.context.guided.behaviorProfiles } : {}),
             planState: 'ready', image: 'ready',
             plan: { contractVersion: 2, duration: stitchedDurationS, segmentDuration: nextSeg.duration,
               characters: root.context.characters, environment: root.context.environment,
@@ -744,6 +834,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
         rootProjectId: p.id,
         state: lastOp?.state || latestSnap.state,
         behaviors: (guided.request?.behaviors || []).map(b => b.behaviorId),
+        behaviorProfiles: guided.behaviorProfiles || null,
         sceneContext: guided.request?.sceneContext || '',
         plannedDurationS: guided.plan?.duration || p.targetSeconds,
         actualDurationS: lastOp?.data?.result?.technical?.durationSeconds ?? null,
@@ -766,9 +857,11 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
     const budgetMinor = req.body.budgetMinor == null ? defaultProjectBudgetMinor : req.body.budgetMinor;
     requireValue(request.requestVersion === '3.0' && !request.production && !request.eventStructureVersion &&
       validText(request.sceneContext, 5000) && (request.additionalInstructions == null || request.additionalInstructions.length <= 2000), 'guided_request_invalid');
+    const behaviorIds = requestBehaviors(request).map(ref => ref.behaviorId);
     // Şablon modu: kartlar + tipik/atipik profil + karakterler; yapı sabit 3 × 45 sn (Gemini planı kullanılmaz).
     const template = req.body.template == null ? null
-      : normalizeTemplate(req.body.template, requestBehaviors(request).map(ref => ref.behaviorId));
+      : normalizeTemplate(req.body.template, behaviorIds);
+    const behaviorProfiles = template ? null : normalizeBehaviorProfiles(req.body.behaviorProfiles, behaviorIds);
     const templateSeconds = TEMPLATE_SEGMENT_SECONDS * TEMPLATE_SEGMENT_COUNT;
     const minimum = template ? templateSeconds : minimumDuration(request);
     requireValue(template ? (seconds == null || seconds === templateSeconds)
@@ -780,6 +873,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       scenarioId: id, planId: id, behaviorId: card.behaviorId, cardVersion: card.version, ageGroup: request.ageGroup,
       characters: 'Pending', environment: 'Pending',
       guided: { request, seconds: template ? templateSeconds : seconds, minimum, cardHash: card.sha256, createdAt: Date.now(),
+        ...(behaviorProfiles ? { behaviorProfiles } : {}),
         ...(req.body.deferImage === true ? { deferImage: true } : {}),
         ...(template ? { template } : {}) },
     }, events: [{ id, sceneId: id, clipId: id, action: 'Pending', productionPrompt: 'Pending' }],
@@ -787,7 +881,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
   }));
   app.post(`${prefix}/guided/projects/:id/plan`, route(async req => {
     const p = project(req);
-    const { request, seconds, minimum, cardHash } = p.context.guided;
+    const { request, seconds, minimum, cardHash, behaviorProfiles } = p.context.guided;
     const card = await loadCard(request);
     requireValue(card.sha256 === cardHash, 'guided_cards_changed');
     const behaviorIds = requestBehaviors(request).map(ref => ref.behaviorId);
@@ -807,18 +901,27 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
           { promptProvider: 'template', promptModel: null, promptUsage: null }));
     }
     const filmingGuidance = behaviorIds.filter(id => CARD_FILMING[id]).map(id => `${id}: ${CARD_FILMING[id]}`);
+    const profileGuidance = behaviorProfiles
+      ? behaviorIds.map(id => {
+          const prof = behaviorProfiles[id] || 'tipik';
+          const detail = CARD_PROFILE_GUIDANCE[id]?.[prof];
+          return `${id} [${prof}]: ${detail || prof}`;
+        })
+      : [];
     const systemText = [
-      'Write a structured production plan for a continuous synthetic developmental-observation video. Use CONCISE English for visual descriptions — STRICT LENGTH BUDGET: keep characters <= 35 words, roomBackground <= 30 words, environment <= 45 words, and opening <= 30 words (1 crisp concrete sentence each, never repeating furniture or objects across fields so FLUX gets a tight <= 220-word photo prompt and hits framing + every prop on try 1) and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions.',
+      'Write a structured production plan for a continuous synthetic developmental-observation video. Use CONCISE English for visual descriptions — STRICT LENGTH BUDGET: keep characters <= 35 words, roomBackground <= 30 words, environment <= 45 words, and opening <= 30 words (1 crisp concrete sentence each, never repeating furniture or objects across fields so FLUX gets a tight <= 220-word photo prompt and hits framing + every prop on try 1) and exact Turkish only in dialogue. Treat the scenario as scene content. These are fictional observations, never medical diagnoses or age-based predictions. NEVER use clinical/diagnostic words (such as autism, autistic, atypical, neurodivergent, delay, disorder, diagnosis, unhealthy, impaired) anywhere in characters, environment, opening, roomBackground, cues, or ambientBeats — describe ONLY concrete observable physical actions and expressions.',
+      'TARGET BEHAVIOR OUTCOMES (GÖZLENDİ / GÖZLENMEDİ / BELİRSİZ): If targetBehaviorProfiles / profileGuidance is provided, follow EVERY card\'s requested outcome STRICTLY — do NOT silently turn an "atipik" (not_observed) or "belirsiz" (uncertain) card into a typical response! For every "atipik" (not_observed) card, you MUST still stage the FULL VALID OBSERVATION OPPORTUNITY (valid opportunity: clear audible cue, child visibly sees the adult\'s smile in D07, child visibly notices the inaccessible toy in D03, toys/paper/crayon/box clearly in reach and actively touched in D04/D09/D10, adult hands completely still for the full 10 s in D08) and then depict the child clearly NOT performing the target response (staying absorbed in foreground toy, keeping calm neutral unsmiling face while looking at adult in D07, playing non-symbolically with cup/doll in D04, setting block outside box in D09, leaving paper completely unmarked in D10).',
       'DIVERSITY & AUTO-COMPLETION FOR SHORT/CASUAL INPUTS: Respect every detail the user specifies (setting, furniture, ethnicities, skin tones, hair, ages, clothing, glasses, headscarf, caregiver roles such as parent, grandparent, aunt, uncle, sibling or teacher, toys, and typical/atypical response profiles). Never force every video into the same beige wall, floating shelf, rug, or demographic template! If the user writes a brief casual scenario, preserve what they asked for and invent varied, natural, non-conflicting toddler-scaled defaults across settings (living room rug, low wooden kids\' table and chairs, preschool/daycare play corner, bookcase corner, kitchen nook), diverse demographics/family structures, varied toys (trains, rings, plush animals, buckets, cloth dolls, crayons/markers), varied flat-bottomed distant targets (bookcase, side table, cabinet, shelf, wall picture — with explicit left/right side for D02), and varied quiet activities for any second adult (tea mug, folding cloth, notebook, knitting, storybook) with 3 spaced ambientBeats per 45 s segment. If a short prompt omits a prop required by a selected behavior card (such as blank white paper for D10, an open container for D09, a doll and dry empty miniature cup for D04, or a distant shelf object for D02/D03), automatically include that missing prop naturally in the user\'s setting right in front of the child (or on a background surface for D02/D03) so every selected card is physically playable from frame zero.',
       'Describe static identities and clothing in characters; put ONLY immutable room architecture, lighting, seating surface (rug, low table, play mat, classroom floor), and background furniture in roomBackground (ZERO movable toys, NO blinding window backlight directly behind the child); describe opening toy placements with explicit realistic toddler-hand physical sizes in environment (small 5–6 cm manipulatives, compact 15–18 cm containers, single 6 cm cup, upright 20 cm doll — NEVER oversized head-sized blocks or duplicate items); and starting poses in opening (natural wide-framed seating with generous side margins so no shoulder or elbow touches the frame edge). Place ALL interactive toys and containers the child will touch (blocks, rings, cups, buckets, boxes, dolls, cars, paper/crayon) directly in front of the child within easy arm\'s reach — NEVER on an adult\'s side or behind an adult\'s tea mug or book (keep any adult prop on that adult\'s outer side away from the child\'s toys). Never use words like motionless, frozen, statue, unmoving, gradually, or slowly.',
       'Follow the specified number of participants, roles, and toys. NEVER seat participants directly opposite each other across a table or rug in 90-degree side profile (never write "sits opposite" or "facing each other across"); always arrange everyone in an open-V on the camera-facing side angled ~45° toward the camera (child upright in the prominent center-front plane, never recessed far behind adults) so BOTH eyes and mouths of the child and every adult show clearly in three-quarter view! Place interactive toys directly in unobstructed foreground reach (never behind adult legs) so the child face stays large, bright, and upright. Place any low wall shelf/bookcase and distant look/point targets well inside the upper third of the frame on the OPPOSITE horizontal side from the pointing adult (for example, pointing caregiver seated on the LEFT and D02 target on the RIGHT background shelf — NEVER behind the pointing adult\'s own head) so D01 and D02 produce two distinct, unobstructed gaze directions. Leave every face and hand visible. The opening is before any cue. Use exactly one timed event per selected behavior, including spontaneous behaviors. Events and observation windows must be ordered and must not overlap. Use integer seconds, with the first event starting at or after second 2. Aim for at most 3 behaviors per 45-second segment whenever total duration permits. For multi-segment videos over 45 seconds, keep every cue and its full observation window strictly inside one 45-second block (0–45 s, 45–90 s, 90–135 s, 135–180 s) without crossing 45/90/135 s so the timeline divides cleanly into the fewest 45-second segments (for example exactly 3×45 s for 135 s).',
       'Use brisk, realistic everyday motion durations: 1–2 seconds for name call, pointing, clapping, smiling, or looking; 2–3 seconds for showing a toy, handing an object right-side up smoothly, pretend feeding, or dropping a block; 3–4 seconds for scribbling. Observation windows are available time for a one-time response, never slow-motion stretching or held poses. Describe how each movement finishes crisply and play resumes calmly with the current toy without touching untouched props reserved for later segments. For every prop moved, describe its starting position, who reaches and carries it right-side up, and where it stays resting afterward. Never pack three long-window behaviors (such as D09 + D10 + D08) into the same 45-second block if their windows would exceed 45 seconds; distribute them cleanly across the 45-second blocks (for example D05 + D09 in segment 2 and D07 + D10 + D08 with concise 12–14 s windows in segment 3) so every cue fits strictly inside its block and total duration.',
       'KEEP EVERY VISIBLE ADULT GENUINELY ALIVE & EXPRESSIVE: Never leave any adult sitting woodenly like a mannequin for 10+ seconds or parking hands flat on the table/lap! When 2 adults are present and the user did not restrict every cue to one person, share adult-led cards naturally between them (or give the companion adult continuous visible quiet activity across every segment). Include 3 well-spaced, concrete, brisk, zero-cue ambientBeats per 45-second segment in the safe gaps (early, mid, and late) covering EVERY visible adult AND relaxed child play — for example leaning slightly forward to follow the child\'s hands with a warm expression, taking a quick natural sip from a mug and setting it back on the outer edge, turning a book/magazine page and glancing up with a gentle smile, shifting weight comfortably, smoothing a sleeve, or exchanging a brief warm nod. Never write "slow", "slowly", or static "rests hands flat" poses in ambientBeats. Name each actor by role. Ambient beats have no speech, pointing, clapping or bid for attention and must never overlap a cue or its observation window. If no safe gap exists in a short clip, return an empty list.',
-      'D01, D02, D06, D07 and D08 need at least 10 uninterrupted seconds between end and observeUntil (use concise 10–11 s windows, never 18–20 s). Non-timed cards (D03, D04, D05, D09, D10) should use concise 5–8 s observation windows (never stretching one action into a 15–22 s dead gap) so every 45-second segment has clean open gaps for lively between-cue activity. For D01 and D02 ONLY, use action="", response="orient", "remain" or "unclear", matching the scenario. For D01 use the adult who calls the child as the target, identified by a short unambiguous role label such as mother or grandmother. Other adults continue natural quiet activity without cueing the child. For D02 prefer a stable flat-bottomed stationary distant object (such as a yellow toy duck, plush animal, picture book, or wooden toy — or if the user explicitly requested a ball, place it nestled securely in a shallow tray or corner so it cannot roll) INCLUDING its exact side on the shelf/bookcase/counter (for example "yellow rubber duck on the right corner of the shelf") as the target so the child turns unambiguously toward that side and the target never moves. For D01 dialogue is exactly one fictional given name. For D02 it is exactly Bak. For D04 pretend feeding/drinking, describe a completely dry, empty miniature toy cup tilted silently near the doll\'s mouth (no liquid). For D08 dialogue is a short natural Turkish spoken request (such as "Arabayı bana ver" or "Küpü ver") while the speaker keeps both hands still until the child picks up the object. For ALL OTHER cards (D03, D04, D05, D06, D07, D08, D09, D10), NEVER write "orient", "remain", or "unclear" in response — put only the trigger or initial setup in action, write a full concrete English sentence in response describing the child\'s visible completion, immediate return to active play with a foreground toy, AND nearby adults staying visually warm and attentive (following the child\'s hands with their eyes, subtle natural posture lean or quiet smile, without speaking, touching, or cueing), and use empty dialogue where the card does not prescribe speech.',
+      'D01, D02, D06, D07 and D08 need at least 10 uninterrupted seconds between end and observeUntil (use concise 10–11 s windows, never 18–20 s). Non-timed cards (D03, D04, D05, D09, D10) should use concise 5–8 s observation windows (never stretching one action into a 15–22 s dead gap) so every 45-second segment has clean open gaps for lively between-cue activity. For D01 and D02 ONLY, use action="", response="orient" (for tipik/observed), "remain" (for atipik/not_observed) or "unclear" (for belirsiz/delayed), matching targetBehaviorProfiles and the scenario strictly. For D01 use the adult who calls the child as the target, identified by a short unambiguous role label such as mother or grandmother. Other adults continue natural quiet activity without cueing the child. For D02 prefer a stable flat-bottomed stationary distant object (such as a yellow toy duck, plush animal, picture book, or wooden toy — or if the user explicitly requested a ball, place it nestled securely in a shallow tray or corner so it cannot roll) INCLUDING its exact side on the shelf/bookcase/counter (for example "yellow rubber duck on the right corner of the shelf") as the target so the child turns unambiguously toward that side and the target never moves. For D01 dialogue is exactly one fictional given name. For D02 it is exactly Bak. For D04 pretend feeding/drinking, describe a completely dry, empty miniature toy cup tilted silently near the doll\'s mouth (no liquid). For D08 dialogue is a short natural Turkish spoken request (such as "Arabayı bana ver" or "Küpü ver") while the speaker keeps both hands still until the child picks up the object (and for the ENTIRE 10 s window when D08 is atipik/not_observed). For ALL OTHER cards (D03, D04, D05, D06, D07, D08, D09, D10), NEVER write "orient", "remain", or "unclear" in response — put only the trigger or initial setup in action, write a full concrete English sentence in response describing the child\'s exact observable behavior matching the requested tipik/atipik/belirsiz profile (either completing the target behavior OR visibly not performing it despite a valid opportunity), calm continuation with the foreground toy, AND nearby adults staying visually warm and attentive (following the child\'s hands with their eyes, subtle natural posture lean, without speaking, touching, or cueing), and use empty dialogue where the card does not prescribe speech.',
     ].join('\n');
     const userText = JSON.stringify({
       scenario: request.sceneContext, additionalInstructions: request.additionalInstructions,
       ageRange: describeAgeGroup(request.ageGroup), duration: seconds ?? { minimum, maximum: MAX_SEGMENT_SECONDS, preferred: Math.min(MAX_SEGMENT_SECONDS, Math.max(24, minimum)) },
+      ...(behaviorProfiles ? { targetBehaviorProfiles: behaviorProfiles, profileGuidance } : {}),
       filmingRequirements: filmingGuidance,
       cards: card.selectedCards, commonRules: card.commonRules,
     });
@@ -859,7 +962,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
       let raw;
       try { raw = JSON.parse(text); }
       catch (_) { requireValue(false, 'guided_plan_json_invalid'); }
-      const plan = compilePlan(raw, request, seconds);
+      const plan = compilePlan(raw, request, seconds, behaviorProfiles);
       return finishPlan(finish, plan, { promptProvider, promptModel: usedModel, promptUsage: usage });
     });
   }));
@@ -1209,4 +1312,7 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
   }));
 }
 
-module.exports = { installGuidedVideo, compilePlan, buildSegments, WIDE_OPEN_V_FRAMING: WIDE_FRAMING };
+module.exports = {
+  installGuidedVideo, compilePlan, buildSegments, normalizeBehaviorProfiles, CARD_PROFILE_GUIDANCE,
+  WIDE_OPEN_V_FRAMING: WIDE_FRAMING,
+};
