@@ -248,6 +248,7 @@ def _evaluate_single_d01_trial(
     min_turn_deg: float = 14.0,
     min_hold_s: float = 0.35,
     min_coverage: float = 0.30,
+    delayed_latency_s: float = 5.0,
 ) -> CardFinding:
     """Tek bir D01 çağrı penceresini [call.start_s, w_end] aralığında değerlendirir."""
     w_start = call.start_s
@@ -410,7 +411,7 @@ def _evaluate_single_d01_trial(
         ),
     }
 
-    if best_latency is not None and best_latency <= 6.5:
+    if best_latency is not None:
         if is_opposite:
             return CardFinding(
                 code="D01",
@@ -436,6 +437,29 @@ def _evaluate_single_d01_trial(
                 explanation=(
                     f"'{call.text}' seslenmesini izleyen pencerede yetişkin yönüne doğru yatay baş yönelimi "
                     f"gözlenmedi (oyuncak içi küçük hareket {peak_delta:.1f}°, hedef yön Δyaw {max_toward_dyaw:.1f}°)."
+                ),
+                metrics=metrics,
+            )
+        if best_latency > delayed_latency_s:
+            metrics["delayed_response"] = True
+            gaze_note = (
+                f" Yetişkin yüzüne bakış PaGE ile doğrulandı (ilk bakış {gaze_check['first_hit_s']:.2f} sn)."
+                if gaze_check and gaze_check.get("gaze_confirmed")
+                else ""
+            )
+            rec_note = " (Yan-profil yüz kaybı seçici 6DRepNet360 ile kurtarıldı.)" if recovery_meta else ""
+            return CardFinding(
+                code="D01",
+                name="İsme Tepki Verme",
+                status=STATUS_UNCERTAIN,
+                start_s=w_start,
+                end_s=min(w_end, call.start_s + best_latency + max(2.0, best_hold + 1.0)),
+                latency_s=best_latency,
+                confidence=0.60,
+                explanation=(
+                    f"'{call.text}' seslenmesinden {best_latency:.2f} sn sonra gecikmeli baş yönelimi "
+                    f"gözlendi (en yüksek değişim {peak_delta:.1f}°, kalıcılık {best_hold:.2f} sn; "
+                    f"{delayed_latency_s:.0f} sn eşiğinin üzerinde olduğu için izlem önerilir).{gaze_note}{rec_note}"
                 ),
                 metrics=metrics,
             )
@@ -525,6 +549,7 @@ def evaluate_d01(
     min_turn_deg: float = 14.0,
     min_hold_s: float = 0.35,
     min_coverage: float = 0.30,
+    delayed_latency_s: float = 5.0,
 ) -> Optional[CardFinding]:
     """D01 — İsme tepki verme (Celil d01_trials çoklu çağrı + Mustafa settling + PaGE bakış)."""
     raw_calls = sorted((s for s in stimuli if s.card_id == "D01"), key=lambda s: s.start_s)
@@ -565,6 +590,7 @@ def evaluate_d01(
             min_turn_deg=min_turn_deg,
             min_hold_s=min_hold_s,
             min_coverage=min_coverage,
+            delayed_latency_s=delayed_latency_s,
         )
         trial_findings.append(tf)
         trial_records.append(
@@ -632,6 +658,12 @@ def evaluate_d01(
         expl = f"Toplam {n_tot} seslenme denemesinde yüz görünürlüğü yetersiz kaldığı için değerlendirilemedi."
         lat = None
         conf = 0.35
+    elif n_resp == 0 and any(tf.status == STATUS_UNCERTAIN for tf in assessable):
+        unc_tf = next(tf for tf in assessable if tf.status == STATUS_UNCERTAIN)
+        status = STATUS_UNCERTAIN
+        lat = unc_tf.latency_s
+        conf = unc_tf.confidence or 0.55
+        expl = unc_tf.explanation
     elif n_resp == 0:
         status = STATUS_NOT_OBSERVED
         expl = (

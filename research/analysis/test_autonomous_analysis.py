@@ -1619,6 +1619,36 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
             )
             self.assertIsNone(f10_veto_cube)
 
+    def test_d01_delayed_single_call_response_marked_uncertain_yellow(self):
+        # Çocuk seslenmeden 6.25 sn sonra yetişkine doğru dönüp sabitleniyor -> Sarı (uncertain) + delayed_response=True
+        # Ters yöne geç dönüşte ise hâlâ Kırmızı (not_observed) kalmalı!
+        obs_toward = []
+        obs_away = []
+        for i in range(48):  # 0.0 .. 11.75s at 4 fps
+            t = i * 0.25
+            yaw_t = -28.0 if t >= 7.25 else 0.0  # yetişkin solda (x=0.20 < child 0.50 -> -yaw)
+            yaw_a = 28.0 if t >= 7.25 else 0.0   # ters yön (+yaw)
+            obs_toward.append(FaceObservation(i * 6, t, (0.45, 0.40, 0.55, 0.52), 50.0, yaw_deg=yaw_t, pitch_deg=0.0, roll_deg=0.0))
+            obs_away.append(FaceObservation(i * 6, t, (0.45, 0.40, 0.55, 0.52), 50.0, yaw_deg=yaw_a, pitch_deg=0.0, roll_deg=0.0))
+
+        adult = PersonTrack("adult_1", "adult", (0.15, 0.20, 0.25, 0.35), obs_toward[:30], 48)
+        stim = [SpeechStimulus("D01", 1.0, 1.4, "Mert.", 0.95)]
+
+        ch_t = PersonTrack("child", "child", (0.45, 0.40, 0.55, 0.52), obs_toward, 48)
+        tr_t = SceneTrackingResult("ok", "test", 854, 480, 24.0, 12.0, 4.0, 48, ch_t, [adult], [ch_t, adult])
+        f_delayed = evaluate_d01(tr_t, stim)
+        self.assertIsNotNone(f_delayed)
+        self.assertEqual(f_delayed.status, STATUS_UNCERTAIN)
+        self.assertTrue(f_delayed.metrics.get("delayed_response"))
+        self.assertIsNotNone(f_delayed.latency_s)
+        self.assertGreater(f_delayed.latency_s, 5.0)
+
+        ch_a = PersonTrack("child", "child", (0.45, 0.40, 0.55, 0.52), obs_away, 48)
+        tr_a = SceneTrackingResult("ok", "test", 854, 480, 24.0, 12.0, 4.0, 48, ch_a, [adult], [ch_a, adult])
+        f_opp = evaluate_d01(tr_a, stim)
+        self.assertIsNotNone(f_opp)
+        self.assertEqual(f_opp.status, STATUS_NOT_OBSERVED)
+
 
 if __name__ == "__main__":
     unittest.main()
