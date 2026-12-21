@@ -1796,6 +1796,12 @@ def evaluate_d07(
             metrics=metrics,
         )
 
+    # D07 geçerlilik koşulu: çocuk yetişkinin yüzüne hiç bakmadıysa (PaGE yetişkin bakışı = 0 ve
+    # yetişkine baş yönelimi = 0), görmediği sessiz gülümseme için sahte Kırmızı (not_observed) üretme!
+    has_orientation_evidence = (gaze_tracks is not None) or any(o.yaw_deg is not None for o in child_obs)
+    if has_orientation_evidence and not best_meta["social_engaged"]:
+        return None
+
     return CardFinding(
         code="D07",
         name="Gülümsemeye Karşılık Verme",

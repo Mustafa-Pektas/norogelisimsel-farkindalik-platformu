@@ -1649,6 +1649,40 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
         self.assertIsNotNone(f_opp)
         self.assertEqual(f_opp.status, STATUS_NOT_OBSERVED)
 
+    def test_d07_no_false_red_when_child_never_looked_at_smiling_adult(self):
+        # 1) Yetişkin sağda gülümsüyor, çocuk hep yere/masaya bakıyor (yaw=0, pitch=22 -> social_engaged=False)
+        #    -> Görmediği gülümseme için yanlış Kırmızı (not_observed) değil None dönmeli!
+        a_obs = [
+            FaceObservation(i * 6, i * 0.25, (0.65, 0.20, 0.78, 0.35), 50.0, smile_score=(0.84 if i * 0.25 >= 4.0 else 0.05))
+            for i in range(32)
+        ]
+        c_down = [
+            FaceObservation(i * 6, i * 0.25, (0.20, 0.38, 0.32, 0.52), 48.0, yaw_deg=2.0, pitch_deg=22.0, smile_score=0.01)
+            for i in range(32)
+        ]
+        tr_down = SceneTrackingResult(
+            "ok", "test", 854, 480, 24.0, 8.0, 4.0, 32,
+            PersonTrack("child", "child", (0.20, 0.38, 0.32, 0.52), c_down, 32),
+            [PersonTrack("adult_1", "adult", (0.65, 0.20, 0.78, 0.35), a_obs, 32)],
+            [],
+        )
+        self.assertIsNone(evaluate_d07(tr_down, stimuli=[]))
+
+        # 2) Çocuk yetişkine doğru dönüp baktığı halde (yaw=+24, pitch=0 -> social_engaged=True) hiç gülümsemiyorsa -> Kırmızı!
+        c_look = [
+            FaceObservation(i * 6, i * 0.25, (0.20, 0.38, 0.32, 0.52), 48.0, yaw_deg=24.0, pitch_deg=0.0, smile_score=0.01)
+            for i in range(32)
+        ]
+        tr_look = SceneTrackingResult(
+            "ok", "test", 854, 480, 24.0, 8.0, 4.0, 32,
+            PersonTrack("child", "child", (0.20, 0.38, 0.32, 0.52), c_look, 32),
+            [PersonTrack("adult_1", "adult", (0.65, 0.20, 0.78, 0.35), a_obs, 32)],
+            [],
+        )
+        f_red = evaluate_d07(tr_look, stimuli=[])
+        self.assertIsNotNone(f_red)
+        self.assertEqual(f_red.status, STATUS_NOT_OBSERVED)
+
 
 if __name__ == "__main__":
     unittest.main()
