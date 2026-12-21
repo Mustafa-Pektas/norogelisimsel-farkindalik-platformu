@@ -1773,6 +1773,77 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
         self.assertEqual(len(stims), 1)
         self.assertEqual(stims[0].card_id, "D01")
 
+    def test_english_stimuli_and_auto_language_fallback_without_silent_hallucinations(self):
+        import os
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from research.analysis.audio_events import extract_speech_events
+
+        # 1) Bilinmeyen İngilizce isim, Look!, Give/Put ve dolgu kelime filtresi (Okay/Good/Thank)
+        en_tokens = [
+            WordToken("Kyle!", "kyle", 2.6, 3.0, 0.88, no_speech_prob=0.04, avg_logprob=-0.3),
+            WordToken("Okay!", "okay", 6.0, 6.4, 0.92, no_speech_prob=0.03, avg_logprob=-0.2),
+            WordToken("Look!", "look", 10.0, 10.4, 0.90, no_speech_prob=0.05, avg_logprob=-0.3),
+            WordToken("Give", "give", 15.0, 15.3, 0.85, no_speech_prob=0.05, avg_logprob=-0.3),
+            WordToken("car", "car", 15.4, 15.8, 0.85, no_speech_prob=0.05, avg_logprob=-0.3),
+            WordToken("Put", "put", 20.0, 20.3, 0.85, no_speech_prob=0.05, avg_logprob=-0.3),
+            WordToken("box", "box", 20.4, 20.8, 0.85, no_speech_prob=0.05, avg_logprob=-0.3),
+            WordToken("Good", "good", 25.0, 25.4, 0.91, no_speech_prob=0.04, avg_logprob=-0.2),
+        ]
+        stims = classify_speech_stimuli(en_tokens)
+        self.assertEqual([s.card_id for s in stims], ["D01", "D02", "D08", "D09"])
+        self.assertEqual(stims[0].text, "Kyle!")
+
+        # 2) Varsayılan 'tr' 0 kelime döndürdüğünde ses enerjisi varsa language=None yedeği çalışmalı;
+        #    sessiz klipte ise yedek geçiş çalışmayıp 0 kelime kalmalı.
+        calls: list[tuple[object, bool]] = []
+
+        class _FakeWhisper:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def transcribe(self, path, **kwargs):
+                lang = kwargs.get("language")
+                vad = bool(kwargs.get("vad_filter"))
+                calls.append((lang, vad))
+                if lang == "tr":
+                    return [], SimpleNamespace(language="tr", language_probability=0.40)
+                seg = SimpleNamespace(
+                    no_speech_prob=0.04,
+                    avg_logprob=-0.25,
+                    words=[SimpleNamespace(word="Kyle!", start=2.6, end=3.0, probability=0.89)],
+                )
+                return [seg], SimpleNamespace(language="en", language_probability=0.92)
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_model = os.path.join(td, "whisper")
+            os.makedirs(fake_model)
+            dummy_vid = os.path.join(td, "v.mp4")
+            with open(dummy_vid, "wb") as f:
+                f.write(b"dummy")
+
+            audible_pcm = np.sin(2.0 * np.pi * 240.0 * np.arange(16000 * 5) / 16000.0).astype(np.float32) * 0.15
+            with patch("faster_whisper.WhisperModel", _FakeWhisper), patch(
+                "faster_whisper.audio.decode_audio", return_value=audible_pcm
+            ):
+                res_en = extract_speech_events(dummy_vid, fake_model, duration_s=10.0, device="cpu", refine_onsets=False)
+            self.assertEqual(res_en["status"], "ok")
+            self.assertEqual(res_en["language"], "en")
+            self.assertEqual(len(res_en["stimuli"]), 1)
+            self.assertEqual(res_en["stimuli"][0]["card_id"], "D01")
+            self.assertTrue(any(lang is None for lang, _ in calls))
+
+            calls.clear()
+            silent_pcm = np.zeros(16000 * 5, dtype=np.float32)
+            with patch("faster_whisper.WhisperModel", _FakeWhisper), patch(
+                "faster_whisper.audio.decode_audio", return_value=silent_pcm
+            ):
+                res_silent = extract_speech_events(dummy_vid, fake_model, duration_s=10.0, device="cpu", refine_onsets=False)
+            self.assertEqual(res_silent["status"], "ok")
+            self.assertEqual(res_silent["words"], [])
+            self.assertFalse(any(lang is None for lang, _ in calls))
+
 
 if __name__ == "__main__":
     unittest.main()

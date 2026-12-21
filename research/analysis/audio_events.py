@@ -28,16 +28,20 @@ MIN_AVG_LOGPROB = -1.50
 MIN_WORD_DURATION_S = 0.04
 UTTERANCE_GAP_S = 1.25
 
-# D02 dikkat/işaret çağrısı anahtar kelimeleri
-ATTENTION_TOKENS = {"bak", "baksana", "bakalim", "bakalım", "şuraya", "suraya", "oraya"}
+# D02 dikkat/işaret çağrısı anahtar kelimeleri (Türkçe + İngilizce)
+ATTENTION_TOKENS = {"bak", "baksana", "bakalim", "bakalım", "şuraya", "suraya", "oraya", "look"}
 
-# D08/D09 tek basamaklı sözel yönerge fiil/kalıpları
+# D08/D09 tek basamaklı sözel yönerge fiil/kalıpları (Türkçe + İngilizce)
 INSTRUCTION_TOKENS = {
     "ver", "verir", "uzat", "koy", "koyar", "bırak", "birak", "at", "getir", "al",
+    "give", "hand", "pass", "put", "place", "drop",
 }
-CONTAINER_TOKENS = {"kutuya", "kaba", "sepete", "kutu", "kap"}
+CONTAINER_TOKENS = {
+    "kutuya", "kaba", "sepete", "kutu", "kap",
+    "box", "basket", "bucket", "bin", "bowl", "container",
+}
 
-# İsim çağrısı (D01) olarak yanlışlıkla seçilmemesi gereken genel Türkçe dolgu/fiil sözcükleri
+# İsim çağrısı (D01) olarak yanlışlıkla seçilmemesi gereken genel Türkçe/İngilizce dolgu/fiil/halüsinasyon sözcükleri
 NON_NAME_TOKENS = (
     ATTENTION_TOKENS
     | INSTRUCTION_TOKENS
@@ -52,6 +56,14 @@ NON_NAME_TOKENS = (
         "abone", "izlediğiniz", "izlediginiz", "teşekkürler", "tesekkurler",
         "altyazı", "altyazi", "beğenmeyi", "begenmeyi", "kanalıma", "kanalima",
         "müzik", "muzik", "hoşçakal", "hoscakal", "hoşçakalın", "hoscakalin",
+        # İngilizce dolgu / nesne / halüsinasyon kelimeleri
+        "the", "and", "you", "your", "this", "that", "here", "there", "yes", "yeah",
+        "yep", "nope", "okay", "good", "great", "nice", "well", "hey", "hello", "come",
+        "now", "let", "lets", "want", "see", "what", "where", "who", "how", "mama",
+        "mommy", "mom", "dada", "daddy", "dad", "baby", "please", "thank", "thanks",
+        "sorry", "wow", "yay", "clap", "smile", "play", "toy", "toys", "car", "ball",
+        "book", "block", "blocks", "cup", "spoon", "paper", "crayon",
+        "subscribe", "watching", "music", "subtitles", "bye", "goodbye",
     }
 )
 
@@ -663,6 +675,22 @@ def _resolve_asr_device(device: str) -> str:
     return "cpu"
 
 
+def _audio_has_speech_energy(pcm: Optional[np.ndarray], *, min_peak_db: float = -42.0) -> bool:
+    """Ses kaydında sessizlik üstü gerçek konuşma enerjisi bulunup bulunmadığını hızlıca sınar."""
+    if pcm is None or len(pcm) < 400:
+        return False
+    x = np.asarray(pcm, dtype=np.float32)
+    win = 400  # 25 ms @ 16 kHz
+    n_win = len(x) // win
+    if n_win <= 0:
+        return False
+    frames = x[: n_win * win].reshape(n_win, win)
+    rms = np.sqrt(np.mean(frames * frames, axis=1))
+    peak = float(np.percentile(rms, 98))
+    peak_db = 20.0 * math.log10(max(peak, 1e-9))
+    return peak_db >= min_peak_db
+
+
 def extract_speech_events(
     video_path: str | Path,
     whisper_model_dir: str | Path,
@@ -700,40 +728,62 @@ def extract_speech_events(
 
     raw_lang = language if language is not None else os.environ.get("ANALYSIS_ASR_LANGUAGE", "tr")
     resolved_language = None if str(raw_lang).strip().lower() in ("auto", "none", "") else str(raw_lang).strip()
+    detected_language = resolved_language or "auto"
+    cached_pcm: Optional[np.ndarray] = None
 
-    def _transcribe_with(dev: str):
-        compute_type = "int8_float16" if dev == "cuda" else "int8"
-        kw = {"cpu_threads": 4} if dev == "cpu" else {}
-        model = WhisperModel(str(model_dir), device=dev, compute_type=compute_type, local_files_only=True, **kw)
-        # Duyarlı Silero VAD (threshold=0.15): sessiz oyun aralıklarını atlayarak hızlanır;
-        # yumuşak hitapları ("Bak.", "Mert.") kesmemek için eşik düşük tutulur, 0 kelime dönerse VAD'sız yenilenir.
-        segments, _ = model.transcribe(
-            str(video_path),
-            language=resolved_language,
-            task="transcribe",
-            word_timestamps=True,
-            condition_on_previous_text=False,
-            beam_size=5,
-            vad_filter=True,
-            vad_parameters={
+    def _get_pcm() -> Optional[np.ndarray]:
+        nonlocal cached_pcm
+        if cached_pcm is None:
+            try:
+                cached_pcm = decode_audio(str(video_path), sampling_rate=16000)
+            except Exception:
+                cached_pcm = None
+        return cached_pcm
+
+    def _run_pass(model: Any, lang: Optional[str], *, vad: bool) -> tuple[list[WordToken], Any]:
+        kw: dict[str, Any] = {
+            "language": lang,
+            "task": "transcribe",
+            "word_timestamps": True,
+            "condition_on_previous_text": False,
+            "beam_size": 5,
+            "vad_filter": vad,
+        }
+        if vad:
+            kw["vad_parameters"] = {
                 "threshold": 0.15,
                 "min_speech_duration_ms": 80,
                 "min_silence_duration_ms": 400,
                 "speech_pad_ms": 300,
-            },
-        )
-        toks = filter_whisper_segments(segments, duration_s=duration_s)
+            }
+        segments, info = model.transcribe(str(video_path), **kw)
+        return filter_whisper_segments(segments, duration_s=duration_s), info
+
+    def _transcribe_with(dev: str):
+        nonlocal detected_language
+        compute_type = "int8_float16" if dev == "cuda" else "int8"
+        kw = {"cpu_threads": 4} if dev == "cpu" else {}
+        model = WhisperModel(str(model_dir), device=dev, compute_type=compute_type, local_files_only=True, **kw)
+        # 1) Önce birincil dil (varsayılan 'tr') + duyarlı Silero VAD; 0 kelimeyse VAD'sız yenile.
+        toks, info = _run_pass(model, resolved_language, vad=True)
         if not toks and (duration_s is None or duration_s >= 4.0):
-            segments, _ = model.transcribe(
-                str(video_path),
-                language=resolved_language,
-                task="transcribe",
-                word_timestamps=True,
-                condition_on_previous_text=False,
-                beam_size=5,
-                vad_filter=False,
-            )
-            toks = filter_whisper_segments(segments, duration_s=duration_s)
+            toks, info = _run_pass(model, resolved_language, vad=False)
+        if toks:
+            if resolved_language is None and info is not None and getattr(info, "language", None):
+                detected_language = str(info.language)
+            return toks
+
+        # 2) Varsayılan 'tr' 0 kelime döndürdüyse VE ses kaydında gerçek konuşma enerjisi varsa
+        #    Türkçe dışı gerçek videolar (ör. İngilizce) için otomatik dil algılama yedeği çalıştır.
+        if resolved_language == "tr" and _audio_has_speech_energy(_get_pcm()):
+            auto_toks, auto_info = _run_pass(model, None, vad=True)
+            if not auto_toks:
+                auto_toks, auto_info = _run_pass(model, None, vad=False)
+            auto_lang = str(getattr(auto_info, "language", "") or "")
+            auto_prob = float(getattr(auto_info, "language_probability", 0.0) or 0.0)
+            if auto_toks and auto_lang and auto_lang != "tr" and auto_prob >= 0.55:
+                detected_language = auto_lang
+                return auto_toks
         return toks
 
     used_device = resolved_device
@@ -764,14 +814,13 @@ def extract_speech_events(
             }
     stimuli = classify_speech_stimuli(tokens, child_name=child_name)
     if refine_onsets and stimuli:
-        try:
-            pcm = decode_audio(str(video_path), sampling_rate=16000)
+        pcm = _get_pcm()
+        if pcm is not None:
             stimuli = refine_stimuli_onsets(stimuli, pcm, sr=16000)
-        except Exception:
-            pass
     return {
         "status": "ok",
         "device": used_device,
+        "language": detected_language,
         "word_count": len(tokens),
         "words": [t.to_dict() for t in tokens],
         "stimuli": [s.to_dict() for s in stimuli],
