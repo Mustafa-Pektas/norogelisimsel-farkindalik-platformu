@@ -313,6 +313,8 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
   final _productionInstructions = TextEditingController();
   ScenarioGenerationRequest? _productionRequest;
   String? _productionSignature, _productionError, _normalError, _normalErrorRaw;
+  String? _selectedSceneProfilePreset;
+  bool _applyingScenePreset = false;
   ScenarioGenerationResult? _normalResult;
   bool _openingWorkspace = false;
   String _productionStructure = 'branched';
@@ -430,31 +432,36 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
     } finally { _confirmingStudioExit = false; }
   }
 
-  static const _diverseScenePresets = <({String id, String label, String scene})>[
+  static const _diverseScenePresets = <({String id, String label, String scene, String? profilePreset})>[
     (
       id: 'living_room',
       label: 'Halı · Anne',
       scene: '24 aylık erkek çocuk ve annesi aydınlık oturma odasında halıda oynuyor; çocuğun önünde küçük kırmızı oyuncak araba ve üç ahşap blok, arkadaki alçak rafta sarı ördek duruyor.',
+      profilePreset: null,
     ),
     (
       id: 'kids_table',
       label: 'Masa · Anneanne',
       scene: '22 aylık kıvırcık saçlı kız çocuk, gözlüklü anneannesi ve çay kupası tutan başörtülü teyzesiyle alçak ahşap çocuk masasında oturuyor; çocuğun önünde bez bebek, küçük pembe bardak, turuncu halka ve açık mavi kova, arkadaki alçak kitaplıkta yeşil top duruyor.',
+      profilePreset: null,
     ),
     (
       id: 'preschool',
       label: 'Kreş · Öğretmen',
       scene: '30 aylık kız çocuk ve öğretmeni kreş oyun köşesinde minder üzerinde oturuyor; çocuğun önünde tahta tren, açık sepet, boş beyaz kâğıt ve kalın kırmızı boya kalemi, arkadaki rafta peluş ayı var.',
+      profilePreset: null,
     ),
     (
       id: 'kitchen_atypical',
       label: 'Mutfak · Atipik',
       scene: '24 aylık erkek çocuk ve babası aydınlık mutfak köşesinde çocuk masasında oturuyor; çocuğun önünde küçük kırmızı oyuncak araba, üç ahşap blok, açık mavi kutu, boş beyaz kâğıt ve kalın mavi boya kalemi, karşı rafta sarı ördek duruyor.',
+      profilePreset: 'atipik',
     ),
     (
       id: 'playroom_mixed',
       label: 'Oyun Köşesi · Karma',
       scene: '28 aylık kız çocuk, annesi ve babasıyla aydınlık oturma odasında halıda oynuyor; çocuğun önünde bez bebek, boş küçük oyuncak bardak, kırmızı ahşap tren ve açık sepet, karşı alçak rafta peluş köpek ve şeffaf kapalı kutuda sarı ayı duruyor.',
+      profilePreset: 'karma',
     ),
   ];
 
@@ -490,7 +497,12 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               onPressed: _isGenerating
                   ? null
                   : () {
+                      _applyingScenePreset = true;
                       _productionContext.text = preset.scene;
+                      _applyingScenePreset = false;
+                      setState(() {
+                        _selectedSceneProfilePreset = preset.profilePreset;
+                      });
                     },
             ),
         ],
@@ -569,7 +581,10 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           ..remove('production')
           ..remove('eventStructureVersion');
         Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GuidedVideoScreen(
-          request: input, accessKey: _teamAccessKeyController.text.trim())));
+          request: input,
+          accessKey: _teamAccessKeyController.text.trim(),
+          initialProfilePreset: _selectedSceneProfilePreset,
+        )));
       }, child: const Text('Senaryodan video hazırla')),
       OutlinedButton.icon(
         key: const ValueKey('studio-open-video-archive'),
@@ -774,7 +789,16 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
     _restoreProductionAgeGroupFromDraft();
     for (final controller in [_productionContext, _productionInstructions]) {
       controller.addListener(() {
-        if (mounted) setState(() { _productionRequest = null; _productionSignature = null; _productionError = null; });
+        if (mounted) {
+          setState(() {
+            _productionRequest = null;
+            _productionSignature = null;
+            _productionError = null;
+            if (controller == _productionContext && !_applyingScenePreset) {
+              _selectedSceneProfilePreset = null;
+            }
+          });
+        }
       });
     }
     ServerApiService.getBaseUrl().then((_) {

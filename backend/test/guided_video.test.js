@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const express = require('express');
-const { compilePlan, buildSegments, normalizeBehaviorProfiles, CARD_PROFILE_GUIDANCE } = require('../guided_video');
+const { compilePlan, buildSegments, normalizeBehaviorProfiles, CARD_PROFILE_GUIDANCE, violatesAtypicalOutcome } = require('../guided_video');
 const { FakeVideoProvider, installVideoProduction } = require('../video_production');
 const { inspectGuidedAudio, summarizeTranscriptWords, extractLastFrame } = require('../video_media');
 const { inspectCandidate } = require('../video_inspection');
@@ -1611,4 +1611,79 @@ test('behaviorProfiles enforce atypical/uncertain D01-D10 outcomes without clini
   const archive = await post('/guided/projects');
   assert.equal(archive.status, 200);
   assert.deepEqual(archive.body.projects[0].behaviorProfiles, { D01: 'atipik', D02: 'belirsiz' });
+
+  // 5. Non-D01/D02 atypical safeguard: every card's own atipik guidance passes (0 false positives),
+  // while accidental typical completion ("smiles back", "claps back", "hands the car to the father", etc.) is rejected.
+  for (const id of ['D03', 'D04', 'D05', 'D06', 'D07', 'D08', 'D09', 'D10']) {
+    assert.equal(violatesAtypicalOutcome(id, CARD_PROFILE_GUIDANCE[id].atipik), false, `${id} own atipik guidance must pass`);
+  }
+  assert.equal(violatesAtypicalOutcome('D06', 'The child notices the adult and claps back cheerfully.'), true);
+  assert.equal(violatesAtypicalOutcome('D07', 'The child looks at the father and smiles back warmly.'), true);
+  assert.equal(violatesAtypicalOutcome('D08', 'The child picks up the red car and hands it to the father.'), true);
+  assert.equal(violatesAtypicalOutcome('D09', 'The child carries the cube and drops it inside the box.'), true);
+  assert.equal(violatesAtypicalOutcome('D10', 'The child scribbles across the white paper leaving colored lines.'), true);
+  // compilePlan rejects non-D01/D02 accidental typical completion when profile is atipik.
+  const d07Req = {
+    requestVersion: '3.0',
+    behaviors: [{ behaviorId: 'D07', cardVersion: '0.2' }],
+    ageGroup: { contractVersion: '1.0', id: '24_36' },
+    sceneContext: 'Mother smiles warmly at child on the rug.',
+  };
+  const d07BadPlan = {
+    duration: 24,
+    characters: 'Child seated center-front on the rug and mother seated to the right in an open-V.',
+    environment: 'Wooden cubes in front of the child on the rug.',
+    opening: 'Child looks toward the mother while holding a cube.',
+    cues: [{
+      behaviorId: 'D07', start: 4, end: 6, observeUntil: 17, target: 'mother',
+      action: 'Mother gives a broad warm silent smile without speaking.', dialogue: '',
+      response: 'The child looks at the mother and smiles back warmly before playing.',
+    }],
+  };
+  assert.throws(() => compilePlan(d07BadPlan, d07Req, 24, { D07: 'atipik' }), /guided_profile_mismatch/);
+  const d07GoodPlan = {
+    ...d07BadPlan,
+    cues: [{
+      ...d07BadPlan.cues[0],
+      response: 'While looking directly at the mother\'s face, the child holds a calm neutral expression without smiling back and returns to the cube.',
+    }],
+  };
+  assert.equal(compilePlan(d07GoodPlan, d07Req, 24, { D07: 'atipik' }).cues[0].profile, 'atipik');
+
+  // 6. Blank duration with 4+ timed cards (minimum > 45s) sends a valid duration range (maximum >= minimum, preferred = 90).
+  const fourTimedReq = {
+    requestVersion: '3.0',
+    behaviors: ['D01', 'D02', 'D07', 'D08'].map(behaviorId => ({ behaviorId, cardVersion: '0.2' })),
+    ageGroup: { contractVersion: '1.0', id: '24_36' },
+    sceneContext: 'Child and father play at a low table with a red car and a yellow duck on the right shelf.',
+  };
+  const createdFour = await post('/guided/projects', { request: fourTimedReq, behaviorProfiles: { D01: 'atipik', D02: 'atipik', D07: 'atipik', D08: 'atipik' } });
+  assert.equal(createdFour.status, 200);
+  // Expect Gemini to receive minimum=46, maximum=90, preferred=90 (not maximum=45 < minimum!).
+  await post(`/guided/projects/${createdFour.body.id}/plan`, {});
+  assert.equal(seenUserPayload.duration.minimum, 46);
+  assert.equal(seenUserPayload.duration.maximum, 90);
+  assert.equal(seenUserPayload.duration.preferred, 90);
+
+  // 7. Template projects expose their per-card profiles in GET /guided/projects archive.
+  const tplBehaviors = ['D01', 'D02', 'D05', 'D06', 'D07', 'D09', 'D10'];
+  const tplReq = {
+    requestVersion: '3.0',
+    behaviors: tplBehaviors.map(behaviorId => ({ behaviorId, cardVersion: '0.2' })),
+    ageGroup: { contractVersion: '1.0', id: '24_36' },
+    sceneContext: 'Child and father on the rug.',
+  };
+  const tplCreated = await post('/guided/projects', {
+    request: tplReq,
+    template: {
+      childName: 'Deniz', pronoun: 'she', adult: 'father',
+      cards: tplBehaviors.map(id => [id, 'atipik']),
+    },
+  });
+  assert.equal(tplCreated.status, 200);
+  const archiveWithTpl = await post('/guided/projects');
+  const tplEntry = archiveWithTpl.body.projects.find(item => item.rootProjectId === tplCreated.body.id);
+  assert.ok(tplEntry);
+  assert.equal(tplEntry.behaviorProfiles.D01, 'atipik');
+  assert.equal(tplEntry.behaviorProfiles.D10, 'atipik');
 });

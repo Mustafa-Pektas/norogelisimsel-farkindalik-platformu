@@ -20,6 +20,7 @@ class GuidedVideoScreen extends StatefulWidget {
     required this.request,
     required this.accessKey,
     this.openArchiveOnStart = false,
+    this.initialProfilePreset,
     this.client,
     this.resolveServerUrl,
     this.pickImage,
@@ -28,6 +29,7 @@ class GuidedVideoScreen extends StatefulWidget {
   final Map<String, dynamic> request;
   final String accessKey;
   final bool openArchiveOnStart;
+  final String? initialProfilePreset;
   final http.Client? client;
   final Future<String> Function()? resolveServerUrl;
   final Future<XFile?> Function()? pickImage;
@@ -239,6 +241,30 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     return 'Karma';
   }
 
+  static Color _profileBadgeColor(String? badge) => switch (badge) {
+        'Atipik' => AppColors.rose,
+        'Karma' || 'Belirsiz' => AppColors.amber,
+        _ => AppColors.emerald,
+      };
+
+  static Map<String, dynamic>? _resolveProjectProfiles(Map? guided) {
+    final direct = guided?['behaviorProfiles'];
+    if (direct is Map && direct.isNotEmpty) {
+      return Map<String, dynamic>.from(direct);
+    }
+    final cards = guided?['template']?['cards'];
+    if (cards is List && cards.isNotEmpty) {
+      final out = <String, dynamic>{};
+      for (final pair in cards) {
+        if (pair is List && pair.length >= 2) {
+          out[pair[0].toString()] = pair[1].toString();
+        }
+      }
+      if (out.isNotEmpty) return out;
+    }
+    return null;
+  }
+
   // 3 × 45 sn şablon modu (kural tabanlı plan; Gemini planı kullanılmaz).
   static const _templateCardNames = {
     'D01': 'İsme tepki',
@@ -301,17 +327,20 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
         for (final id in _behaviorIds) id: _profiles[id] ?? 'tipik',
       };
 
+  void _populateProfilePreset(String preset) {
+    for (var i = 0; i < _behaviorIds.length; i++) {
+      final id = _behaviorIds[i];
+      _profiles[id] = switch (preset) {
+        'atipik' => 'atipik',
+        'belirsiz' => 'belirsiz',
+        'karma' => i.isEven ? 'atipik' : 'tipik',
+        _ => 'tipik',
+      };
+    }
+  }
+
   void _applyProfilePreset(String preset) {
-    setState(() {
-      for (var i = 0; i < _behaviorIds.length; i++) {
-        final id = _behaviorIds[i];
-        _profiles[id] = switch (preset) {
-          'atipik' => 'atipik',
-          'karma' => i.isEven ? 'atipik' : 'tipik',
-          _ => 'tipik',
-        };
-      }
-    });
+    setState(() => _populateProfilePreset(preset));
   }
 
   String _gateReasonText(Object? reasons) {
@@ -336,6 +365,10 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   @override
   void initState() {
     super.initState();
+    final preset = widget.initialProfilePreset;
+    if (preset != null && preset.isNotEmpty) {
+      _populateProfilePreset(preset);
+    }
     if (widget.openArchiveOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openArchive();
@@ -1081,6 +1114,10 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                               'FAILED' => AppColors.rose,
                               _ => AppColors.inkMuted,
                             };
+                      final profileBadge = _profileSummaryBadge(
+                        item['behaviorProfiles'],
+                      );
+                      final profileBadgeColor = _profileBadgeColor(profileBadge);
                       return ListTile(
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 4,
@@ -1110,37 +1147,13 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                               foreground: statusColor,
                               background: statusColor.withValues(alpha: 0.12),
                             ),
-                            if (_profileSummaryBadge(item['behaviorProfiles']) !=
-                                null)
+                            if (profileBadge != null)
                               AppStatusBadge(
-                                label: _profileSummaryBadge(
-                                  item['behaviorProfiles'],
-                                )!,
-                                foreground:
-                                    _profileSummaryBadge(
-                                          item['behaviorProfiles'],
-                                        ) ==
-                                        'Atipik'
-                                    ? AppColors.rose
-                                    : _profileSummaryBadge(
-                                            item['behaviorProfiles'],
-                                          ) ==
-                                          'Karma'
-                                    ? AppColors.amber
-                                    : AppColors.emerald,
-                                background:
-                                    (_profileSummaryBadge(
-                                              item['behaviorProfiles'],
-                                            ) ==
-                                            'Atipik'
-                                        ? AppColors.rose
-                                        : _profileSummaryBadge(
-                                                item['behaviorProfiles'],
-                                              ) ==
-                                              'Karma'
-                                        ? AppColors.amber
-                                        : AppColors.emerald)
-                                        .withValues(alpha: 0.12),
+                                label: profileBadge,
+                                foreground: profileBadgeColor,
+                                background: profileBadgeColor.withValues(
+                                  alpha: 0.12,
+                                ),
                               ),
                           ],
                         ),
@@ -1344,6 +1357,8 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
     final elapsedSeconds = _elapsedGenerationSeconds(op);
     final actualDuration =
         op?['data']?['result']?['technical']?['durationSeconds'] as num?;
+    final activeProfiles = _resolveProjectProfiles(guided);
+    final activeProfileBadge = _profileSummaryBadge(activeProfiles);
 
     return Scaffold(
       appBar: AppBar(
@@ -1374,6 +1389,11 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
             chips: [
               for (final id in _behaviorIds)
                 AppHeroChip(icon: Icons.psychology_outlined, label: id),
+              if (activeProfileBadge != null)
+                AppHeroChip(
+                  icon: Icons.tune_rounded,
+                  label: 'Profil: $activeProfileBadge',
+                ),
               if (plan != null)
                 AppHeroChip(
                   label: '${plan['duration']} sn',
@@ -1606,7 +1626,11 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                                     label: Text('Atipik'),
                                   ),
                                 ],
-                                selected: {_profiles[id] ?? 'tipik'},
+                                selected: {
+                                  _profiles[id] == 'atipik'
+                                      ? 'atipik'
+                                      : 'tipik',
+                                },
                                 onSelectionChanged: busy
                                     ? null
                                     : (v) => setState(
@@ -1614,6 +1638,17 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                                       ),
                               ),
                             ],
+                          ),
+                        ),
+                      if (_behaviorIds.any((id) => _profiles[id] == 'belirsiz'))
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            'Not: 3 × 45 sn şablon modu Tipik ve Atipik destekler; Belirsiz seçilen kartlar şablonda Tipik alınır.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.amber,
+                            ),
                           ),
                         ),
                       const Text(
@@ -1825,6 +1860,28 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                       ],
                     ),
                   ] else ...[
+                    if (activeProfiles != null && activeProfiles.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        key: const ValueKey('guided-active-profiles-summary'),
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final id in _behaviorIds)
+                            if (activeProfiles[id] != null)
+                              AppStatusBadge(
+                                label:
+                                    '$id: ${_profileLabel(activeProfiles[id]?.toString())}',
+                                foreground: _profileBadgeColor(
+                                  _profileSummaryBadge({id: activeProfiles[id]}),
+                                ),
+                                background: _profileBadgeColor(
+                                  _profileSummaryBadge({id: activeProfiles[id]}),
+                                ).withValues(alpha: 0.12),
+                              ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     Wrap(
                       spacing: 8,

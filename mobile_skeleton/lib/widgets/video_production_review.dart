@@ -114,7 +114,7 @@ class _VideoProductionReviewState extends State<VideoProductionReview> {
     'transitionMatches': false,
   };
   static const labels = {
-    'behaviorMatches': 'Hedef davranış görünüyor',
+    'behaviorMatches': 'Hedef davranış seçilen profile uygun',
     'orderMatches': 'Olay sırası doğru',
     'charactersMatch': 'Karakterler tutarlı',
     'environmentMatches': 'Ortam tutarlı',
@@ -274,6 +274,13 @@ class _VideoProductionReviewState extends State<VideoProductionReview> {
     };
   }
 
+  static String _profileTag(Object? profile) => switch (profile?.toString()) {
+        'atipik' => ' [Gözlenmedi]',
+        'belirsiz' => ' [Belirsiz]',
+        'tipik' => ' [Gözlendi]',
+        _ => '',
+      };
+
   Widget _behaviorFields(_BehaviorFinding finding) {
     final target = finding.target;
     return Column(
@@ -281,7 +288,7 @@ class _VideoProductionReviewState extends State<VideoProductionReview> {
       children: [
         const Divider(),
         Text(
-          '${target['behaviorId']} · ${target['start']}–${target['observeUntil']} sn (plan)',
+          '${target['behaviorId']}${_profileTag(target['profile'])} · ${target['start']}–${target['observeUntil']} sn (plan)',
         ),
         Text('${target['action']} ${target['response']}'),
         if ((target['dialogue'] as String?)?.isNotEmpty == true)

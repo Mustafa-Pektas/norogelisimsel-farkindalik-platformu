@@ -1252,24 +1252,26 @@ void main() {
           },
         },
       };
+      http.Response jsonUtf8(Object data) => http.Response.bytes(
+        utf8.encode(jsonEncode(data)),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
       final client = MockClient((req) async {
         if (req.url.path.endsWith('/guided/config')) {
-          return http.Response(
-            jsonEncode({
-              'geminiEnabled': true,
-              'aiReady': true,
-              'imageReady': true,
-              'liveEnabled': true,
-            }),
-            200,
-          );
+          return jsonUtf8({
+            'geminiEnabled': true,
+            'aiReady': true,
+            'imageReady': true,
+            'liveEnabled': true,
+          });
         }
         if (req.method == 'POST' &&
             req.url.path.endsWith('/guided/projects')) {
           createBody = jsonDecode(req.body) as Map<String, dynamic>;
-          return http.Response(jsonEncode(project), 200);
+          return jsonUtf8(project);
         }
-        return http.Response(jsonEncode(project), 200);
+        return jsonUtf8(project);
       });
       tester.view.physicalSize = const Size(1000, 2600);
       tester.view.devicePixelRatio = 1.0;
@@ -1315,6 +1317,75 @@ void main() {
         'D02': 'belirsiz',
         'D07': 'atipik',
       });
+      // Active project shows profile badges in hero banner and Step 1 summary.
+      expect(find.text('Profil: Karma'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('guided-active-profiles-summary')),
+        findsOneWidget,
+      );
+      expect(find.text('D01: Gözlenmedi'), findsOneWidget);
+      expect(find.text('D02: Belirsiz'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'GuidedVideoScreen supports initialProfilePreset and toggling template mode after Belirsiz without crashing',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final client = MockClient((req) async => http.Response('{}', 200));
+      tester.view.physicalSize = const Size(1000, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: GuidedVideoScreen(
+            request: const {
+              'requestVersion': '3.0',
+              'behaviors': [
+                {'behaviorId': 'D01', 'cardVersion': '0.2'},
+                {'behaviorId': 'D02', 'cardVersion': '0.2'},
+                {'behaviorId': 'D05', 'cardVersion': '0.2'},
+                {'behaviorId': 'D06', 'cardVersion': '0.2'},
+                {'behaviorId': 'D07', 'cardVersion': '0.2'},
+                {'behaviorId': 'D09', 'cardVersion': '0.2'},
+                {'behaviorId': 'D10', 'cardVersion': '0.2'},
+              ],
+              'ageGroup': {'contractVersion': '1.0', 'id': '24_36'},
+              'sceneContext': 'Mutfakta baba ve çocuk oynuyor.',
+            },
+            accessKey: 'test-key',
+            initialProfilePreset: 'atipik',
+            client: client,
+            resolveServerUrl: () async => 'http://127.0.0.1:8000',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // initialProfilePreset='atipik' pre-selects Gözlenmedi on all cards.
+      final d01AtipikChip = tester.widget<ChoiceChip>(
+        find.byKey(const ValueKey('guided-free-profile-D01-atipik')),
+      );
+      expect(d01AtipikChip.selected, isTrue);
+
+      // Select Belirsiz on D01, then enable 3 x 45 s template mode: must NOT throw AssertionError.
+      await tester.tap(
+        find.byKey(const ValueKey('guided-free-profile-D01-belirsiz')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('guided-template-switch')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('guided-template-profile-D01')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Belirsiz seçilen kartlar şablonda Tipik alınır'),
+        findsOneWidget,
+      );
     },
   );
 }
