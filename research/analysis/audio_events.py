@@ -41,6 +41,32 @@ CONTAINER_TOKENS = {
     "box", "basket", "bucket", "bin", "bowl", "container",
 }
 
+# Whisper'ın tek kelime halinde birleştirebildiği kısa Türkçe yönerge kökleri (ör. "Küpü ver" -> "Köpüver")
+FUSED_INSTRUCTION_VERBS = ("ver", "uzat", "koy", "bırak", "birak", "getir")
+FUSED_D08_PREFIXES = (
+    "küpü", "kupu", "küp", "kup", "topu", "top", "arabayı", "arabayi", "araba",
+    "bloğu", "blogu", "blok", "kalemi", "kalem", "bardağı", "bardagi", "fincanı", "fincani",
+    "oyuncağı", "oyuncagi", "bebeği", "bebegi", "bana", "onu", "bunu", "şunu", "sunu",
+)
+FUSED_D09_PREFIXES = ("kutuya", "kaba", "sepete", "kutuyu", "kovaya")
+
+
+def _match_fused_instruction(norm: str) -> Optional[str]:
+    """Whisper'ın birleşik yazdığı Türkçe tek basamaklı yönergeleri ('köpüver', 'kutuyakoy') yakalar."""
+    if len(norm) < 6:
+        return None
+    for verb in FUSED_INSTRUCTION_VERBS:
+        if not norm.endswith(verb):
+            continue
+        prefix = norm[: -len(verb)]
+        if len(prefix) < 3:
+            continue
+        if any(prefix == p or (len(prefix) >= 4 and levenshtein_distance(prefix, p) <= 1) for p in FUSED_D09_PREFIXES):
+            return "D09"
+        if any(prefix == p or (len(prefix) >= 4 and levenshtein_distance(prefix, p) <= 1) for p in FUSED_D08_PREFIXES):
+            return "D08"
+    return None
+
 # İsim çağrısı (D01) olarak yanlışlıkla seçilmemesi gereken genel Türkçe/İngilizce dolgu/fiil/halüsinasyon sözcükleri
 NON_NAME_TOKENS = (
     ATTENTION_TOKENS
@@ -251,11 +277,16 @@ def classify_speech_stimuli(
         text = " ".join(t.word for t in utt)
         mean_prob = sum(t.probability for t in utt) / len(utt)
 
-        # 1) D08 / D09: Tek basamaklı sözel yönerge (en az 2 kelime + yönerge fiili)
+        # 1) D08 / D09: Tek basamaklı sözel yönerge (en az 2 kelime + yönerge fiili,
+        #    veya Whisper'ın tek kelime birleştirdiği 'köpüver' / 'kutuyakoy' biçimleri)
         has_instruction_verb = any(n in INSTRUCTION_TOKENS for n in norms)
         has_container = any(n in CONTAINER_TOKENS for n in norms)
-        if has_instruction_verb and len(utt) >= 2:
-            card_id = "D09" if has_container else "D08"
+        fused_cards = [c for c in (_match_fused_instruction(n) for n in norms) if c is not None]
+        if (has_instruction_verb and len(utt) >= 2) or fused_cards:
+            if has_container or "D09" in fused_cards:
+                card_id = "D09"
+            else:
+                card_id = "D08"
             stimuli.append(
                 SpeechStimulus(
                     card_id=card_id,

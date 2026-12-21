@@ -18,6 +18,8 @@ class ServerHealthStatus {
 
 class ServerApiService {
   static const String _configuredBaseUrl = String.fromEnvironment('SCENARIO_SERVER_URL');
+  static const String _configuredAccessKey = String.fromEnvironment('TEAM_ACCESS_KEY');
+  static const String _configuredVideoAccessKey = String.fromEnvironment('VIDEO_ACCESS_TOKEN');
   static String get defaultBaseUrl => _configuredBaseUrl.isNotEmpty ? _configuredBaseUrl :
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android
         ? 'http://10.0.2.2:18088' : 'http://127.0.0.1:18088';
@@ -27,6 +29,10 @@ class ServerApiService {
   };
   static String baseUrl = defaultBaseUrl;
   static const String _serverUrlKey = 'custom_server_base_url';
+  static String accessKey = _configuredAccessKey;
+  static const String _accessKeyPrefKey = 'custom_server_access_key';
+  static String get defaultVideoAccessKey =>
+      _configuredVideoAccessKey.isNotEmpty ? _configuredVideoAccessKey : accessKey;
   static String selectedArm = 'B';
   static const String _serverArmKey = 'custom_server_arm';
 
@@ -82,6 +88,62 @@ class ServerApiService {
     } catch (_) {}
   }
 
+  /// Uzak dağıtım (deployment) sunucusu için kayıtlı ekip erişim anahtarını yükler.
+  static Future<String> getAccessKey() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_accessKeyPrefKey);
+      if (saved != null && saved.trim().isNotEmpty) {
+        accessKey = saved.trim();
+      } else {
+        accessKey = _configuredAccessKey;
+      }
+    } catch (_) {}
+    return accessKey;
+  }
+
+  /// Ekip erişim anahtarını günceller ve kaydeder (boş değer kaydı temizler).
+  static Future<void> setAccessKey(String key) async {
+    final clean = key.trim();
+    accessKey = clean.isNotEmpty ? clean : _configuredAccessKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (clean.isEmpty) {
+        await prefs.remove(_accessKeyPrefKey);
+      } else {
+        await prefs.setString(_accessKeyPrefKey, clean);
+      }
+    } catch (_) {}
+  }
+
+  /// Geçerli erişim anahtarı varsa Bearer kimlik doğrulama başlığını döndürür.
+  static Map<String, String> authHeaders([String? explicitKey]) {
+    final key = (explicitKey ?? accessKey).trim();
+    return key.isEmpty ? const <String, String>{} : {'Authorization': 'Bearer $key'};
+  }
+
+  /// Ters vekil (Nginx/Caddy) HTML hata sayfalarında bile çökmeden Türkçe hata mesajı çıkarır.
+  static String extractErrorMessage(http.Response response, String fallback) {
+    try {
+      final parsed = jsonDecode(utf8.decode(response.bodyBytes));
+      if (parsed is Map && parsed['error'] is String && (parsed['error'] as String).trim().isNotEmpty) {
+        return (parsed['error'] as String).trim();
+      }
+    } catch (_) {
+      // JSON olmayan ters vekil/ağ yanıtlarını durum koduna göre çevir.
+    }
+    if (response.statusCode == 401) {
+      return 'Sunucu erişim anahtarı geçersiz veya eksik. Sağ üstteki Sunucu Bağlantı Ayarlarından erişim anahtarını girin.';
+    }
+    if (response.statusCode == 413) {
+      return 'Video dosyası sunucu yükleme boyut sınırını aşıyor.';
+    }
+    if (response.statusCode >= 502 && response.statusCode <= 504) {
+      return 'Sunucu geçici olarak yanıt veremedi (HTTP ${response.statusCode}). Kısa süre sonra tekrar deneyin.';
+    }
+    return fallback;
+  }
+
   /// Sunucu ayakta mı ve Gemini bağlı mı kontrol eder
   static Future<ServerHealthStatus> checkHealth([String? testUrl]) async {
     final target = testUrl ?? baseUrl;
@@ -123,10 +185,15 @@ class ServerApiService {
     String language = 'tr',
   }) async {
     final effectiveArm = arm ?? selectedArm;
+    final activeBaseUrl = await getBaseUrl();
+    final activeAccessKey = await getAccessKey();
     final response = await http
         .post(
-          Uri.parse('$baseUrl/api/generate-scenario'),
-          headers: {'Content-Type': 'application/json'},
+          Uri.parse('$activeBaseUrl/api/generate-scenario'),
+          headers: {
+            'Content-Type': 'application/json',
+            ...authHeaders(activeAccessKey),
+          },
           body: jsonEncode({
             'arm': effectiveArm,
             'ageMonths': ageMonths,
@@ -163,8 +230,9 @@ class ServerApiService {
         throw Exception(data['error'] ?? 'Bilinmeyen sunucu hatası');
       }
     } else {
-      final errBody = jsonDecode(utf8.decode(response.bodyBytes));
-      throw Exception(errBody['error'] ?? 'Sunucu HTTP hatası: ${response.statusCode}');
+      throw Exception(
+        extractErrorMessage(response, 'Sunucu HTTP hatası: ${response.statusCode}'),
+      );
     }
   }
 
@@ -174,8 +242,12 @@ class ServerApiService {
     if (trimmed.isEmpty) return;
     try {
       final activeBaseUrl = await getBaseUrl();
+      final activeAccessKey = await getAccessKey();
       await http
-          .delete(Uri.parse('$activeBaseUrl/api/analysis/jobs/$trimmed'))
+          .delete(
+            Uri.parse('$activeBaseUrl/api/analysis/jobs/$trimmed'),
+            headers: authHeaders(activeAccessKey),
+          )
           .timeout(const Duration(seconds: 5));
     } catch (_) {
       // İptal isteği en iyi çaba (best-effort) çalışır; kullanıcı akışını bloklamaz.
@@ -195,11 +267,13 @@ class ServerApiService {
     Duration maxWait = const Duration(minutes: 10),
   }) async {
     final activeBaseUrl = await getBaseUrl();
+    final activeAccessKey = await getAccessKey();
+    final headers = authHeaders(activeAccessKey);
     onStage?.call('connecting');
     final health = await checkHealth(activeBaseUrl);
     if (!health.isOnline) {
       throw Exception(
-        'Analiz sunucusuna ulaşılamadı ($activeBaseUrl). Bilgisayarın aynı ağda açık olduğunu ve sağ üstteki sunucu ayarından güncel IP adresini doğrulayın.',
+        'Analiz sunucusuna ulaşılamadı ($activeBaseUrl). Sunucunun açık olduğunu ve sağ üstteki sunucu ayarından güncel adresi doğrulayın.',
       );
     }
 
@@ -211,6 +285,7 @@ class ServerApiService {
       'POST',
       Uri.parse('$activeBaseUrl/api/analysis/jobs'),
     );
+    request.headers.addAll(headers);
     if (childName != null && childName.trim().isNotEmpty) {
       request.fields['childName'] = childName.trim();
     }
@@ -223,8 +298,12 @@ class ServerApiService {
     final createResponse = await http.Response.fromStream(streamedResponse);
 
     if (createResponse.statusCode != 202 && createResponse.statusCode != 200) {
-      final errBody = jsonDecode(utf8.decode(createResponse.bodyBytes));
-      throw Exception(errBody['error'] ?? 'Analiz başlatılamadı (HTTP ${createResponse.statusCode})');
+      throw Exception(
+        extractErrorMessage(
+          createResponse,
+          'Analiz başlatılamadı (HTTP ${createResponse.statusCode})',
+        ),
+      );
     }
 
     final created = jsonDecode(utf8.decode(createResponse.bodyBytes)) as Map<String, dynamic>;
@@ -251,11 +330,18 @@ class ServerApiService {
         throw Exception('Analiz iptal edildi.');
       }
       final statusRes = await http
-          .get(Uri.parse('$activeBaseUrl/api/analysis/jobs/$jobId'))
+          .get(
+            Uri.parse('$activeBaseUrl/api/analysis/jobs/$jobId'),
+            headers: headers,
+          )
           .timeout(const Duration(seconds: 20));
       if (statusRes.statusCode != 200) {
-        final errBody = jsonDecode(utf8.decode(statusRes.bodyBytes));
-        throw Exception(errBody['error'] ?? 'Analiz durumu alınamadı (HTTP ${statusRes.statusCode})');
+        throw Exception(
+          extractErrorMessage(
+            statusRes,
+            'Analiz durumu alınamadı (HTTP ${statusRes.statusCode})',
+          ),
+        );
       }
       final statusJson = jsonDecode(utf8.decode(statusRes.bodyBytes)) as Map<String, dynamic>;
       final status = statusJson['status']?.toString() ?? '';
@@ -263,11 +349,18 @@ class ServerApiService {
 
       if (status == 'completed') {
         final resultRes = await http
-            .get(Uri.parse('$activeBaseUrl/api/analysis/jobs/$jobId/result'))
+            .get(
+              Uri.parse('$activeBaseUrl/api/analysis/jobs/$jobId/result'),
+              headers: headers,
+            )
             .timeout(const Duration(seconds: 30));
         if (resultRes.statusCode != 200) {
-          final errBody = jsonDecode(utf8.decode(resultRes.bodyBytes));
-          throw Exception(errBody['error'] ?? 'Analiz sonucu okunamadı (HTTP ${resultRes.statusCode})');
+          throw Exception(
+            extractErrorMessage(
+              resultRes,
+              'Analiz sonucu okunamadı (HTTP ${resultRes.statusCode})',
+            ),
+          );
         }
         return jsonDecode(utf8.decode(resultRes.bodyBytes)) as Map<String, dynamic>;
       }

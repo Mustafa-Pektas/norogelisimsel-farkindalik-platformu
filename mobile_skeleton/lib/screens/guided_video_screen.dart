@@ -180,7 +180,9 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   late final _key = TextEditingController(
     text: widget.accessKey.trim().isNotEmpty
         ? widget.accessKey.trim()
-        : _sessionAccessKey,
+        : (_sessionAccessKey.isNotEmpty
+              ? _sessionAccessKey
+              : ServerApiService.defaultVideoAccessKey),
   );
   final _duration = TextEditingController();
   final _revisionNote = TextEditingController();

@@ -166,6 +166,16 @@ class TestAudioEvents(unittest.TestCase):
         self.assertAlmostEqual(stimuli[0].start_s, 3.0)
         self.assertAlmostEqual(stimuli[2].start_s, 69.0)
 
+    def test_fused_turkish_whisper_d08_and_d09_commands_matched_without_false_positives(self):
+        tokens = [
+            WordToken("Köpüver.", "köpüver", 71.2, 71.7, 0.90),
+            WordToken("Kutuyakoy.", "kutuyakoy", 80.0, 80.6, 0.92),
+            WordToken("Enver.", "enver", 12.0, 12.5, 0.91),
+            WordToken("Sever.", "sever", 25.0, 25.4, 0.88),
+        ]
+        stimuli = classify_speech_stimuli(tokens, child_name="Asya")
+        self.assertEqual([(s.card_id, round(s.start_s, 1)) for s in stimuli], [("D08", 71.2), ("D09", 80.0)])
+
 
 class TestEvaluators(unittest.TestCase):
     def _make_tracking(self, child_obs, adult_obs=None, duration_s=20.0, sample_fps=4.0):
@@ -499,6 +509,32 @@ class TestFaz2DirectionAndD09(unittest.TestCase):
         f_opp = evaluate_d02(self._tracking_with_side(obs_opp, 0.76), [], pose_tracks=pt)
         self.assertEqual(f_opp.status, STATUS_UNCERTAIN)
         self.assertFalse(f_opp.metrics["direction_match"])
+
+    def test_d02_downward_toy_play_without_head_lift_returns_not_observed(self):
+        # Video 3 (Asya) gerçek vakası: 'Bak.' sonrası çocuk başını aşağıda (pitch ~20°)
+        # tutarak oyuncağa bakıyor; küçük yaw+roll salınımı (geodesic ~17°) yanlış Yeşil vermemeli.
+        def _rot_xyz(yaw_deg: float, pitch_deg: float, roll_deg: float) -> list[list[float]]:
+            ry = np.asarray(_rot_y(yaw_deg))
+            p, r = np.radians(pitch_deg), np.radians(roll_deg)
+            rx = np.asarray([[1.0, 0.0, 0.0], [0.0, float(np.cos(p)), -float(np.sin(p))], [0.0, float(np.sin(p)), float(np.cos(p))]])
+            rz = np.asarray([[float(np.cos(r)), -float(np.sin(r)), 0.0], [float(np.sin(r)), float(np.cos(r)), 0.0], [0.0, 0.0, 1.0]])
+            return (ry @ rx @ rz).tolist()
+
+        obs = []
+        for i in range(48):
+            t = i * 0.25
+            yaw = 5.5 if t < 4.5 else -6.3
+            pitch = 20.5 if t < 4.5 else 21.4
+            roll = 0.0 if t < 4.5 else 13.5
+            obs.append(
+                FaceObservation(
+                    i * 6, t, (0.41, 0.41, 0.48, 0.53), 60.0,
+                    yaw_deg=yaw, pitch_deg=pitch, roll_deg=roll, rotation_matrix=_rot_xyz(yaw, pitch, roll),
+                )
+            )
+        f = evaluate_d02(self._tracking_with_side(obs, 0.66), [SpeechStimulus("D02", 3.0, 3.4, "Bak.", 0.94)])
+        self.assertIsNotNone(f)
+        self.assertEqual(f.status, STATUS_NOT_OBSERVED)
 
     def test_d09_visit_clustering_accepts_localized_repeats_and_rejects_body_shifts(self):
         # Elif tipi 3 tekrarlı bırakma (aynı sabit bölge, düşük glob) -> kabul

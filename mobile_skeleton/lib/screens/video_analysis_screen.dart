@@ -719,8 +719,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     if (existing != null && await existing.exists()) {
       return existing;
     }
+    final activeKey = await ServerApiService.getAccessKey();
     final res = await http
-        .get(Uri.parse(url))
+        .get(Uri.parse(url), headers: ServerApiService.authHeaders(activeKey))
         .timeout(const Duration(seconds: 60));
     if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
       throw HttpException('HTTP ${res.statusCode}');
@@ -1052,11 +1053,14 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
 
   Future<void> _showServerSettingsDialog() async {
     final currentUrl = await ServerApiService.getBaseUrl();
+    final currentKey = await ServerApiService.getAccessKey();
     if (!mounted) return;
     final urlController = TextEditingController(text: currentUrl);
+    final keyController = TextEditingController(text: currentKey);
     String? testMessage;
     bool? testOk;
     bool testing = false;
+    bool obscureKey = true;
 
     await showDialog<void>(
       context: context,
@@ -1074,7 +1078,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Bilgisayarda çalışan analiz sunucusunun güncel Wi-Fi IP adresini girin:',
+                'Analiz sunucusunun adresini (HTTPS alan adı veya yerel Wi-Fi IP) ve uzak sunucu kullanıyorsanız erişim anahtarını girin:',
                 style: TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
               ),
               const SizedBox(height: 10),
@@ -1084,9 +1088,28 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 autocorrect: false,
                 decoration: const InputDecoration(
                   labelText: 'Sunucu Adresi',
-                  hintText: 'http://10.164.52.230:18088',
+                  hintText: 'https://sunucu.ornek.com',
                   border: OutlineInputBorder(),
                   isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: keyController,
+                obscureText: obscureKey,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: 'Ekip Erişim Anahtarı (opsiyonel)',
+                  hintText: 'Uzak sunucuda gerekliyse girin',
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      obscureKey ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                      size: 18,
+                    ),
+                    onPressed: () => setDialogState(() => obscureKey = !obscureKey),
+                  ),
                 ),
               ),
               if (testMessage != null) ...[
@@ -1142,7 +1165,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                         testOk = status.isOnline;
                         testMessage = status.isOnline
                             ? 'Bağlantı başarılı: $candidate'
-                            : 'Sunucuya ulaşılamadı ($candidate). Aynı Wi-Fi ağında olduğunuzu kontrol edin.';
+                            : 'Sunucuya ulaşılamadı ($candidate). Sunucu adresini ve internet/Wi-Fi bağlantısını kontrol edin.';
                       });
                     },
               child: Text(testing ? 'Test ediliyor...' : 'Test Et'),
@@ -1156,13 +1179,14 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 final text = urlController.text.trim();
                 if (text.isEmpty) return;
                 await ServerApiService.setBaseUrl(text);
+                await ServerApiService.setAccessKey(keyController.text.trim());
                 if (!dialogCtx.mounted) return;
                 Navigator.of(dialogCtx).pop();
                 if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
-                      'Sunucu adresi kaydedildi: ${ServerApiService.baseUrl}',
+                      'Sunucu ayarları kaydedildi: ${ServerApiService.baseUrl}',
                     ),
                     behavior: SnackBarBehavior.floating,
                   ),
@@ -1175,6 +1199,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       ),
     );
     urlController.dispose();
+    keyController.dispose();
   }
 
   void _openFullscreen() {

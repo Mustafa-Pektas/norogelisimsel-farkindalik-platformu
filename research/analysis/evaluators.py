@@ -920,6 +920,28 @@ def evaluate_d02(
     is_opposite, max_toward_dyaw, max_away_dyaw = _is_opposite_horizontal_turn(
         baseline, best_turn_obs, target_sign, min_away_dyaw=18.0, min_away_abs_yaw=15.0, max_toward_dyaw=6.0
     )
+    gaze_confirmed_target = bool(gaze_d02 is not None and gaze_d02.get("hedefe_ilk_bakis_s") is not None)
+    no_toward_horizontal = bool(
+        target_sign is not None
+        and not is_opposite
+        and not gaze_confirmed_target
+        and peak_delta < 25.0
+        and max_toward_dyaw is not None
+        and max_toward_dyaw < 6.0
+    )
+    turn_pitches = [float(o.pitch_deg) for o in best_turn_obs if o.pitch_deg is not None]
+    turn_yaws = [float(o.yaw_deg) for o in best_turn_obs if o.yaw_deg is not None]
+    downward_toy_only = bool(
+        not gaze_confirmed_target
+        and not is_opposite
+        and peak_delta < 25.0
+        and len(turn_pitches) >= 2
+        and min(turn_pitches) >= 15.0
+        and float(np.median(turn_pitches)) >= 17.0
+        and len(turn_yaws) >= 2
+        and max(abs(y) for y in turn_yaws) <= 10.5
+        and (baseline.yaw_deg is None or max(abs(y - float(baseline.yaw_deg)) for y in turn_yaws) < 14.0)
+    )
 
     metrics = {
         "cue_text": cue_text,
@@ -955,6 +977,36 @@ def evaluate_d02(
                 explanation=(
                     f"'{cue_text}' uyaranı sonrası baş hareketi gözlendi ancak işaret edilen "
                     f"'{pointing_det['side']}' yönüyle tutarsız ({max_away_dyaw:.1f}° ters); sonuç belirsiz bırakıldı."
+                ),
+                metrics=metrics,
+            )
+        if no_toward_horizontal:
+            return CardFinding(
+                code="D02",
+                name="İşaret Edilen Hedefe Yönelme",
+                status=STATUS_NOT_OBSERVED,
+                start_s=w_start,
+                end_s=w_end,
+                confidence=min(0.85, 0.48 + 0.35 * coverage),
+                explanation=(
+                    f"'{cue_text}' uyaranı sonrasında işaret edilen '{pointing_det['side']}' yönüne "
+                    f"belirgin yatay baş yönelimi gözlenmedi (oyuncak içi küçük hareket {peak_delta:.1f}°, "
+                    f"hedef yön Δyaw {max_toward_dyaw:.1f}°){point_note}."
+                ),
+                metrics=metrics,
+            )
+        if downward_toy_only:
+            med_pitch = float(np.median(turn_pitches))
+            return CardFinding(
+                code="D02",
+                name="İşaret Edilen Hedefe Yönelme",
+                status=STATUS_NOT_OBSERVED,
+                start_s=w_start,
+                end_s=w_end,
+                confidence=min(0.82, 0.45 + 0.35 * coverage),
+                explanation=(
+                    f"'{cue_text}' uyaranı sonrasında çocuk başını aşağıda oyuncakta tutmaya devam etti "
+                    f"(ort. eğim {med_pitch:.1f}°, oyuncak içi hareket {peak_delta:.1f}°); uzak hedefe yönelim gözlenmedi{point_note}."
                 ),
                 metrics=metrics,
             )

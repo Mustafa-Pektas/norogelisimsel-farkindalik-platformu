@@ -1891,7 +1891,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                     decoration: InputDecoration(
                       labelText: 'Sunucu Adresi (URL)',
-                      hintText: 'http://192.168.110.42:8000',
+                      hintText: 'https://sunucu.ornek.com',
                       prefixIcon: const Icon(Icons.link_rounded, size: 18),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1904,14 +1904,14 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                       ActionChip(
                         label: const Text('Örnek yerel adres', style: TextStyle(fontSize: 11)),
                         onPressed: () {
-                          controller.text = 'http://192.168.110.42:8000';
+                          controller.text = 'http://192.168.1.100:18088';
                           setDialogState(() {});
                         },
                       ),
                       ActionChip(
                         label: const Text('Emülatör (10.0.2.2)', style: TextStyle(fontSize: 11)),
                         onPressed: () {
-                          controller.text = 'http://10.0.2.2:8000';
+                          controller.text = 'http://10.0.2.2:18088';
                           setDialogState(() {});
                         },
                       ),

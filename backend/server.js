@@ -693,10 +693,12 @@ const server = app.listen(port, '0.0.0.0', () => {
   console.log(`Çalışma modu: ${deployment ? 'deployment' : 'development'}`);
   console.log('====================================================');
 });
-if (app.locals.pilotD01) {
-  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
-    server.close();
-    app.locals.pilotD01.shutdown().catch(() => { console.error('[pilot] shutdown_failed'); process.exitCode = 1; });
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
+  server.close(() => {
+    try { app.locals.videoProduction?.close(); } catch (_) { /* ignore */ }
   });
-}
+  if (app.locals.pilotD01) {
+    app.locals.pilotD01.shutdown().catch(() => { console.error('[pilot] shutdown_failed'); process.exitCode = 1; });
+  }
+});
 }
