@@ -70,9 +70,13 @@ class FalVideoProvider {
       headers: { Authorization: 'Key ' + this.key, 'Content-Type': 'application/json',
         'X-Fal-No-Retry': '1', 'x-app-fal-disable-fallback': 'true' }, body: JSON.stringify(q.parameters),
     });
-    if (!response.ok) throw Error('submission_unresolved');
+    if (!response.ok) {
+      let detail = '';
+      try { detail = (await response.text()).slice(0, 240).replace(/\s+/g, ' '); } catch (_) { /* ignore */ }
+      throw Object.assign(Error(`submission_unresolved_http_${response.status}`), { httpStatus: response.status, detail });
+    }
     const r = await response.json();
-    if (!r.request_id || !r.status_url || !r.response_url) throw Error('submission_unresolved');
+    if (!r.request_id || !r.status_url || !r.response_url) throw Error('submission_unresolved_missing_ticket');
     return { requestId: r.request_id, statusUrl: r.status_url, resultUrl: r.response_url };
   }
   async get(url) {

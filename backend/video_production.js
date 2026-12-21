@@ -253,9 +253,13 @@ class VideoProduction {
         const p = this.project(op.project, owner); if (!p.cancelled) p.state = 'RUNNING'; this.save(p);
         return current;
       });
-    } catch (_) {
+    } catch (err) {
       const unknownOp = this.tx(() => {
-        const current = this.operation(id, owner); current.state = 'SUBMISSION_UNKNOWN'; this.update(current);
+        const current = this.operation(id, owner); current.state = 'SUBMISSION_UNKNOWN';
+        current.data.submitError = err?.message || err?.code || err?.name || 'unknown';
+        if (err?.httpStatus) current.data.submitHttpStatus = err.httpStatus;
+        if (err?.detail) current.data.submitDetail = String(err.detail).slice(0, 240);
+        this.update(current);
         const p = this.project(op.project, owner); if (!p.cancelled) p.state = 'SUBMISSION_UNKNOWN'; this.save(p);
         return current;
       });

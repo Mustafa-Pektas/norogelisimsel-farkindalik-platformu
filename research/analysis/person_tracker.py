@@ -436,6 +436,81 @@ def assign_roles(
     )
 
 
+def prune_spurious_low_coverage_tracks(
+    tracks: list[PersonTrack],
+    status: str,
+    reason: str,
+    child_idx: Optional[int],
+    adult_indices: list[int],
+    *,
+    min_child_coverage: float = 0.15,
+    min_strong_coverage: float = 0.40,
+    max_relative_ratio: float = 0.25,
+) -> tuple[list[PersonTrack], str, str, Optional[int], list[int]]:
+    """Tam video takibi sonrası geçici sahte yüz izlerini (ör. pantolon/kitap kıvrımı) ayıklar.
+
+    Yalnızca en az 2 güçlü yüz izi kalıyor ve `assign_roles` bu izleri temizce
+    çocuk/yetişkin olarak ayırabiliyorsa (<%15 kapsama sahip hayalet çocuk veya
+    <%8 kapsama sahip geçici sahte izleri) temizler; 2 kişilik gerçek sahnelerde
+    düşük görünürlüklü gerçek bir çocuk asla elenmez.
+    """
+    if len(tracks) < 3:
+        return tracks, status, reason, child_idx, adult_indices
+
+    max_cov = max((t.coverage_ratio for t in tracks), default=0.0)
+    if max_cov < min_strong_coverage:
+        return tracks, status, reason, child_idx, adult_indices
+
+    child_is_phantom = (
+        child_idx is not None
+        and 0 <= child_idx < len(tracks)
+        and tracks[child_idx].coverage_ratio < min_child_coverage
+        and tracks[child_idx].coverage_ratio < max_relative_ratio * max_cov
+    )
+    has_tiny_phantom = any(
+        t.coverage_ratio < 0.08 and t.coverage_ratio < max_relative_ratio * max_cov
+        for t in tracks
+    )
+    if not child_is_phantom and not has_tiny_phantom:
+        return tracks, status, reason, child_idx, adult_indices
+
+    cutoff = min_child_coverage if child_is_phantom else 0.08
+    kept = [
+        t
+        for t in tracks
+        if not (t.coverage_ratio < cutoff and t.coverage_ratio < max_relative_ratio * max_cov)
+    ]
+    if len(kept) < 2 or len(kept) == len(tracks):
+        return tracks, status, reason, child_idx, adult_indices
+
+    new_status, new_reason, new_child_idx, new_adult_indices = assign_roles(
+        [t.anchor_bbox for t in kept]
+    )
+    if new_status != "ok" or new_child_idx is None:
+        return tracks, status, reason, child_idx, adult_indices
+
+    rebuilt: list[PersonTrack] = []
+    adult_counter = 0
+    for idx, tr in enumerate(kept):
+        if idx == new_child_idx:
+            pid, role = "child", "child"
+        elif idx in new_adult_indices:
+            adult_counter += 1
+            pid, role = f"adult_{adult_counter}", "adult"
+        else:
+            pid, role = f"person_{idx + 1}", "unknown"
+        rebuilt.append(
+            PersonTrack(
+                person_id=pid,
+                role=role,
+                anchor_bbox=tr.anchor_bbox,
+                observations=tr.observations,
+                total_sampled_frames=tr.total_sampled_frames,
+            )
+        )
+    return rebuilt, new_status, new_reason, new_child_idx, new_adult_indices
+
+
 def _extract_observations_from_crop(
     landmarker: Any,
     rgb: np.ndarray,
@@ -701,6 +776,14 @@ def track_scene_faces(
             actual_duration = frame_idx / fps if frame_idx > 0 else duration_s
             for track in tracks:
                 track.total_sampled_frames = sampled_count
+
+            tracks, status, reason, child_idx, adult_indices = prune_spurious_low_coverage_tracks(
+                tracks,
+                status,
+                reason,
+                child_idx,
+                adult_indices,
+            )
 
             child_track = tracks[child_idx] if child_idx is not None else None
             adult_tracks = [tracks[i] for i in adult_indices if status == "ok"]

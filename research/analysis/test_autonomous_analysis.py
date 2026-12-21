@@ -40,6 +40,7 @@ from research.analysis.person_tracker import (
     SceneTrackingResult,
     assign_roles,
     deduplicate_observations,
+    prune_spurious_low_coverage_tracks,
 )
 from research.analysis.video_validator import (
     check_observation_relevance,
@@ -92,6 +93,42 @@ class TestPersonTrackerRoles(unittest.TestCase):
         kept = deduplicate_observations([f1, f2])
         self.assertEqual(len(kept), 1)
         self.assertIsNotNone(kept[0].rotation_matrix)
+
+    def test_prune_spurious_low_coverage_phantom_child_recovers_real_child_and_adult(self):
+        # Video 2 gerçek vakası: 0.117 kapsama sahip sahte diz/kitap izi çocuk seçilmişken
+        # %97 dede ve %96 gerçek çocuk izleri kurtarılmalı.
+        def _mk_obs(bbox, count):
+            return [FaceObservation(i, i * 0.25, bbox, 64.0) for i in range(count)]
+
+        phantom = PersonTrack("child", "child", (0.23, 0.59, 0.29, 0.73), _mk_obs((0.23, 0.59, 0.29, 0.73), 42), 360)
+        adult = PersonTrack("adult_1", "adult", (0.41, 0.13, 0.49, 0.29), _mk_obs((0.41, 0.13, 0.49, 0.29), 350), 360)
+        child = PersonTrack("adult_2", "adult", (0.58, 0.39, 0.66, 0.53), _mk_obs((0.58, 0.39, 0.66, 0.53), 345), 360)
+
+        rebuilt, status, _, child_idx, adult_indices = prune_spurious_low_coverage_tracks(
+            [phantom, adult, child], "ok", "initial", 0, [1, 2]
+        )
+        self.assertEqual(status, "ok")
+        self.assertEqual(len(rebuilt), 2)
+        self.assertEqual(child_idx, 1)
+        self.assertEqual(adult_indices, [0])
+        self.assertEqual(rebuilt[child_idx].person_id, "child")
+        self.assertEqual(rebuilt[0].person_id, "adult_1")
+        self.assertAlmostEqual(rebuilt[child_idx].coverage_ratio, 345 / 360, places=3)
+
+    def test_prune_spurious_does_not_drop_real_low_coverage_child_in_two_person_scene(self):
+        # Yalnızca 2 iz varsa (1 yetişkin + 1 düşük kapsama çocuk) asla çocuğu eleyip yetişkini çocuk yapma!
+        def _mk_obs(bbox, count):
+            return [FaceObservation(i, i * 0.25, bbox, 64.0) for i in range(count)]
+
+        adult = PersonTrack("adult_1", "adult", (0.41, 0.13, 0.49, 0.29), _mk_obs((0.41, 0.13, 0.49, 0.29), 340), 360)
+        child = PersonTrack("child", "child", (0.58, 0.39, 0.66, 0.53), _mk_obs((0.58, 0.39, 0.66, 0.53), 40), 360)
+
+        rebuilt, status, _, child_idx, adult_indices = prune_spurious_low_coverage_tracks(
+            [adult, child], "ok", "initial", 1, [0]
+        )
+        self.assertEqual(len(rebuilt), 2)
+        self.assertEqual(child_idx, 1)
+        self.assertEqual(adult_indices, [0])
 
 
 class TestAudioEvents(unittest.TestCase):

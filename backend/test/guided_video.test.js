@@ -1687,3 +1687,36 @@ test('behaviorProfiles enforce atypical/uncertain D01-D10 outcomes without clini
   assert.equal(tplEntry.behaviorProfiles.D01, 'atipik');
   assert.equal(tplEntry.behaviorProfiles.D10, 'atipik');
 });
+
+test('conditional sound rule omits hand claps when D06 is absent and includes them only in D06 segments', () => {
+  const twoSegReq = {
+    requestVersion: '3.0',
+    behaviors: [
+      { behaviorId: 'D01', cardVersion: '0.2' },
+      { behaviorId: 'D06', cardVersion: '0.2' },
+    ],
+    ageGroup: { contractVersion: '1.0', id: '24_36' },
+    sceneContext: 'Child and aunt play on a rug with a bead maze and a red wooden bus on the left shelf.',
+  };
+  const twoSegPlan = {
+    duration: 90,
+    characters: 'Child seated center-front and aunt seated to the right in an open-V.',
+    environment: 'Wooden bead maze on the rug and red wooden bus on the left shelf.',
+    opening: 'Child looks down sliding wooden beads while aunt watches calmly.',
+    cues: [
+      { behaviorId: 'D01', start: 5, end: 6, observeUntil: 16, target: 'aunt', action: '', dialogue: 'Asya', response: 'remain' },
+      { behaviorId: 'D06', start: 52, end: 55, observeUntil: 65, target: 'aunt',
+        action: 'Aunt raises both hands at chest height and claps cheerfully three times without speaking.',
+        dialogue: '', response: 'Child watches the aunt clapping and returns to the bead maze without clapping back.' },
+    ],
+  };
+  const compiled = compilePlan(twoSegPlan, twoSegReq, 90, { D01: 'atipik', D06: 'atipik' });
+  assert.equal(compiled.segments.length, 2);
+  // Segment 1 has only D01 -> must NOT mention hand claps and must explicitly say "(no clapping sounds)".
+  assert.match(compiled.segments[0].videoPrompt, /\(no clapping sounds\)/i);
+  assert.doesNotMatch(compiled.segments[0].videoPrompt, /natural hand claps/i);
+  // Segment 2 has D06 -> must explicitly restrict clapping to the D06 cue.
+  assert.match(compiled.segments[1].videoPrompt, /natural hand claps ONLY during the explicit D06 clapping cue/i);
+  // Opening photo prompt enforces calm/unsmiling unposed side-by-side seating.
+  assert.match(compiled.imagePrompt, /side-by-side behind any table, never opposite ends, unposed, adults calm\/unsmiling, neither looking at camera/i);
+});

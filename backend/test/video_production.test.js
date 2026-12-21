@@ -358,3 +358,36 @@ test('production API requires server identity even in development and ignores ap
   const q = await (await request(`/projects/${p.id}/quotes`, {})).json();
   assert.equal((await request(`/operations/${q.id}/submit`, { approved: true })).status, 409);
 });
+
+test('SUBMISSION_UNKNOWN persists non-secret submitError, submitHttpStatus and submitDetail while blocking retry', async t => {
+  const c = { endpoint: 'verified/test', version: 'v1', schemaVerifiedAt: 1, fallbackVerifiedAt: Date.now(), outputMode: 'full',
+    minSeconds: 2, maxSeconds: 10, parameters: seconds => ({ duration: seconds, image_url: 'data:image/png;base64,AA==' }),
+    price: () => ({ estimateMinor: 10, ceilingMinor: 10, currency: 'USD', pricedAt: Date.now(), expiresAt: Date.now() + 600000 }),
+    validate() {} };
+  const fal = new FalVideoProvider({
+    enabled: true, key: 'super-secret-fal-key', capabilities: { generate: c }, ingest() {},
+    fetchImpl: async () => new Response('upstream queue temporarily overloaded', { status: 503 }),
+  });
+  let falErr = null;
+  try {
+    await fal.submit({ type: 'generate', endpoint: c.endpoint, capabilityVersion: 'v1',
+      referenceImageHash: 'controlled-hash', parameters: { duration: 8, image_url: 'data:image/png;base64,AA==' } });
+  } catch (err) { falErr = err; }
+  assert.ok(falErr);
+  assert.equal(falErr.message, 'submission_unresolved_http_503');
+  assert.equal(falErr.httpStatus, 503);
+  assert.match(falErr.detail, /temporarily overloaded/);
+
+  const provider = new ControlledProvider();
+  provider.submit = async () => { throw falErr; };
+  const { service } = setup(t, provider);
+  const p = service.create('alice', input());
+  const q = approved(service, p);
+  const res = await service.submit('alice', q.id);
+  assert.equal(res.state, 'SUBMISSION_UNKNOWN');
+  assert.equal(res.data.submitError, 'submission_unresolved_http_503');
+  assert.equal(res.data.submitHttpStatus, 503);
+  assert.match(res.data.submitDetail, /temporarily overloaded/);
+  assert.doesNotMatch(JSON.stringify(res.data), /super-secret-fal-key/);
+  assert.throws(() => service.quote('alice', p.id), /pending_operation/);
+});
