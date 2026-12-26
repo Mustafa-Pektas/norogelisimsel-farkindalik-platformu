@@ -7,6 +7,7 @@ import 'package:neuro_awareness_app/screens/institutions_screen.dart';
 import 'package:neuro_awareness_app/screens/ontology_detail_screen.dart';
 import 'package:neuro_awareness_app/theme/app_theme.dart';
 import 'package:neuro_awareness_app/widgets/expandable_finding_card.dart';
+import 'package:neuro_awareness_app/widgets/server_settings_dialog.dart';
 
 void main() {
   setUp(() {
@@ -160,5 +161,30 @@ void main() {
     await tester.tap(find.textContaining('Oynat (00:12)'));
     await tester.pumpAndSettle();
     expect(played, isTrue);
+  });
+
+  testWidgets('ServerSettingsDialog stüdyo modunda erişim anahtarı ve güncel kol adlarını gösterir', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => ElevatedButton(
+              onPressed: () => ServerSettingsDialog.show(ctx, showArmSelector: true),
+              child: const Text('Ayarları Aç'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Ayarları Aç'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sunucu Bağlantı Ayarları'), findsOneWidget);
+    expect(find.text('Ekip Erişim Anahtarı (opsiyonel)'), findsOneWidget);
+    expect(find.text('Kol D: JSON RAG (Yapısal)'), findsOneWidget);
+    expect(find.textContaining('Klinik'), findsNothing);
+    expect(find.text('Örnek yerel adres'), findsNothing);
+    await tester.tap(find.text('Kapat'));
+    await tester.pumpAndSettle();
   });
 }

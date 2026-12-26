@@ -3,16 +3,20 @@ import 'package:flutter/material.dart';
 import '../services/server_api_service.dart';
 
 class ServerSettingsDialog {
-  static Future<void> show(BuildContext context) async {
+  static Future<bool> show(
+    BuildContext context, {
+    bool showArmSelector = false,
+  }) async {
     final currentUrl = await ServerApiService.getBaseUrl();
     final currentKey = await ServerApiService.getAccessKey();
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
 
     final saved = await showDialog<bool>(
       context: context,
       builder: (_) => _ServerSettingsDialogContent(
         initialUrl: currentUrl,
         initialKey: currentKey,
+        showArmSelector: showArmSelector,
       ),
     );
 
@@ -25,17 +29,21 @@ class ServerSettingsDialog {
           behavior: SnackBarBehavior.floating,
         ),
       );
+      return true;
     }
+    return false;
   }
 }
 
 class _ServerSettingsDialogContent extends StatefulWidget {
   final String initialUrl;
   final String initialKey;
+  final bool showArmSelector;
 
   const _ServerSettingsDialogContent({
     required this.initialUrl,
     required this.initialKey,
+    this.showArmSelector = false,
   });
 
   @override
@@ -104,74 +112,164 @@ class _ServerSettingsDialogContentState
           Text('Sunucu Bağlantı Ayarları', style: TextStyle(fontSize: 16)),
         ],
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Analiz sunucusunun adresini (HTTPS alan adı veya yerel Wi-Fi IP) ve uzak sunucu kullanıyorsanız erişim anahtarını girin:',
-            style: TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _urlController,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            decoration: const InputDecoration(
-              labelText: 'Sunucu Adresi',
-              hintText: 'https://sunucu.ornek.com',
-              border: OutlineInputBorder(),
-              isDense: true,
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Analiz sunucusunun adresini (HTTPS alan adı veya yerel loopback adresi) ve uzak sunucu kullanıyorsanız erişim anahtarını girin:',
+              style: TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
             ),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _keyController,
-            obscureText: _obscureKey,
-            autocorrect: false,
-            decoration: InputDecoration(
-              labelText: 'Ekip Erişim Anahtarı (opsiyonel)',
-              hintText: 'Uzak sunucuda gerekliyse girin',
-              border: const OutlineInputBorder(),
-              isDense: true,
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscureKey
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  size: 18,
-                ),
-                onPressed: () => setState(() => _obscureKey = !_obscureKey),
-              ),
-            ),
-          ),
-          if (_testMessage != null) ...[
             const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: _testOk == true
-                    ? const Color(0xFFECFDF5)
-                    : const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: _testOk == true
-                      ? const Color(0xFF10B981)
-                      : const Color(0xFFEF4444),
+            TextField(
+              controller: _urlController,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'Sunucu Adresi',
+                hintText: 'https://sunucu.ornek.com',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            if (widget.showArmSelector) ...[
+              const SizedBox(height: 8),
+              ActionChip(
+                label: const Text(
+                  'Emülatör (10.0.2.2)',
+                  style: TextStyle(fontSize: 11),
+                ),
+                onPressed: () {
+                  setState(() {
+                    _urlController.text = 'http://10.0.2.2:18088';
+                  });
+                },
+              ),
+            ],
+            const SizedBox(height: 10),
+            TextField(
+              controller: _keyController,
+              obscureText: _obscureKey,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: 'Ekip Erişim Anahtarı (opsiyonel)',
+                hintText: 'Uzak sunucuda gerekliyse girin',
+                border: const OutlineInputBorder(),
+                isDense: true,
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscureKey
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 18,
+                  ),
+                  onPressed: () => setState(() => _obscureKey = !_obscureKey),
                 ),
               ),
-              child: Text(
-                _testMessage!,
+            ),
+            if (widget.showArmSelector) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Karşılaştırmada seçilecek kol:',
                 style: TextStyle(
                   fontSize: 12,
-                  color: _testOk == true
-                      ? const Color(0xFF065F46)
-                      : const Color(0xFF991B1B),
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1E293B),
                 ),
               ),
-            ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  ChoiceChip(
+                    label: const Text(
+                      'Kol D: JSON RAG (Yapısal)',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                    selected: ServerApiService.selectedArm == 'D',
+                    selectedColor: const Color(0xFFD1FAE5),
+                    onSelected: (val) {
+                      if (val) {
+                        ServerApiService.setSelectedArm('D');
+                        setState(() {});
+                      }
+                    },
+                  ),
+                  ChoiceChip(
+                    label: const Text(
+                      'Kol B: Tek MD Kartı',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                    selected: ServerApiService.selectedArm == 'B',
+                    selectedColor: const Color(0xFFDBEAFE),
+                    onSelected: (val) {
+                      if (val) {
+                        ServerApiService.setSelectedArm('B');
+                        setState(() {});
+                      }
+                    },
+                  ),
+                  ChoiceChip(
+                    label: const Text(
+                      'Kol A: Baseline (Saf)',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                    selected: ServerApiService.selectedArm == 'A',
+                    selectedColor: const Color(0xFFE2E8F0),
+                    onSelected: (val) {
+                      if (val) {
+                        ServerApiService.setSelectedArm('A');
+                        setState(() {});
+                      }
+                    },
+                  ),
+                  ChoiceChip(
+                    label: const Text(
+                      'Kol C: Full-Context MD',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                    selected: ServerApiService.selectedArm == 'C',
+                    selectedColor: const Color(0xFFF3E8FF),
+                    onSelected: (val) {
+                      if (val) {
+                        ServerApiService.setSelectedArm('C');
+                        setState(() {});
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ],
+            if (_testMessage != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: _testOk == true
+                      ? const Color(0xFFECFDF5)
+                      : const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: _testOk == true
+                        ? const Color(0xFF10B981)
+                        : const Color(0xFFEF4444),
+                  ),
+                ),
+                child: Text(
+                  _testMessage!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _testOk == true
+                        ? const Color(0xFF065F46)
+                        : const Color(0xFF991B1B),
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
       actions: [
         TextButton(

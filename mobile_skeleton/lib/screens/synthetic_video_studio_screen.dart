@@ -32,6 +32,7 @@ import 'scenario_graph_screen.dart';
 import 'catalog_scenario_screen.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui_kit.dart';
+import '../widgets/server_settings_dialog.dart';
 
 class BundledGraphPlaybackExample {
   const BundledGraphPlaybackExample({
@@ -1868,196 +1869,13 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           onContinue: (result, service) => _openWorkspace(result, service)));
     } finally { _openingComparison = false; }
   }
-  void _showServerConfigDialog() {
-    final controller = TextEditingController(text: ServerApiService.baseUrl);
-    String? testResult;
-    bool isTesting = false;
-
-    showDialog<void>(
-      context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
-                children: [
-                  Icon(Icons.router_rounded, color: Color(0xFF2563EB), size: 22),
-                  SizedBox(width: 8),
-                  Text('Gelişmiş bağlantı ayarları', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                ],
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Uygulama varsayılan sunucuya otomatik bağlanır. Yalnız farklı bir sunucu kullanıyorsanız adresi burada değiştirin.',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.35),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: controller,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                    decoration: InputDecoration(
-                      labelText: 'Sunucu Adresi (URL)',
-                      hintText: 'https://sunucu.ornek.com',
-                      prefixIcon: const Icon(Icons.link_rounded, size: 18),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      ActionChip(
-                        label: const Text('Örnek yerel adres', style: TextStyle(fontSize: 11)),
-                        onPressed: () {
-                          controller.text = 'http://192.168.1.100:18088';
-                          setDialogState(() {});
-                        },
-                      ),
-                      ActionChip(
-                        label: const Text('Emülatör (10.0.2.2)', style: TextStyle(fontSize: 11)),
-                        onPressed: () {
-                          controller.text = 'http://10.0.2.2:18088';
-                          setDialogState(() {});
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Karşılaştırmada seçilecek kol:',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('Kol D: JSON RAG (Klinik)', style: TextStyle(fontSize: 11)),
-                        selected: ServerApiService.selectedArm == 'D',
-                        selectedColor: const Color(0xFFD1FAE5),
-                        onSelected: (val) {
-                          if (val) {
-                            ServerApiService.setSelectedArm('D');
-                            setDialogState(() {});
-                          }
-                        },
-                      ),
-                      ChoiceChip(
-                        label: const Text('Kol B: Tek MD Kartı', style: TextStyle(fontSize: 11)),
-                        selected: ServerApiService.selectedArm == 'B',
-                        selectedColor: const Color(0xFFDBEAFE),
-                        onSelected: (val) {
-                          if (val) {
-                            ServerApiService.setSelectedArm('B');
-                            setDialogState(() {});
-                          }
-                        },
-                      ),
-                      ChoiceChip(
-                        label: const Text('Kol A: Baseline (Saf)', style: TextStyle(fontSize: 11)),
-                        selected: ServerApiService.selectedArm == 'A',
-                        selectedColor: const Color(0xFFE2E8F0),
-                        onSelected: (val) {
-                          if (val) {
-                            ServerApiService.setSelectedArm('A');
-                            setDialogState(() {});
-                          }
-                        },
-                      ),
-                      ChoiceChip(
-                        label: const Text('Kol C: Full-Context MD', style: TextStyle(fontSize: 11)),
-                        selected: ServerApiService.selectedArm == 'C',
-                        selectedColor: const Color(0xFFF3E8FF),
-                        onSelected: (val) {
-                          if (val) {
-                            ServerApiService.setSelectedArm('C');
-                            setDialogState(() {});
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                  if (testResult != null) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: testResult!.startsWith('Bağlantı Başarılı') ? const Color(0xFFF0FDF4) : const Color(0xFFFFF1F2),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: testResult!.startsWith('Bağlantı Başarılı') ? const Color(0xFFBBF7D0) : const Color(0xFFFECDD3),
-                        ),
-                      ),
-                      child: Text(
-                        testResult!,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: testResult!.startsWith('Bağlantı Başarılı') ? const Color(0xFF166534) : const Color(0xFF9F1239),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              actions: [
-                OutlinedButton.icon(
-                  onPressed: isTesting
-                      ? null
-                      : () async {
-                          setDialogState(() {
-                            isTesting = true;
-                            testResult = 'Bağlantı test ediliyor...';
-                          });
-                          final status = await ServerApiService.checkHealth(controller.text.trim());
-                          setDialogState(() {
-                            isTesting = false;
-                            if (status.isOnline) {
-                              testResult = 'Bağlantı Başarılı\nSunucu yanıt verdi; model erişimi bu kontrolle doğrulanmadı.';
-                            } else {
-                              testResult = 'Bağlantı Başarısız\n${status.message}\n(Bilgisayar ve telefon aynı Wi-Fi ağında mı?)';
-                            }
-                          });
-                        },
-                  icon: isTesting
-                      ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.wifi_tethering_rounded, size: 14),
-                  label: const Text('Test Et', style: TextStyle(fontSize: 11.5)),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0F172A),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  onPressed: () async {
-                    await ServerApiService.setBaseUrl(controller.text.trim());
-                    if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-                    setState(() {});
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Sunucu adresi kaydedildi: ${ServerApiService.baseUrl}'),
-                        backgroundColor: const Color(0xFF0F172A),
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
-                  },
-                  child: const Text('Kaydet', style: TextStyle(fontSize: 12)),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
+  Future<void> _showServerConfigDialog() async {
+    final saved = await ServerSettingsDialog.show(context, showArmSelector: true);
+    if (!mounted) return;
+    if (saved) {
+      _teamAccessKeyController.text = ServerApiService.accessKey;
+    }
+    setState(() {});
   }
 
   void _showOntologyPicker() {
