@@ -1,5 +1,13 @@
 ﻿# Güncel durum — 26 Aralık 2026
 
+## Kurum bilgileri ekranı (81 il, konum izinsiz harita/MHRS/Alo 182) — 26 Aralık
+
+- `mobile_skeleton/lib/data/health_centers_data.dart` ve `lib/screens/institutions_screen.dart` yenilendi: eski 4 sabit kayıt (Ankara Üni yanlış Tandoğan Rektörlük adresi dahil) yerine Türkiye'nin 7 bölgesinden resmi `.edu.tr`/`.gov.tr` kaynaklarıyla doğrulanmış **19 kamu/üniversite çocuk ruh sağlığı birimi** ve **81 il seçici + Türkçe-normalize arama** eklendi.
+- KVKK veri minimizasyonu gereği uygulamaya GPS/konum izni eklenmedi. `url_launcher` (`^6.3.1`) ve Android 11+ `<queries>` (`https`, `tel`) ile üstte **Haritada yakınımdakileri ara**, **MHRS Randevu (`mhrs.gov.tr`)** ve **Alo 182 Ara (`tel:182`)** düğmeleri; her kurum kartında **Haritada göster** ve **Ara** düğmeleri; sabit listede kaydı olmayan illerde doğrudan o il için Google Haritalar + MHRS yedek kartı eklendi.
+- Doğrulama (yalnız birim/widget ve statik analiz; fiziksel telefonda harici Haritalar/tarayıcı/çevirici açılışı ayrıca doğrulanmalıdır): `flutter pub get` temiz, `flutter analyze --no-pub` 0 sorun, `flutter test --no-pub` **522/522 geçti** (yeni `test/institutions_screen_test.dart` + 320/390/430px ekran taşma kontrolleri dahil). Push veya canlı dağıtım yapılmadı.
+
+---
+
 ## Paket 1 teknik kararlılık, CI ve mobil arayüz temizliği — 26 Aralık
 
 - **Backend (`backend/autonomous_analysis_jobs.js`, `backend/test/awareness_decision.test.js`, `backend/Dockerfile`):** Paralel `npm test` sırasında ortak varsayılan `workRoot` klasörünün açılışta silinmesinden kaynaklanan yarış giderildi (`NODE_TEST_CONTEXT` altında açılış temizliği yalnız `ANALYSIS_SWEEP_ON_START=true` ile çalışır; testler izole geçici `ANALYSIS_WORK_ROOT` kullanır). Yarıda kesilen (`aborted`), yükleme hatası alan veya süre sınırından (`422`) reddedilen yüklemelerin UUID geçici klasörleri anında temizlenir. `Dockerfile` içine yalnızca Node senaryo/API katmanını kapsadığı ve otonom Python/FFmpeg analizi için `install_ubuntu.sh` kullanıldığı kapsam notu + `AUTONOMOUS_ANALYSIS_ENABLED=false` varsayılanı eklendi.

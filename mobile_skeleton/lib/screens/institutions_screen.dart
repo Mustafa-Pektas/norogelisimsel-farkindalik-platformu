@@ -1,78 +1,300 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../data/health_centers_data.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui_kit.dart';
 
-class InstitutionsScreen extends StatelessWidget {
-  const InstitutionsScreen({super.key});
+class InstitutionsScreen extends StatefulWidget {
+  /// Testlerde harici harita/telefon/tarayıcı açılışını doğrulamak için isteğe bağlı kanca.
+  final Future<bool> Function(Uri uri)? launchUri;
 
-  final List<HealthCenter> _institutions = const [
-    HealthCenter(
-      name: 'Ankara Üniversitesi Tıp Fakültesi Çocuk Ruh Sağlığı ve Hastalıkları AD',
-      department: 'Çocuk ve Ergen Ruh Sağlığı / Gelişimsel Pediatri',
-      city: 'Ankara',
-      phone: '0 (312) 595 60 00',
-      address: 'Mebusevleri, Dögol Cd. No:8, Çankaya/Ankara',
-    ),
-    HealthCenter(
-      name: 'Hacettepe Üniversitesi İhsan Doğramacı Çocuk Hastanesi',
-      department: 'Gelişimsel Pediatri Ünitesi',
-      city: 'Ankara',
-      phone: '0 (312) 305 11 40',
-      address: 'Sıhhıye, Altındağ/Ankara',
-    ),
-    HealthCenter(
-      name: 'İstanbul Üniversitesi-Cerrahpaşa Çocuk Ruh Sağlığı AD',
-      department: 'Çocuk ve Ergen Psikiyatrisi',
-      city: 'İstanbul',
-      phone: '0 (212) 414 30 00',
-      address: 'Cerrahpaşa Yerleşkesi, Fatih/İstanbul',
-    ),
-    HealthCenter(
-      name: 'Ege Üniversitesi Çocuk Sağlığı ve Hastalıkları AD',
-      department: 'Gelişimsel Nöroloji ve Çocuk Psikiyatrisi',
-      city: 'İzmir',
-      phone: '0 (232) 390 10 00',
-      address: 'Kazımdirik, Üniversite Cd., Bornova/İzmir',
-    ),
-  ];
+  const InstitutionsScreen({super.key, this.launchUri});
+
+  @override
+  State<InstitutionsScreen> createState() => _InstitutionsScreenState();
+}
+
+class _InstitutionsScreenState extends State<InstitutionsScreen> {
+  String _selectedCity = '';
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<HealthCenter> get _filteredInstitutions {
+    final normQuery = normalizeTurkishQuery(_searchQuery);
+    return verifiedReferenceHealthCenters.where((c) {
+      if (_selectedCity.isNotEmpty && c.city != _selectedCity) {
+        return false;
+      }
+      if (normQuery.isEmpty) return true;
+      final haystack = normalizeTurkishQuery(
+        '${c.name} ${c.department} ${c.city} ${c.address}',
+      );
+      return haystack.contains(normQuery);
+    }).toList();
+  }
+
+  Future<void> _openExternal(Uri uri, String fallbackLabel) async {
+    var launched = false;
+    try {
+      if (widget.launchUri != null) {
+        launched = await widget.launchUri!(uri);
+      } else {
+        launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    } catch (_) {
+      launched = false;
+    }
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$fallbackLabel açılamadı.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final institutions = _filteredInstitutions;
+    final hasCityFilter = _selectedCity.isNotEmpty;
+    final mapsLabel = hasCityFilter
+        ? 'Haritada $_selectedCity birimlerini ara'
+        : 'Haritada yakınımdakileri ara';
+
     return Scaffold(
       backgroundColor: AppColors.canvas,
       appBar: AppBar(
         title: const Text('Kurum bilgileri'),
       ),
-      body: ListView(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        children: [
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           const AppNoticeBanner(
-            icon: Icons.info_outline_rounded,
+            icon: Icons.verified_user_outlined,
             accentColor: AppColors.primaryInk,
             backgroundColor: AppColors.primarySoft,
             borderColor: Color(0xFFBFDBFE),
             text:
-                'Kurum bilgileri güncellik açısından doğrulanmadı. Başvurmadan önce kurumdan bilgi alın. '
-                'Bu ekran arama, harita veya randevu açmaz.',
+                'Bu uygulama konum izni istemez. Harita ve arama bağlantıları telefonunuzdaki ilgili '
+                'uygulamayı açar; güncel poliklinik ve randevu bilgisini başvurmadan önce MHRS veya '
+                'kurumdan doğrulayın.',
+          ),
+          const SizedBox(height: 16),
+          const AppSectionHeader(
+            title: 'Resmi Başvuru ve Harita',
+            subtitle:
+                'Devlet ve şehir hastanelerinde Çocuk ve Ergen Ruh Sağlığı veya Gelişimsel Pediatri '
+                'polikliniği için MHRS / Alo 182 üzerinden randevu alabilirsiniz.',
+          ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      key: const ValueKey('inst-open-maps-nearby'),
+                      onPressed: () => _openExternal(
+                        buildNearbyMapsSearchUri(
+                          city: hasCityFilter ? _selectedCity : null,
+                        ),
+                        'Harita uygulaması',
+                      ),
+                      icon: const Icon(Icons.map_outlined, size: 18),
+                      label: Text(mapsLabel),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('inst-open-mhrs'),
+                        onPressed: () => _openExternal(
+                          mhrsAppointmentUri,
+                          'MHRS (mhrs.gov.tr)',
+                        ),
+                        icon: const Icon(Icons.calendar_month_outlined, size: 17),
+                        label: const Text('MHRS Randevu'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const ValueKey('inst-call-182'),
+                        onPressed: () => _openExternal(
+                          alo182PhoneUri,
+                          'Alo 182 telefon araması',
+                        ),
+                        icon: const Icon(Icons.phone_outlined, size: 17),
+                        label: const Text('Alo 182 Ara'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 18),
           const AppSectionHeader(
             title: 'Referans Sağlık Kurumları',
-            subtitle: 'Üniversite hastanelerinin çocuk ruh sağlığı ve gelişimsel pediatri birimleri.',
+            subtitle:
+                'Türkiye genelindeki bölgesel kamu ve üniversite hastanelerinin çocuk ruh sağlığı birimleri.',
           ),
           Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                for (var i = 0; i < _institutions.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
-                  _buildInstitutionTile(_institutions[i]),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                children: [
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('inst-city-dropdown'),
+                    initialValue: _selectedCity,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'İl seçin (81 il)',
+                      prefixIcon: Icon(Icons.location_city_outlined, size: 19),
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem<String>(
+                        value: '',
+                        child: Text('Tüm iller (81 il)'),
+                      ),
+                      for (final province in turkishProvinces)
+                        DropdownMenuItem<String>(
+                          value: province,
+                          child: Text(province),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      setState(() {
+                        _selectedCity = value ?? '';
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const ValueKey('inst-search-field'),
+                    controller: _searchController,
+                    onChanged: (value) => setState(() => _searchQuery = value),
+                    decoration: InputDecoration(
+                      hintText: 'Hastane, il veya birim ara...',
+                      prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Aramayı temizle',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                            )
+                          : null,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
                 ],
-              ],
+              ),
             ),
           ),
-        ],
+          const SizedBox(height: 12),
+          if (institutions.isEmpty)
+            _buildEmptyCityFallbackCard(hasCityFilter)
+          else
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (var i = 0; i < institutions.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+                    _buildInstitutionTile(institutions[i]),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyCityFallbackCard(bool hasCityFilter) {
+    final targetCity = hasCityFilter ? _selectedCity : null;
+    final title = targetCity != null
+        ? '$targetCity için sabit referans listesinde kayıt yok'
+        : 'Aramanızla eşleşen sabit kayıt bulunamadı';
+    final description = targetCity != null
+        ? '$targetCity ilindeki güncel devlet, şehir ve üniversite hastanelerinin Çocuk ve Ergen Ruh Sağlığı '
+            'birimlerini doğrudan haritada görebilir veya MHRS / Alo 182 üzerinden randevu alabilirsiniz.'
+        : 'Farklı bir anahtar kelime deneyebilir ya da doğrudan haritada veya MHRS üzerinden arama yapabilirsiniz.';
+
+    return Card(
+      key: const ValueKey('inst-city-fallback-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              description,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.inkSecondary,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  key: const ValueKey('inst-fallback-maps'),
+                  onPressed: () => _openExternal(
+                    buildNearbyMapsSearchUri(city: targetCity),
+                    'Harita uygulaması',
+                  ),
+                  icon: const Icon(Icons.map_outlined, size: 17),
+                  label: Text(
+                    targetCity != null
+                        ? 'Haritada $targetCity ara'
+                        : 'Haritada ara',
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openExternal(
+                    mhrsAppointmentUri,
+                    'MHRS (mhrs.gov.tr)',
+                  ),
+                  icon: const Icon(Icons.calendar_month_outlined, size: 17),
+                  label: const Text('MHRS Randevu'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -120,13 +342,21 @@ class InstitutionsScreen extends StatelessWidget {
             children: [
               const Padding(
                 padding: EdgeInsets.only(top: 1),
-                child: Icon(Icons.location_on_outlined, size: 15, color: AppColors.inkMuted),
+                child: Icon(
+                  Icons.location_on_outlined,
+                  size: 15,
+                  color: AppColors.inkMuted,
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   c.address,
-                  style: const TextStyle(fontSize: 12.5, color: AppColors.inkSecondary, height: 1.35),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.inkSecondary,
+                    height: 1.35,
+                  ),
                 ),
               ),
             ],
@@ -134,7 +364,11 @@ class InstitutionsScreen extends StatelessWidget {
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.phone_outlined, size: 15, color: AppColors.inkMuted),
+              const Icon(
+                Icons.phone_outlined,
+                size: 15,
+                color: AppColors.inkMuted,
+              ),
               const SizedBox(width: 6),
               Text(
                 c.phone,
@@ -143,6 +377,29 @@ class InstitutionsScreen extends StatelessWidget {
                   color: AppColors.ink,
                   fontWeight: FontWeight.w600,
                 ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => _openExternal(
+                  buildCenterMapsUri(c),
+                  'Harita uygulaması',
+                ),
+                icon: const Icon(Icons.directions_outlined, size: 16),
+                label: const Text('Haritada göster'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _openExternal(
+                  buildPhoneDialUri(c.phone),
+                  'Telefon araması',
+                ),
+                icon: const Icon(Icons.call_outlined, size: 16),
+                label: const Text('Ara'),
               ),
             ],
           ),

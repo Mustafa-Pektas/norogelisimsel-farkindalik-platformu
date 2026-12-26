@@ -436,7 +436,7 @@ void main() {
   });
 
   for (final fromVideo in [false, true]) {
-    testWidgets('${fromVideo ? 'Video Analizi' : 'Ana Panel'} kurum girişi yalnız bilgi listesini açar', (tester) async {
+    testWidgets('${fromVideo ? 'Video Analizi' : 'Ana Panel'} kurum girişi konum izinsiz kurum rehberini açar', (tester) async {
       await mount(tester);
       if (fromVideo) {
         await tester.tap(destination('Video Analizi'));
@@ -449,8 +449,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(InstitutionsScreen), findsOneWidget);
       expect(find.widgetWithText(AppBar, 'Kurum bilgileri'), findsOneWidget);
-      expect(find.textContaining('güncellik açısından doğrulanmadı'), findsOneWidget);
-      expect(find.textContaining('Bu ekran arama, harita veya randevu açmaz.'), findsOneWidget);
+      expect(find.textContaining('konum izni istemez'), findsOneWidget);
+      expect(find.byKey(const ValueKey('inst-open-maps-nearby')), findsOneWidget);
+      expect(find.byKey(const ValueKey('inst-open-mhrs')), findsOneWidget);
+      expect(find.byKey(const ValueKey('inst-call-182')), findsOneWidget);
       expect(find.textContaining('Yetkili'), findsNothing);
       expect(find.textContaining('en iyi'), findsNothing);
       await tester.pageBack();
