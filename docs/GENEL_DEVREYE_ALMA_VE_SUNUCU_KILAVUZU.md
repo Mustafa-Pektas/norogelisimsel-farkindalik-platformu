@@ -78,7 +78,7 @@ Kuruluma başlamadan önce aşağıdaki araç ve hesapların neler olduğunu bil
 | **Caddy 2** | Sıfır zahmetle otomatik HTTPS (Let's Encrypt) | https://caddyserver.com/docs/install |
 | **Ollama** | Yerel Vision LLM (D04 Hayali Oyun & VLM doğrulama) | https://ollama.com/download |
 | **NVIDIA CUDA Toolkit / Sürücü** | GPU hızlandırma (yalnız NVIDIA GPU sunucuda) | https://developer.nvidia.com/cuda-downloads |
-| **Flutter SDK (3.24+ / 3.38+)** | Android APK derlemek için (yalnız kendi PC'nizde) | https://docs.flutter.dev/get-started/install/windows/mobile |
+| **Flutter SDK (3.47.5 · Dart `^3.13.4`)** | Android APK derlemek için (yalnız kendi PC'nizde) | https://docs.flutter.dev/get-started/install/windows/mobile |
 | **Java JDK 17 (Eclipse Temurin)** | Android Gradle APK derleyici için (kendi PC'nizde) | https://adoptium.net/temurin/releases/?version=17 |
 | **Android Studio / Platform-Tools (ADB)** | Android SDK ve telefona USB kurulum (kendi PC'nizde) | https://developer.android.com/studio · Yalnız ADB: https://developer.android.com/tools/releases/platform-tools |
 
@@ -92,7 +92,7 @@ Aşağıdaki modellerin tamamı sunucuda tek bir komutla (`setup_local_models.py
 | **MediaPipe PoseLandmarker Lite** | İskelet ve işaret kolu takibi (D02–D09) | ~6 MB | https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task |
 | **MediaPipe HandLandmarker** | 21 nokta el / işaret parmağı (D03) | ~8 MB | https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task |
 | **Faster-Whisper Small** | Türkçe / çok dilli seslenme ve yönerge (D01, D02, D08, D09) | ~480 MB | https://huggingface.co/Systran/faster-whisper-small |
-| **PaGE (`Octopus1/page-vitb`)** | Gerçek bakış hedefi doğrulaması (GPU) | ~350 MB | https://huggingface.co/Octopus1/page-vitb |
+| **PaGE (`Octopus1/page-vitb`)** | Gerçek bakış hedefi doğrulaması (GPU) | ~750 MB | https://huggingface.co/Octopus1/page-vitb |
 | **Grounding DINO Tiny** | Gerçek nesne doğrulama (D05, D08, D09, D10) | ~690 MB | https://huggingface.co/IDEA-Research/grounding-dino-tiny |
 | **6DRepNet360** | Yan-profil yüz kaybı kurtarma (D01, D02) | ~95 MB | https://github.com/thohemp/6DRepNet360 |
 | **Ollama `qwen2.5vl:3b` / `qwen3-vl:4b`** | Hayali oyun (D04) ve kap/kalem VLM doğrulama | ~3.2 GB | https://ollama.com/library/qwen2.5vl · https://ollama.com/library/qwen3-vl |
@@ -104,14 +104,21 @@ Aşağıdaki modellerin tamamı sunucuda tek bir komutla (`setup_local_models.py
 İşletim sistemi olarak mutlaka **Ubuntu 24.04 LTS (64-bit x86_64)** seçin. Üç farklı bütçe senaryosu vardır:
 
 ### Senaryo A — GPU'lu Bulut Sunucu (Demo ve Teslim İçin EN ÖNERİLEN)
-- **Ne zaman seçin?** Telefondan yüklenen 90 saniyelik videonun **2–3 dakikada** analiz edilmesini ve **10/10 kartın tamamının** (`D04` Ollama VLM + `PaGE` bakış + `Grounding DINO` dahil) çalışmasını istiyorsanız.
-- **Önerilen donanım:** 1× NVIDIA GPU (**8–16 GB VRAM**, ör. RTX 4000 Ada, L4, T4, RTX A4000 veya RTX 3090), **16+ GB RAM**, **4+ vCPU**, **60+ GB SSD**.
-- **Sağlayıcı örnekleri:**
-  - **RunPod (Saatlik GPU Pod / VM):** https://www.runpod.io *(saatlik ~\$0.25–\$0.50; sadece sunum ve test günlerinde açık bırakıp kapatırsanız toplam maliyet birkaç dolarda kalır)*
-  - **Vast.ai (Saatlik GPU):** https://vast.ai *(en ekonomik saatlik GPU seçenekleri)*
-  - **Hetzner GPU / Cloud:** https://www.hetzner.com/dedicated-rootserver/matrix-gpu/
-  - **Google Cloud Compute Engine (L4 / T4 GPU — yeni hesapta ücretsiz deneme kredisi olabilir):** https://cloud.google.com/compute/docs/gpus
-- **Önemli not:** Saatlik GPU servislerinde **genel IPv4 adresi** ve **80 / 443 portlarının açılabilir** olduğunu (VM veya Dedicated IP seçeneği) kontrol edin.
+- **Ne zaman seçin?** Telefondan yüklenen 90 saniyelik videonun GPU hızlandırmayla *(RTX 4050 referans ölçümünde ~2–3 dk)* analiz edilmesini ve **10/10 kartın tamamının** (`D04` Ollama VLM + `PaGE` bakış + `Grounding DINO` dahil) çalışmasını istiyorsanız.
+- **Önerilen donanım:** 1× NVIDIA GPU (**8–16 GB VRAM**, ör. L4, T4, RTX 4000 Ada, RTX A4000 veya RTX 3090), **16+ GB RAM**, **4+ vCPU**, **60+ GB SSD**.
+- **Sağlayıcı örnekleri (Tam Ubuntu 24.04 VM / VPS / Dedicated):**
+  - **Google Cloud Compute Engine (L4 / T4 GPU VM — yeni hesapta ücretsiz deneme kredisi olabilir):** https://cloud.google.com/compute/docs/gpus
+  - **Hetzner Dedicated GPU / Cloud:** https://www.hetzner.com/dedicated-rootserver/matrix-gpu/
+  - **DigitalOcean GPU Droplets:** https://www.digitalocean.com/products/gpu-droplets
+  - **OVHcloud / Vultr Cloud GPU VM:** https://www.vultr.com/products/cloud-gpu/
+- **Kritik Uyarı (Konteyner Pod vs Gerçek VM):** RunPod veya Vast.ai gibi **konteyner tabanlı GPU Pod** hizmetlerinde `systemd`, `ufw` ve doğrudan 80/443 port erişimi çalışmayabilir. Bu kılavuzdaki `install_ubuntu.sh` + `systemd` + `Caddy` kurulumu için mutlaka **tam Ubuntu 24.04 VM (sanal makine) veya fiziksel sunucu** kiralayın. Kiralamadan önce şu 7 şartı doğrulayın:
+  1. `systemd` çalışıyor (`systemctl --version` yanıt verir),
+  2. `root` veya `sudo` yetkisi mevcut,
+  3. Kalıcı disk (en az 60 GB SSD) mevcut,
+  4. Genel (public) IPv4 adresi mevcut,
+  5. TCP **80** ve **443** portları doğrudan dışa açılabiliyor,
+  6. `nvidia-smi` NVIDIA GPU sürücüsünü gösteriyor,
+  7. Gerçek SSH port numarası biliniyor (22 dışında özel bir portsa güvenlik duvarında önce o porta izin verilmelidir).
 
 ### Senaryo B — CPU-Only Linux VDS (Aylık Sabit ve Ekonomik)
 - **Ne zaman seçin?** 7/24 sabit IP ve düşük aylık maliyet istiyorsanız (`\$8–\$20/ay`).
@@ -318,7 +325,7 @@ VIDEO_ASR_MODEL=/opt/norogelisim/models/d01_faster_whisper_small
 PILOT_D01_ENABLED=false
 ```
 
-*(Önemli: `VIDEO_ACCESS_TOKENS` içindeki anahtar güvenlik gereği **en az 24 karakter** olmalıdır; `openssl rand -hex 24` komutu 48 karakterli güvenli anahtar üretir. CPU-only sunucuda yukarıdaki `ANALYSIS_*_DEVICE` satırlarını `cpu`, `ANALYSIS_VLM_BACKEND=off` yapın.)*  
+*(Önemli: `VIDEO_ACCESS_TOKENS` içindeki anahtar güvenlik gereği **en az 24 karakter** olmalıdır; `openssl rand -hex 24` komutu 48 karakterli güvenli anahtar üretir. CPU-only `--cpu` kurulumunda `install_ubuntu.sh` otomatik olarak `ANALYSIS_ASR_DEVICE=cpu`, `ANALYSIS_GAZE_DEVICE=off`, `ANALYSIS_OBJECT_DEVICE=off` ve `ANALYSIS_VLM_BACKEND=off` değerlerini ayarlar.)*  
 `nano` içinde kaydetmek için **`Ctrl + O` → Enter**, çıkmak için **`Ctrl + X`** tuşlarına basın.
 
 ---
@@ -342,7 +349,8 @@ Ekranda **`SONUÇ: Kritik tüm bileşenler HAZIR.`** mesajını gördüğünüzd
 ### Adım 4.6 — Güvenlik Duvarı (UFW), 7/24 Servis (`systemd`) ve Otomatik HTTPS (`Caddy`)
 
 ```bash
-# 1) Güvenlik duvarı: yalnız SSH (22), HTTP (80) ve HTTPS (443) açık kalsın
+# 1) Güvenlik duvarı: ÖNCE SSH portunuza izin verin (özel port kullanıyorsanız 22 yerine kendi portunuzu yazın!),
+#    ardından HTTP (80) ve HTTPS (443) portlarını açın:
 sudo ufw allow 22/tcp
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
@@ -393,20 +401,28 @@ Sunum sırasında 20 dk HappyWan beklemeden **Tipik + Kerem (90 sn Karma) + Asya
 
 Bu bölüm **kendi Windows bilgisayarınızda** yapılır.
 
-### Adım 5.1 — Bilgisayarda Flutter ve Android Araçlarını Doğrulayın
+### Adım 5.1 — Bilgisayarda Flutter, Android Lisansları ve Depoyu Hazırlayın
 
-PowerShell'de:
+Proje **Flutter `3.47.5`** (Dart `^3.13.4`) ve **Java JDK 17** ile derlenir. PowerShell'de sırayla doğrulayın:
 ```powershell
+flutter --version
 flutter doctor
+# Android SDK lisansları henüz onaylanmadıysa (çıkan tüm sorulara 'y' yazın):
+flutter doctor --android-licenses
 ```
-**Flutter**, **Android toolchain** ve **Java** satırlarının yeşil `[✓]` olduğunu görün. Eksik varsa Bölüm 2.2'deki resmi linklerden kurun.
+**Flutter**, **Android toolchain** ve **Java** satırlarının yeşil `[✓]` olduğunu görün. USB kurulumu için `adb` komutunun PATH'te olduğunu (`adb version`) doğrulayın; eksikse Bölüm 2.2'deki resmi **Android Platform-Tools** linkinden indirip PATH'e ekleyin.
+
+Depo bu bilgisayarda henüz indirilmediyse önce klonlayın:
+```powershell
+git clone --branch entegrasyon https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git
+cd norogelisimsel-farkindalik-platformu\mobile_skeleton
+```
 
 ### Adım 5.2 — Sunucu Adresi ve Anahtarı Gömülü Release APK Derleyin
 
-Aşağıdaki komutu **kendi gerçek alan adınız ve erişim anahtarınızla** çalıştırın. Böylece uygulama telefonda ilk açıldığı anda ek ayar gerektirmeden doğrudan uzak sunucuya bağlanır:
+Aşağıdaki komutu `mobile_skeleton` klasörü içinde **kendi gerçek alan adınız ve erişim anahtarınızla** çalıştırın. Böylece uygulama telefonda ilk açıldığı anda ek ayar gerektirmeden doğrudan uzak **HTTPS** sunucuya bağlanır *(Release APK'da dış alan adları için açık metin HTTP Android güvenlik yapılandırmasıyla otomatik kapalıdır)*:
 
 ```powershell
-cd C:\Projeler\Norogelisim\mobil_rag_223bc7d\mobile_skeleton
 flutter pub get
 flutter build apk --release `
   --dart-define=SCENARIO_SERVER_URL=https://api.alanadiniz.com `
@@ -417,7 +433,7 @@ flutter build apk --release `
 İşlem ~1–2 dakika sürer. Bittiğinde APK dosyanız şurada oluşur:
 `mobile_skeleton\build\app\outputs\flutter-apk\app-release.apk`
 
-*(Not: Sunucu adresi değişirse APK'yı yeniden derlemek zorunda değilsiniz; telefon uygulamasındaki **Video Analizi → sağ üst Sunucu ikonu** üzerinden yeni adres ve anahtarı anında girip kaydedebilirsiniz.)*
+> **İmza ve Güvenlik Notu:** Demo/teslim APK'sı varsayılan Android debug keystore'u ile imzalanır; farklı bir bilgisayardan yeni APK derlenirse önce telefondaki eski kurulumu kaldırıp yenisini yükleyin. Demo sonrasında sunucudaki `TEAM_ACCESS_KEY` ve `VIDEO_ACCESS_TOKENS` değerlerini değiştirerek geçici demo anahtarlarını iptal edebilirsiniz. *(Sunucu adresi değişirse APK'yı yeniden derlemek zorunda değilsiniz; telefon uygulamasındaki **Video Analizi → sağ üst Sunucu ikonu** üzerinden yeni adres ve anahtarı girip kaydedebilirsiniz.)*
 
 ### Adım 5.3 — APK'yı Fiziksel Android Telefona Kurma
 
@@ -428,7 +444,7 @@ flutter build apk --release `
 4. PowerShell'de kurulumu çalıştırın:
    ```powershell
    adb devices
-   adb install -r "C:\Projeler\Norogelisim\mobil_rag_223bc7d\mobile_skeleton\build\app\outputs\flutter-apk\app-release.apk"
+   adb install -r ".\build\app\outputs\flutter-apk\app-release.apk"
    ```
    `Success` yazdığında uygulama telefonunuzda kuruludur!
 
@@ -442,7 +458,7 @@ flutter build apk --release `
 1. Telefonu **mobil veriye** (veya bilgisayarınızdan farklı bir Wi-Fi ağına) alın — böylece gerçekten uzak sunucuya bağlandığınızdan emin olun.
 2. Uygulamayı açın → **Video Analizi** sekmesine girin → sağ üstteki **Sunucu (DNS)** simgesine dokunun.
 3. **Sunucu Adresi** kutusunda `https://api.alanadiniz.com`, **Ekip Erişim Anahtarı** kutusunda anahtarınızın bulunduğunu görün.
-4. **Test Et** düğmesine dokunun → yeşil **`Bağlantı başarılı`** mesajını görün → **Kaydet**.
+4. **Test Et** düğmesine dokunun → yeşil **`Bağlantı ve erişim anahtarı doğrulandı`** mesajını görün *(bu düğme hem sunucuyu hem de Ekip Erişim Anahtarınızı gerçekten test eder)* → **Kaydet**.
 
 ---
 
@@ -502,15 +518,15 @@ flutter test
 Sunumdan önce telefonun galerisine **2 hazır test videosu** (1 **Tipik** referans video + 1 **Atipik / Karma** video — ör. *Kerem Karma 90 sn* ve *Asya Saf Atipik 90 sn*) kopyalayın.
 
 1. **Ana Ekran & Bilimsel Çerçeve (30 sn):** Platformun klinik tanı koymadığını, `D01–D10` nörogelişimsel farkındalık davranış kartlarını ve ontoloji rehberini gösterin.
-2. **Otonom Video Analizi — Canlı Gösterim (2 dk):**
-   - Galeriden bir gözlem videosu seçip **Analizi Başlat**'a dokunun (elle yüz/zaman işaretlemeden tamamen otonom akış).
+2. **Otonom Video Analizi — Canlı Gösterim (2–3 dk, sunucu GPU/CPU hızına bağlı):**
+   - Telefon galerisine önceden kopyalanmış onaylı gözlem videolarından birini seçip **Analizi Başlat**'a dokunun (elle yüz/zaman işaretlemeden tamamen otonom akış).
    - Sonuç geldiğinde:
-     - **Genel Farkındalık Göstergesi** (Tipik videoda **Yeşil**, Atipik/Karma videoda **Kırmızı / Sarı**),
+     - **Genel Farkındalık Göstergesi** (videodaki davranış kanıtına göre Yeşil / Sarı / Kırmızı / Değerlendirilemedi; klinik tanı iddiası olmadan Türkçe özet),
      - Kart bazlı kanıt zaman damgaları (herhangi bir zaman damgasına dokununca video o saniyeye zıplar),
      - **İşaretli Analiz** anahtarına geçerek çocuk/yetişkin takip kutularını, PaGE bakış oklarını ve algılanan Türkçe seslenme şeridini video üzerinde gösterin.
 3. **Sentetik Video Stüdyosu — Tipik / Atipik / Belirsiz / Karma Üretimi (1,5 dk):**
    - **Senaryo Stüdyosu → Senaryodan Video Hazırla** ekranında her `D01–D10` kartı için ayrı ayrı **Gözlendi / Gözlenmedi / Belirsiz** profil seçimini gösterin (klinik etiket kullanmadan somut davranış tarifleriyle üretildiğini vurgulayın).
-   - **`Üretilen Videolarım`** arşivinden onaylı **Kerem (Karma)** ve **Asya (Saf Atipik)** videolarını açıp oynatın.
+   - Uzak sunucuda önceden üretilip onaylanmış videoları **`Üretilen Videolarım`** arşivinden açıp oynatın (hazır yerel pilot MP4 kayıtlarını ise telefon galerisi üzerinden analiz demosunda kullanın).
 4. **Dallanmalı Eğitim Simülasyonu ve Kalite Doğrulaması (1 dk):**
    - Kayıtlı D01 dallanmalı oynatma akışını gösterin ve **GitHub Actions CI (3/3 yeşil: backend + analysis-evaluation + mobile)** test güvencesini paylaşın.
 
@@ -527,7 +543,7 @@ Sunumdan önce telefonun galerisine **2 hazır test videosu** (1 **Tipik** refer
 | **HTTP 401 (`Ekip erişimi doğrulanamadı`)** | Uzak sunucu `BACKEND_MODE=deployment` açık ancak telefondaki `TEAM_ACCESS_KEY` boş veya farklı. | Telefonda **Video Analizi → Sağ üst Sunucu ikonu → Ekip Erişim Anahtarı** alanına sunucudaki `TEAM_ACCESS_KEY` değerini yazıp **Kaydet**'e basın. |
 | **`Video üretimi için yerel veya HTTPS sunucu adresi gerekli`** | Uzak sunucu adresi `http://` ile girilmiş. | Alan adı + Caddy HTTPS kurulumunu (Adım 4.6) tamamlayıp adresi **`https://`** ile girin. |
 | **Caddy SSL sertifikası alamıyor** | DNS `A` kaydı henüz yayılmamış, 80/443 portu kapalı veya Cloudflare turuncu bulut açık. | `sudo ufw status` ile 80/443 açık olduğunu, `nslookup` ile IP'nin doğru döndüğünü kontrol edin; Cloudflare'de gri bulut (DNS Only) yapın ve `sudo systemctl reload caddy` çalıştırın. |
-| **HTTP 413 (`Video dosyası boyut sınırını aşıyor`)** | Proxy yükleme boyutu düşük kalmış. | `/etc/caddy/Caddyfile` içinde `request_body { max_size 360MB }` (Nginx ise `client_max_body_size 360M;`) tanımlayıp proxy'yi yeniden yükleyin. |
+| **HTTP 413 (`Video dosyası boyut sınırını aşıyor`)** | Proxy yükleme boyutu düşük kalmış. | `/etc/caddy/Caddyfile` içinde `request_body { max_size 380MB }` (Nginx ise `client_max_body_size 380M;`) tanımlayıp proxy'yi yeniden yükleyin. |
 | **HTTP 504 (`Sunucu geçici olarak yanıt veremedi`)** | Proxy yanıt zaman aşımı kısa. | `Caddyfile` içinde `response_header_timeout 300s` olduğunu doğrulayın. |
 | **Analiz çok yavaş veya `Ollama erişilemiyor`** | GPU sürücüsü eksik veya Ollama servisi çalışmıyor. | Sunucuda `nvidia-smi` ve `sudo systemctl status ollama` kontrol edin; başlatmak için `sudo systemctl enable --now ollama`. |
 | **Analiz `CUDA out of memory` hatası** | 6–8 GB VRAM'li GPU'da aynı anda başka bir ağır işlem çalışıyor. | `ollama ps` ile gereksiz modelleri kontrol edin; sunucuda yalnızca tek analiz işi (sistem bunu otomatik kilitler) çalıştığından emin olun. |
@@ -544,10 +560,16 @@ sudo journalctl -u norogelisim-api -f
 # Caddy HTTPS loglarını izleme
 sudo journalctl -u caddy -f
 
-# GitHub'dan yeni güncellemeleri alıp sunucuyu yenileme
+# GitHub'dan yeni güncellemeleri alıp sunucuyu yenileme (Node + Python + systemd + sağlık kontrolü)
 sudo -u norogelisim git -C /opt/norogelisim/app pull --ff-only origin entegrasyon
-sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm ci --omit=dev && npm run server:check"
+sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm ci --omit=dev"
+sudo -u norogelisim /opt/norogelisim/venv/bin/pip install -r /opt/norogelisim/app/research/analysis/requirements.txt
+sudo cp /opt/norogelisim/app/deployment/unified-server/norogelisim-api.service /etc/systemd/system/norogelisim-api.service
+sudo systemctl daemon-reload
+sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm run server:check"
 sudo systemctl restart norogelisim-api
+# Caddyfile güncellendiyse alan adınızı koruyarak /etc/caddy/Caddyfile dosyasını kontrol edip:
+# sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 
 # Sunucu sağlık kontrolü
 curl -s https://api.alanadiniz.com/health
