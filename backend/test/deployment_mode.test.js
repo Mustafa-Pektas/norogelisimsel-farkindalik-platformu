@@ -240,6 +240,8 @@ for (const outcome of ['timeout', 'disconnect']) {
         if (lateError) gate.reject(new Error('Geç kontrollü hata'));
         else gate.resolve();
       }
+      // Sağlayıcı Promise'ının finally { release() } bloğunun çalışmasına izin ver (CI zamanlama yarışı önlemi).
+      await new Promise(resolve => setTimeout(resolve, 25));
       assert.equal((await postPlan(fake.app)).status, 200);
       assert.equal(fake.calls(), 2);
       assert.equal(ends, outcome === 'timeout' ? 1 : 0);
@@ -285,7 +287,8 @@ test('Development + açık GENERATION_QUEUE_MAX: kapasite 1 ve kuyruk devrede, s
   try {
     await started.promise;
     queued = postPlan(fake.app);
-    await new Promise(resolve => setImmediate(resolve));
+    // Express gövde ayrıştırmasının bitip queued isteğinin sıraya yerleşmesini bekle (CI zamanlama yarışı önlemi).
+    await new Promise(resolve => setTimeout(resolve, 35));
     assertBusy(await postScenario(fake.app)); // kapasite 1 + kuyruk 1 dolu
     assert.equal(fake.calls(), 1);
   } finally { gate.resolve(); }
