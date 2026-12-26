@@ -58,19 +58,19 @@
 Ayrıntılı, sıfırdan adım adım kurulum için **[Genel Devreye Alma ve Sunucuya Taşıma Kılavuzu](docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md)** belgesini izleyin.
 
 ```bash
-# 1) Ubuntu 24.04 sunucuda tek komutluk kurulum tabanı (--gpu veya --cpu)
-sudo ./deployment/unified-server/install_ubuntu.sh --gpu
+# 1) Ubuntu 24.04 VM sunucuda tek komutluk kurulum tabanı (--gpu veya --cpu)
+git clone --branch entegrasyon https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git /tmp/norogelisim-setup
+sudo bash /tmp/norogelisim-setup/deployment/unified-server/install_ubuntu.sh --gpu
 
-# 2) Gizli anahtarları backend/.env içine girin, ardından sağlık denetimi yapın
-cd backend
-npm run server:check
+# 2) Gizli anahtarları /opt/norogelisim/app/backend/.env içine girin, manifest + sağlık denetimi yapın
+sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm run video:prepare && npm run server:check"
 
-# 3) Fiziksel Android telefon için Release APK derleme (Windows/macOS/Linux PC'de)
-cd ../mobile_skeleton
+# 3) Fiziksel Android telefon için Release APK derleme (Windows/macOS/Linux PC'de, Flutter 3.47.5)
+cd mobile_skeleton
 flutter build apk --release \
   --dart-define=SCENARIO_SERVER_URL=https://api.alanadiniz.com \
-  --dart-define=TEAM_ACCESS_KEY=<ekip-anahtari> \
-  --dart-define=VIDEO_ACCESS_TOKEN=<ekip-anahtari>
+  --dart-define=TEAM_ACCESS_KEY=<en-az-24-karakter-ekip-anahtari> \
+  --dart-define=VIDEO_ACCESS_TOKEN=<en-az-24-karakter-ekip-anahtari>
 ```
 
 ---
@@ -78,9 +78,11 @@ flutter build apk --release \
 ## Doğrulama ve Test Durumu
 
 GitHub Actions CI (`Project checks`), her push işleminde üç ayrı işi otomatik çalıştırır:
-- **`backend`**: Node.js birim ve entegrasyon test paketi (`node --test test/*.test.js` — **287+ test**)
-- **`analysis-evaluation`**: Python otonom analiz ve değerlendirme testleri (`research/analysis/test_autonomous_analysis.py` — **68 test** + D01 etiket uyumu)
-- **`mobile`**: Flutter statik analiz (`flutter analyze --no-pub`) + widget/birim testleri (**508 test**)
+- **`backend`**: Node.js birim ve entegrasyon test paketi (`node --test test/*.test.js` — **289+ test**)
+- **`analysis-evaluation`**: D01 etiket uyumu, hareket adayı, seslenme ve zaman ilişkileri değerlendirme testleri (`research/d01`)
+- **`mobile`**: Flutter statik analiz (`flutter analyze --no-pub`) + widget/birim testleri (**510+ test**)
+
+Ayrıca tam Python otonom analiz test paketi (`research/analysis/test_autonomous_analysis.py` — **69 test**) yerel/sunucu Python ortamında `python -m unittest research.analysis.test_autonomous_analysis` ile doğrulanır.
 
 ---
 

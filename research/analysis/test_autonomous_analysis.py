@@ -1918,5 +1918,32 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
             self.assertFalse(any(lang is None for lang, _ in calls))
 
 
+class TestAnalyzeVideoCliValidation(unittest.TestCase):
+    def test_cli_handles_unreadable_video_without_keyerror(self):
+        import json
+        import os
+        import tempfile
+        from pathlib import Path
+        from research.analysis.analyze_video import main as cli_main
+
+        with tempfile.TemporaryDirectory() as td:
+            bad_mp4 = os.path.join(td, "corrupt.mp4")
+            out_json = os.path.join(td, "result.json")
+            with open(bad_mp4, "wb") as f:
+                f.write(b"not-a-valid-mp4-header")
+            rc = cli_main([
+                "--video", bad_mp4,
+                "--face-model", os.path.join(td, "unused.task"),
+                "--output", out_json,
+                "--gaze-device", "off",
+                "--object-device", "off",
+                "--vlm-backend", "off",
+            ])
+            self.assertEqual(rc, 0)
+            payload = json.loads(Path(out_json).read_text(encoding="utf-8"))
+            self.assertEqual(payload["validation"]["valid"], False)
+            self.assertEqual(payload["validation"]["code"], "unreadable_video")
+
+
 if __name__ == "__main__":
     unittest.main()

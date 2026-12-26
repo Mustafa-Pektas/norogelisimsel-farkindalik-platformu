@@ -528,12 +528,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.json_stdout:
         print(json.dumps(result, ensure_ascii=False))
     else:
+        scene = result.get("scene") or {}
+        timings = result.get("timings_s") or {}
+        findings = result.get("findings") or []
         print(
-            f"[analyze_video] status={result['scene']['status']} "
-            f"child={result['scene']['child_id']} findings={len(result['findings'])} "
-            f"total={result['timings_s']['total_s']}s"
+            f"[analyze_video] status={scene.get('status', 'unknown')} "
+            f"child={scene.get('child_id')} findings={len(findings)} "
+            f"total={timings.get('total_s', 0.0)}s"
         )
-        for f in result["findings"]:
+        for f in findings:
             print(f"  - {f['code']} ({f['name']}): {f['status']} [{f['start_s']}-{f['end_s']}s] | {f['explanation']}")
     return 0
 

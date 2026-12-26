@@ -638,7 +638,17 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
     });
   }
 
-  return { install, cfg };
+  function shutdown() {
+    for (const job of jobs.values()) {
+      if (job.child) {
+        job.cancelled = true;
+        try { job.child.kill(); } catch { /* ignore */ }
+      }
+    }
+    activeJobId = null;
+  }
+
+  return { install, cfg, shutdown };
 }
 
 module.exports = {

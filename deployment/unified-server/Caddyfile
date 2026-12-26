@@ -7,9 +7,9 @@
 api.alanadiniz.com {
 	encode zstd gzip
 
-	# 2-10 dakikalik telefon MP4 yuklemeleri icin 360 MB siniri
+	# 2-10 dakikalik telefon MP4 yuklemeleri (350 MiB = ~367 MB + multipart) icin 380 MB siniri
 	request_body {
-		max_size 360MB
+		max_size 380MB
 	}
 
 	reverse_proxy 127.0.0.1:18088 {

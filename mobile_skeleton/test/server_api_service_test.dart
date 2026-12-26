@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neuro_awareness_app/services/server_api_service.dart';
 
@@ -26,6 +27,61 @@ void main() {
     await ServerApiService.setAccessKey('   ');
     expect(await ServerApiService.getAccessKey(), '');
     expect(ServerApiService.authHeaders(), isEmpty);
+  });
+
+  test('normalizeServerUrl defaults local hosts to http and remote domains to https; isSameOrigin enforces origin', () {
+    expect(ServerApiService.normalizeServerUrl('localhost:8123/'), 'http://localhost:8123');
+    expect(ServerApiService.normalizeServerUrl('127.0.0.1:18088'), 'http://127.0.0.1:18088');
+    expect(ServerApiService.normalizeServerUrl('api.example.com/'), 'https://api.example.com');
+    expect(ServerApiService.normalizeServerUrl('https://api.example.com///'), 'https://api.example.com');
+
+    expect(
+      ServerApiService.isSameOrigin(
+        Uri.parse('https://api.example.com:443/api/analysis/jobs/1/annotated-video'),
+        Uri.parse('https://api.example.com'),
+      ),
+      isTrue,
+    );
+    expect(
+      ServerApiService.isSameOrigin(
+        Uri.parse('https://evil.example.com/video.mp4'),
+        Uri.parse('https://api.example.com'),
+      ),
+      isFalse,
+    );
+  });
+
+  test('checkConnection verifies both /health and /api/auth/verify without false positives', () async {
+    final mockClient = MockClient((req) async {
+      if (req.url.path == '/health') {
+        return http.Response(jsonEncode({'status': 'online'}), 200);
+      }
+      if (req.url.path == '/api/auth/verify') {
+        if (req.headers['Authorization'] == 'Bearer valid-key-123456') {
+          return http.Response(jsonEncode({'ok': true, 'mode': 'deployment'}), 200);
+        }
+        return http.Response(jsonEncode({'code': 'team_access_required'}), 401);
+      }
+      return http.Response('not found', 404);
+    });
+
+    final wrongKeyRes = await ServerApiService.checkConnection(
+      testUrl: 'https://api.example.com',
+      testAccessKey: 'wrong-key',
+      client: mockClient,
+    );
+    expect(wrongKeyRes.isOnline, isTrue);
+    expect(wrongKeyRes.authVerified, isFalse);
+    expect(wrongKeyRes.isFullyReady, isFalse);
+
+    final validKeyRes = await ServerApiService.checkConnection(
+      testUrl: 'https://api.example.com',
+      testAccessKey: 'valid-key-123456',
+      client: mockClient,
+    );
+    expect(validKeyRes.isOnline, isTrue);
+    expect(validKeyRes.authVerified, isTrue);
+    expect(validKeyRes.isFullyReady, isTrue);
   });
 
   test('extractErrorMessage reads JSON errors and handles non-JSON proxy errors without crashing', () {

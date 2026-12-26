@@ -357,7 +357,10 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
 
   HttpScenarioGenerationService get _httpService =>
       (widget.comparisonService ?? const HttpScenarioGenerationService())
-        .withAccessKey(() => _teamAccessKeyController.text.trim());
+        .withAccessKey(() {
+          final typed = _teamAccessKeyController.text.trim();
+          return typed.isNotEmpty ? typed : ServerApiService.accessKey.trim();
+        });
 
   ScenarioGenerationRequest? _validatedProductionRequest() {
     setState(() { _productionAttempted = true; });
@@ -801,8 +804,16 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         }
       });
     }
-    ServerApiService.getBaseUrl().then((_) {
-      if (mounted) setState(() {});
+    Future.wait<String>([
+      ServerApiService.getBaseUrl(),
+      ServerApiService.getAccessKey(),
+    ]).then((results) {
+      if (!mounted) return;
+      final savedKey = results[1].trim();
+      if (_teamAccessKeyController.text.trim().isEmpty && savedKey.isNotEmpty) {
+        _teamAccessKeyController.text = savedKey;
+      }
+      setState(() {});
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _selectedEngine != 'server') {

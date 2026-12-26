@@ -42,7 +42,10 @@ function isSafeExplanation(text) {
   return true;
 }
 
-async function generateAwarenessSummary(decision, { genAI = null, generateTextFn = null } = {}) {
+async function generateAwarenessSummary(
+  decision,
+  { genAI = null, generateTextFn = null, modelName = null, timeoutMs = 12000 } = {},
+) {
   const fallback = buildDeterministicSummary(decision);
   if (!genAI && !generateTextFn) {
     return { summary: fallback, source: 'deterministic' };
@@ -82,9 +85,28 @@ async function generateAwarenessSummary(decision, { genAI = null, generateTextFn
     if (typeof generateTextFn === 'function') {
       const out = await generateTextFn(prompt);
       rawText = typeof out === 'string' ? out : (out && out.text) || '';
-    } else if (genAI) {
-      const { generateText } = require('./gemini_text');
-      rawText = await generateText(genAI, prompt, { timeoutMs: 12000 });
+    } else if (genAI && typeof genAI.getGenerativeModel === 'function') {
+      const targetModel = (modelName || process.env.SCENARIO_INPUT_MODEL || 'gemini-2.5-flash').trim();
+      const model = genAI.getGenerativeModel({
+        model: targetModel,
+        systemInstruction:
+          'Sen bir nörogelişimsel farkındalık platformunun Türkçe açıklama katmanısın. Yalnız verilen yapılandırılmış bulguları sade, kısa ve klinik tanı iddiası taşımayan Türkçe bir paragrafa dönüştür.',
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 450,
+        },
+      });
+      let timer;
+      const timeoutPromise = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('awareness_explainer_timeout')), timeoutMs);
+        if (typeof timer.unref === 'function') timer.unref();
+      });
+      try {
+        const result = await Promise.race([model.generateContent(prompt), timeoutPromise]);
+        rawText = typeof result?.response?.text === 'function' ? result.response.text() : '';
+      } finally {
+        clearTimeout(timer);
+      }
     }
     if (isSafeExplanation(rawText)) {
       return { summary: rawText.trim(), source: 'llm' };

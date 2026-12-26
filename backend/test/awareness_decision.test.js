@@ -88,6 +88,63 @@ test('WP5 explainer rejects diagnostic claims and falls back safely', async () =
       'Bu kısa kayıtta 00:03–00:13 aralığında isme tepki gözlenmemiştir. Bu sonuç tıbbi bir tanı değildir; uzman değerlendirmesi için çocuk sağlığı uzmanına danışabilirsiniz.',
   });
   assert.equal(safeRes.source, 'llm');
+
+  // Gerçek GoogleGenerativeAI SDK sözleşmesi (getGenerativeModel -> generateContent) ile LLM özeti doğrulaması:
+  let sdkCalls = 0;
+  let requestedModel = '';
+  const mockGenAI = {
+    getGenerativeModel(cfg) {
+      requestedModel = cfg.model;
+      return {
+        async generateContent() {
+          sdkCalls += 1;
+          return {
+            response: {
+              text: () =>
+                'Bu kısa gözlem kaydında 00:03–00:13 aralığında isme tepki gözlenmemiştir. Bu çıktı klinik bir tanı değildir; değerlendirme için uzmana danışabilirsiniz.',
+            },
+          };
+        },
+      };
+    },
+  };
+  const sdkRes = await generateAwarenessSummary(decision, { genAI: mockGenAI, modelName: 'gemini-2.5-flash' });
+  assert.equal(sdkCalls, 1);
+  assert.equal(requestedModel, 'gemini-2.5-flash');
+  assert.equal(sdkRes.source, 'llm');
+  assert.match(sdkRes.summary, /klinik bir tanı değildir/i);
+});
+
+test('deployment mode /api/auth/verify enforces TEAM_ACCESS_KEY without side effects', async () => {
+  const app = createApp({
+    env: {
+      BACKEND_MODE: 'deployment',
+      TEAM_ACCESS_KEY: 'verify-secret-key-2026-abcdef',
+      AUTONOMOUS_ANALYSIS_ENABLED: 'true',
+      VIDEO_PRODUCTION_ENABLED: 'false',
+    },
+  });
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const noKey = await fetch(`${baseUrl}/api/auth/verify`);
+    assert.equal(noKey.status, 401);
+    const wrongKey = await fetch(`${baseUrl}/api/auth/verify`, {
+      headers: { Authorization: 'Bearer wrong-key' },
+    });
+    assert.equal(wrongKey.status, 401);
+    const okRes = await fetch(`${baseUrl}/api/auth/verify`, {
+      headers: { Authorization: 'Bearer verify-secret-key-2026-abcdef' },
+    });
+    assert.equal(okRes.status, 200);
+    const body = await okRes.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.mode, 'deployment');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('Autonomous /api/analysis/jobs runs end-to-end without manual ROI', async () => {

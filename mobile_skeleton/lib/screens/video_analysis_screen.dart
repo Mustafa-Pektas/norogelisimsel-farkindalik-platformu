@@ -719,19 +719,55 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     if (existing != null && await existing.exists()) {
       return existing;
     }
-    final activeKey = await ServerApiService.getAccessKey();
-    final res = await http
-        .get(Uri.parse(url), headers: ServerApiService.authHeaders(activeKey))
-        .timeout(const Duration(seconds: 60));
-    if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
-      throw HttpException('HTTP ${res.statusCode}');
+    final targetUri = Uri.parse(url);
+    if (targetUri.scheme != 'http' && targetUri.scheme != 'https') {
+      throw const HttpException('Geçersiz işaretli video adresi.');
     }
+    final baseUri = Uri.parse(await ServerApiService.getBaseUrl());
+    final activeKey = await ServerApiService.getAccessKey();
+    final sameOrigin = ServerApiService.isSameOrigin(targetUri, baseUri);
+    final client = http.Client();
     final tmp = File(
       '${Directory.systemTemp.path}${Platform.pathSeparator}norogelisim_annotated_${DateTime.now().millisecondsSinceEpoch}.mp4',
     );
-    await tmp.writeAsBytes(res.bodyBytes, flush: true);
-    _cachedAnnotatedFile = tmp;
-    return tmp;
+    IOSink? sink;
+    var writtenBytes = 0;
+    try {
+      final req = http.Request('GET', targetUri);
+      if (sameOrigin) {
+        req.headers.addAll(ServerApiService.authHeaders(activeKey));
+      }
+      final streamed = await client
+          .send(req)
+          .timeout(const Duration(seconds: 60));
+      if (streamed.statusCode != 200) {
+        throw HttpException('HTTP ${streamed.statusCode}');
+      }
+      sink = tmp.openWrite();
+      await for (final chunk
+          in streamed.stream.timeout(const Duration(seconds: 90))) {
+        sink.add(chunk);
+        writtenBytes += chunk.length;
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      if (writtenBytes == 0) {
+        throw const HttpException('Boş işaretli video yanıtı');
+      }
+      _cachedAnnotatedFile = tmp;
+      return tmp;
+    } catch (_) {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      if (await tmp.exists()) {
+        unawaited(tmp.delete().catchError((Object _) => tmp));
+      }
+      rethrow;
+    } finally {
+      client.close();
+    }
   }
 
   Future<void> _switchVideoMode(bool showAnnotated) async {
@@ -1145,27 +1181,23 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
               onPressed: testing
                   ? null
                   : () async {
-                      var candidate = urlController.text.trim();
+                      final candidate = ServerApiService.normalizeServerUrl(
+                        urlController.text,
+                      );
                       if (candidate.isEmpty) return;
-                      if (!candidate.startsWith('http://') &&
-                          !candidate.startsWith('https://')) {
-                        candidate = 'http://$candidate';
-                      }
-                      if (candidate.endsWith('/')) {
-                        candidate = candidate.substring(0, candidate.length - 1);
-                      }
                       setDialogState(() {
                         testing = true;
                         testMessage = null;
                       });
-                      final status = await ServerApiService.checkHealth(candidate);
+                      final status = await ServerApiService.checkConnection(
+                        testUrl: candidate,
+                        testAccessKey: keyController.text.trim(),
+                      );
                       if (!ctx.mounted) return;
                       setDialogState(() {
                         testing = false;
-                        testOk = status.isOnline;
-                        testMessage = status.isOnline
-                            ? 'Bağlantı başarılı: $candidate'
-                            : 'Sunucuya ulaşılamadı ($candidate). Sunucu adresini ve internet/Wi-Fi bağlantısını kontrol edin.';
+                        testOk = status.isFullyReady;
+                        testMessage = status.message;
                       });
                     },
               child: Text(testing ? 'Test ediliyor...' : 'Test Et'),

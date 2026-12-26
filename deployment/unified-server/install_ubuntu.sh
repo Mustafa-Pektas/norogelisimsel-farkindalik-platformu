@@ -30,9 +30,9 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 
-echo "=== [1/7] Sistem paketleri (git, curl, ffmpeg, python3, OpenCV/MediaPipe lib, ufw) kuruluyor ==="
+echo "=== [1/7] Sistem paketleri (git, curl, nano, zstd, ffmpeg, python3, OpenCV/MediaPipe lib, ufw) kuruluyor ==="
 apt-get update
-apt-get install -y ca-certificates curl git gnupg openssl ffmpeg python3 python3-venv python3-pip ufw libgl1
+apt-get install -y ca-certificates curl git gnupg nano zstd openssl ffmpeg python3 python3-venv python3-pip ufw libgl1
 apt-get install -y libglib2.0-0t64 || apt-get install -y libglib2.0-0 || true
 
 echo "=== [2/7] Node.js 24 LTS kuruluyor ==="
@@ -88,12 +88,17 @@ if [[ "$MODE" == "gpu" ]]; then
   fi
   systemctl enable --now ollama || true
   echo "-> Ollama servisinin hazır olması bekleniyor..."
+  OLLAMA_READY=0
   for _ in $(seq 1 15); do
     if curl -sf http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+      OLLAMA_READY=1
       break
     fi
     sleep 2
   done
+  if [[ "$OLLAMA_READY" -ne 1 ]]; then
+    echo "[UYARI] Ollama 30 sn içinde yanıt vermedi; D04 VLM modeli sonradan 'ollama pull qwen2.5vl:3b' ile çekilebilir."
+  fi
   sudo -u "$APP_USER" "$BASE_DIR/venv/bin/python" "$BASE_DIR/app/research/analysis/setup_local_models.py" \
     --download all --models-dir "$BASE_DIR/models" --print-env
 else
@@ -103,6 +108,12 @@ fi
 
 if [[ ! -f "$BASE_DIR/app/backend/.env" ]]; then
   sudo -u "$APP_USER" cp "$BASE_DIR/app/backend/.env.example" "$BASE_DIR/app/backend/.env"
+  if [[ "$MODE" == "cpu" ]]; then
+    sed -i 's/^ANALYSIS_ASR_DEVICE=.*/ANALYSIS_ASR_DEVICE=cpu/' "$BASE_DIR/app/backend/.env"
+    sed -i 's/^ANALYSIS_GAZE_DEVICE=.*/ANALYSIS_GAZE_DEVICE=off/' "$BASE_DIR/app/backend/.env"
+    sed -i 's/^ANALYSIS_OBJECT_DEVICE=.*/ANALYSIS_OBJECT_DEVICE=off/' "$BASE_DIR/app/backend/.env"
+    sed -i 's/^ANALYSIS_VLM_BACKEND=.*/ANALYSIS_VLM_BACKEND=off/' "$BASE_DIR/app/backend/.env"
+  fi
   chmod 600 "$BASE_DIR/app/backend/.env"
 fi
 

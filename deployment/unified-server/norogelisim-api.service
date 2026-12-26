@@ -8,8 +8,11 @@ Type=simple
 User=norogelisim
 Group=norogelisim
 WorkingDirectory=/opt/norogelisim/app/backend
-# Ortam degiskenleri server.js icindeki dotenv.config() tarafindan .env dosyasindan
-# dogrudan okunur (systemd EnvironmentFile JSON tirnaklarini bozabildigi icin bilerek kullanilmaz).
+# Guvenli fail-closed koruma: .env okunamazsa servis baslamaz ve asla development moduna dusmez.
+# Tum gizli degiskenler (JSON tirnakli VIDEO_ACCESS_TOKENS dahil) server.js dotenv.config() ile okunur.
+Environment=BACKEND_MODE=deployment
+Environment=HOST=127.0.0.1
+ExecStartPre=/usr/bin/test -r /opt/norogelisim/app/backend/.env
 ExecStart=/usr/bin/node /opt/norogelisim/app/backend/server.js
 Restart=always
 RestartSec=5

@@ -57,6 +57,7 @@ if (deployment) {
   app.use((req, res, next) => {
     const allowed = (env.VIDEO_PRODUCTION_ENABLED === 'true' && req.path.startsWith('/api/video-production/')) ||
       (req.path === '/health' && ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) ||
+      (req.path === '/api/auth/verify' && ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) ||
       (['/api/generate-scenario-input', '/api/generate-clip-plan', '/api/compare-scenario'].includes(req.path) &&
         ['POST', 'OPTIONS'].includes(req.method)) || (pilotEnabled &&
         ((req.path === '/api/pilot-d01/jobs' && ['POST', 'OPTIONS'].includes(req.method)) ||
@@ -156,6 +157,16 @@ app.get('/health', (req, res) => {
       ? 'API anahtarı tanımlı; model erişimi ve çıktı doğruluğu henüz sınanmış sayılmaz.'
       : 'Üretim sağlayıcısı yapılandırılmadı.',
     timestamp: new Date().toISOString(),
+  });
+});
+
+// Ekip erişim anahtarını ücretsiz ve yan etkisiz doğrulama uç noktası (deployment modunda Bearer korumalıdır).
+app.get('/api/auth/verify', (req, res) => {
+  res.json({
+    ok: true,
+    mode,
+    autonomousAnalysisEnabled: autonomousEnabled,
+    videoProductionEnabled: env.VIDEO_PRODUCTION_ENABLED === 'true',
   });
 });
 
@@ -679,24 +690,26 @@ function getLocalIps() {
   return results;
 }
 
-const server = app.listen(port, '0.0.0.0', () => {
+const listenHost = (process.env.HOST || '0.0.0.0').trim() || '0.0.0.0';
+const server = app.listen(port, listenHost, () => {
   const ips = getLocalIps();
   console.log('====================================================');
-  console.log(`Backend Sunucusu Hazır: http://localhost:${port}`);
+  console.log(`Backend Sunucusu Hazır: http://${listenHost === '0.0.0.0' ? 'localhost' : listenHost}:${port}`);
   
   console.log(`Android Emülatör: http://10.0.2.2:${port}`);
-  if (ips.length > 0) {
+  if (listenHost === '0.0.0.0' && ips.length > 0) {
     ips.forEach((item) => {
       console.log(`Ağ Erişimi (${item.name}): http://${item.ip}:${port}`);
     });
   }
-  console.log(`Çalışma modu: ${deployment ? 'deployment' : 'development'}`);
+  console.log(`Çalışma modu: ${deployment ? 'deployment' : 'development'} (bind: ${listenHost})`);
   console.log('====================================================');
 });
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
   server.close(() => {
     try { app.locals.videoProduction?.close(); } catch (_) { /* ignore */ }
   });
+  try { app.locals.autonomousAnalysis?.shutdown?.(); } catch (_) { /* ignore */ }
   if (app.locals.pilotD01) {
     app.locals.pilotD01.shutdown().catch(() => { console.error('[pilot] shutdown_failed'); process.exitCode = 1; });
   }

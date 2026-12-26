@@ -372,10 +372,23 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
       _populateProfilePreset(preset);
     }
     if (widget.openArchiveOnStart) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await _syncSavedAccessKey();
         if (mounted) _openArchive();
       });
+    } else {
+      unawaited(_syncSavedAccessKey());
     }
+  }
+
+  Future<void> _syncSavedAccessKey() async {
+    if (_key.text.trim().isNotEmpty) return;
+    await ServerApiService.getAccessKey();
+    final fallback = ServerApiService.defaultVideoAccessKey.trim();
+    if (!mounted || fallback.isEmpty || _key.text.trim().isNotEmpty) return;
+    setState(() {
+      _key.text = fallback;
+    });
   }
 
   int get _minimumSeconds =>
@@ -510,7 +523,14 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   }
 
   Future<Map<String, String>> _headers({bool includeGeminiKey = false}) async {
-    final key = _key.text.trim();
+    var key = _key.text.trim();
+    if (key.isEmpty) {
+      await ServerApiService.getAccessKey();
+      key = ServerApiService.defaultVideoAccessKey.trim();
+      if (key.isNotEmpty && mounted && _key.text.trim().isEmpty) {
+        _key.text = key;
+      }
+    }
     if (key.isNotEmpty) _sessionAccessKey = key;
     String? geminiKey;
     if (includeGeminiKey && _serverAllowsClientGeminiKey) {
@@ -561,7 +581,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
             headers: {...headers, 'Content-Type': 'application/json'},
             body: jsonEncode(body),
           );
-    return _decode(await request.timeout(const Duration(seconds: 150)));
+    return _decode(await request.timeout(const Duration(seconds: 210)));
   }
 
   Future<String> _storageKey() async =>

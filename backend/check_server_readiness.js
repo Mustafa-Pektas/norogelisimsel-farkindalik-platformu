@@ -56,8 +56,15 @@ async function runReadinessChecks(env = process.env, { checkNetwork = true } = {
   add('Çekirdek', 'BACKEND_MODE', ['development', 'deployment'].includes(mode) ? 'ok' : 'fail', mode);
 
   if (mode === 'deployment') {
-    const teamKeyOk = typeof env.TEAM_ACCESS_KEY === 'string' && /^[\x21-\x7e]{8,}$/.test(env.TEAM_ACCESS_KEY);
-    add('Güvenlik', 'TEAM_ACCESS_KEY', teamKeyOk ? 'ok' : 'fail', teamKeyOk ? 'tanımlı (gizli)' : 'deployment modunda boşluksuz en az 8 karakter anahtar zorunlu');
+    const teamKeyOk = typeof env.TEAM_ACCESS_KEY === 'string' &&
+      /^[\x21-\x7e]{8,}$/.test(env.TEAM_ACCESS_KEY) &&
+      isNonPlaceholderSecret(env.TEAM_ACCESS_KEY);
+    add(
+      'Güvenlik',
+      'TEAM_ACCESS_KEY',
+      teamKeyOk ? 'ok' : 'fail',
+      teamKeyOk ? 'tanımlı (gizli)' : 'deployment modunda yer tutucu olmayan, boşluksuz en az 12 karakter (önerilen 24+) anahtar zorunlu',
+    );
   } else {
     add('Güvenlik', 'TEAM_ACCESS_KEY', 'warn', 'development modunda kapalı; uzak sunucuda BACKEND_MODE=deployment + TEAM_ACCESS_KEY açın', false);
   }
@@ -110,12 +117,15 @@ async function runReadinessChecks(env = process.env, { checkNetwork = true } = {
   if (videoEnabled) {
     let tokensOk = false;
     let shortTokenFound = false;
+    let placeholderFound = false;
     try {
       const parsed = JSON.parse(env.VIDEO_ACCESS_TOKENS || '{}');
       if (parsed && typeof parsed === 'object') {
         const vals = Object.values(parsed).filter(v => typeof v === 'string' && v.trim().length > 0);
-        tokensOk = vals.some(v => v.length >= 24);
-        shortTokenFound = !tokensOk && vals.length > 0;
+        const validVals = vals.filter(v => v.length >= 24 && isNonPlaceholderSecret(v));
+        tokensOk = validVals.length > 0;
+        placeholderFound = !tokensOk && vals.some(v => v.length >= 24 && !isNonPlaceholderSecret(v));
+        shortTokenFound = !tokensOk && !placeholderFound && vals.length > 0;
       }
     } catch (_) { /* invalid JSON */ }
     add(
@@ -124,10 +134,16 @@ async function runReadinessChecks(env = process.env, { checkNetwork = true } = {
       tokensOk ? 'ok' : 'fail',
       tokensOk
         ? 'geçerli JSON, >=24 karakter (gizli)'
-        : (shortTokenFound
-          ? 'anahtar en az 24 karakter olmalıdır (video_production.js kuralı) — `openssl rand -hex 24` ile üretin'
-          : 'geçerli JSON token haritası gerekli, ör. {"ekip":"en-az-24-karakter-anahtar"}'),
+        : (placeholderFound
+          ? 'örnek/yer tutucu değer kabul edilmez — `openssl rand -hex 24` ile gerçek anahtar üretin'
+          : (shortTokenFound
+            ? 'anahtar en az 24 karakter olmalıdır (video_production.js kuralı) — `openssl rand -hex 24` ile üretin'
+            : 'geçerli JSON token haritası gerekli, ör. {"ekip":"en-az-24-karakter-anahtar"}')),
     );
+    if (env.VIDEO_TOTAL_BUDGET_MINOR != null && String(env.VIDEO_TOTAL_BUDGET_MINOR).trim() !== '') {
+      const budgetOk = /^\d+$/.test(String(env.VIDEO_TOTAL_BUDGET_MINOR)) && Number.isSafeInteger(Number(env.VIDEO_TOTAL_BUDGET_MINOR));
+      add('Video Üretimi', 'VIDEO_TOTAL_BUDGET_MINOR', budgetOk ? 'ok' : 'fail', budgetOk ? `${env.VIDEO_TOTAL_BUDGET_MINOR} sent` : 'yalnızca pozitif tam sayı (sent) olmalıdır');
+    }
     if (env.VIDEO_PROVIDER === 'fal') {
       const falOk = isNonPlaceholderSecret(env.FAL_KEY);
       add('Video Üretimi', 'FAL_KEY', falOk ? 'ok' : 'fail', falOk ? 'tanımlı (gizli)' : 'VIDEO_PROVIDER=fal için zorunlu');
@@ -138,8 +154,18 @@ async function runReadinessChecks(env = process.env, { checkNetwork = true } = {
         try {
           const parsedManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
           const gen = parsedManifest?.generate;
-          if (!gen?.endpoint || !gen?.price) {
-            manifestDetail = `${manifestPath} geçersiz manifest biçimi — \`npm run video:prepare\` çalıştırın`;
+          const validEndpoint = /^[a-zA-Z0-9_-]+\/[a-zA-Z0-9_/-]+$/.test(gen?.endpoint || '');
+          const validContract = Boolean(
+            gen &&
+            validEndpoint &&
+            gen.schemaVerifiedAt &&
+            gen.schema?.type &&
+            gen.price?.currency === 'USD' &&
+            ['addedSeconds', 'outputSeconds', 'request'].includes(gen.price?.basis) &&
+            gen.price?.bounded === true,
+          );
+          if (!validContract) {
+            manifestDetail = `${manifestPath} eksik veya doğrulanmamış şema/sözleşme (unverified_manifest) — \`npm run video:prepare\` çalıştırın`;
           } else if (!(Number(gen.price.expiresAt) > Date.now())) {
             manifestDetail = `${manifestPath} fiyat geçerlilik süresi (>24 saat) dolmuş — \`npm run video:prepare\` ile yenileyip servisi yeniden başlatın`;
           } else {

@@ -91,8 +91,9 @@ async function inspectGuidedAudio(file, cues, tools) {
   if (silent || !tools.python || !tools.model || !fs.existsSync(tools.python) ||
       !fs.existsSync(path.join(tools.model, 'model.bin'))) return summary;
   try {
+    const { buildSafeChildEnv } = require('./autonomous_analysis_jobs');
     const { stdout } = await run(tools.python, [path.join(__dirname, 'video_audio_probe.py'), file, tools.model],
-      { timeout: 120000, maxBuffer: 512 * 1024, windowsHide: true });
+      { timeout: 120000, maxBuffer: 512 * 1024, windowsHide: true, env: buildSafeChildEnv(process.env) });
     const words = JSON.parse(stdout);
     if (!Array.isArray(words) || words.length > 1500 || !words.every(w => typeof w.text === 'string' &&
       Number.isFinite(w.start) && Number.isFinite(w.end) && w.end >= w.start && Number.isFinite(w.confidence))) return summary;

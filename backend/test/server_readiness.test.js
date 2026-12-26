@@ -39,18 +39,36 @@ test('check_server_readiness detects missing deployment secrets and never leaks 
   assert.ok(configured.items.some(i => i.name === 'VIDEO_ACCESS_TOKENS' && i.status === 'ok'));
 });
 
-test('check_server_readiness rejects short (<24 char) VIDEO_ACCESS_TOKENS and expired Fal manifests', async t => {
+test('check_server_readiness rejects short/placeholder VIDEO_ACCESS_TOKENS and expired/unverified Fal manifests', async t => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'readiness-test-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
   const expiredPath = path.join(tmpDir, 'expired.json');
   fs.writeFileSync(expiredPath, JSON.stringify({
-    generate: { endpoint: 'alibaba/happy-wan/image-to-video', price: { expiresAt: Date.now() - 60000 } },
+    generate: {
+      endpoint: 'alibaba/happy-wan/image-to-video',
+      schemaVerifiedAt: Date.now() - 86400000,
+      schema: { type: 'object', properties: {} },
+      price: { bounded: true, currency: 'USD', basis: 'addedSeconds', expiresAt: Date.now() - 60000 },
+    },
+  }));
+
+  const unverifiedPath = path.join(tmpDir, 'unverified.json');
+  fs.writeFileSync(unverifiedPath, JSON.stringify({
+    generate: {
+      endpoint: 'alibaba/happy-wan/image-to-video',
+      price: { expiresAt: Date.now() + 3600000 },
+    },
   }));
 
   const freshPath = path.join(tmpDir, 'fresh.json');
   fs.writeFileSync(freshPath, JSON.stringify({
-    generate: { endpoint: 'alibaba/happy-wan/image-to-video', price: { expiresAt: Date.now() + 3600000 } },
+    generate: {
+      endpoint: 'alibaba/happy-wan/image-to-video',
+      schemaVerifiedAt: Date.now(),
+      schema: { type: 'object', properties: {} },
+      price: { bounded: true, currency: 'USD', basis: 'addedSeconds', expiresAt: Date.now() + 3600000 },
+    },
   }));
 
   const bad = await runReadinessChecks({
@@ -67,6 +85,22 @@ test('check_server_readiness rejects short (<24 char) VIDEO_ACCESS_TOKENS and ex
   }, { checkNetwork: false });
   assert.ok(bad.items.some(i => i.name === 'VIDEO_ACCESS_TOKENS' && i.status === 'fail' && i.detail.includes('24 karakter')));
   assert.ok(bad.items.some(i => i.name === 'VIDEO_FAL_MANIFEST' && i.status === 'fail' && i.detail.includes('dolmuş')));
+
+  const placeholderAndUnverified = await runReadinessChecks({
+    BACKEND_MODE: 'deployment',
+    TEAM_ACCESS_KEY: 'BURAYA_UZUN_YER_TUTUCU_ANAHTAR_123456',
+    AUTONOMOUS_ANALYSIS_ENABLED: 'false',
+    VIDEO_PRODUCTION_ENABLED: 'true',
+    VIDEO_PROVIDER: 'fal',
+    FAL_KEY: 'fal-valid-secret-key-123456',
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ ekip: 'BURAYA_EN_AZ_24_KARAKTER_RASTGELE_ANAHTAR' }),
+    VIDEO_FAL_MANIFEST: unverifiedPath,
+    VIDEO_FFMPEG: 'nonexistent-ffmpeg-binary-xyz',
+    VIDEO_FFPROBE: 'nonexistent-ffprobe-binary-xyz',
+  }, { checkNetwork: false });
+  assert.ok(placeholderAndUnverified.items.some(i => i.name === 'TEAM_ACCESS_KEY' && i.status === 'fail'));
+  assert.ok(placeholderAndUnverified.items.some(i => i.name === 'VIDEO_ACCESS_TOKENS' && i.status === 'fail' && i.detail.includes('yer tutucu')));
+  assert.ok(placeholderAndUnverified.items.some(i => i.name === 'VIDEO_FAL_MANIFEST' && i.status === 'fail' && i.detail.includes('unverified_manifest')));
 
   const good = await runReadinessChecks({
     BACKEND_MODE: 'deployment',

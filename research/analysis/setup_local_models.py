@@ -283,12 +283,22 @@ def download_page(models_dir: str | Path | None = None) -> None:
     os.environ["HF_HUB_DISABLE_XET"] = "1"
     cache = _resolve_hf_cache(models_dir)
     cache.mkdir(parents=True, exist_ok=True)
+    hub_dir = cache / "hub"
+    hub_dir.mkdir(parents=True, exist_ok=True)
     os.environ["HF_HOME"] = str(cache)
     from huggingface_hub import snapshot_download
 
     print(f"[page_gaze] {DEFAULT_PAGE_MODEL} indiriliyor -> {cache}")
-    snapshot_download(repo_id=DEFAULT_PAGE_MODEL, cache_dir=str(cache / "hub"))
-    print(f"[page_gaze] Hazır: {cache}")
+    snapshot_download(repo_id=DEFAULT_PAGE_MODEL, cache_dir=str(hub_dir))
+    # trust_remote_code=True Python modullerini (transformers_modules) de onbellege al:
+    try:
+        from transformers import AutoImageProcessor, AutoModel
+
+        AutoImageProcessor.from_pretrained(DEFAULT_PAGE_MODEL, trust_remote_code=True, cache_dir=str(hub_dir))
+        AutoModel.from_pretrained(DEFAULT_PAGE_MODEL, trust_remote_code=True, cache_dir=str(hub_dir))
+        print(f"[page_gaze] Ağırlık + uzak kod önbelleği hazır: {cache}")
+    except Exception as exc:
+        print(f"[page_gaze] Ağırlık indi; uzak kod ön yüklemesi uyarı verdi ({exc})")
 
 
 def download_gdino(models_dir: str | Path | None = None) -> None:

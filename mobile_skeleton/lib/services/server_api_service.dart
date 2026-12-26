@@ -16,6 +16,22 @@ class ServerHealthStatus {
   });
 }
 
+class ServerConnectionCheckResult {
+  final bool isOnline;
+  final bool? authVerified;
+  final bool geminiConfigured;
+  final String message;
+
+  const ServerConnectionCheckResult({
+    required this.isOnline,
+    required this.authVerified,
+    required this.geminiConfigured,
+    required this.message,
+  });
+
+  bool get isFullyReady => isOnline && authVerified != false;
+}
+
 class ServerApiService {
   static const String _configuredBaseUrl = String.fromEnvironment('SCENARIO_SERVER_URL');
   static const String _configuredAccessKey = String.fromEnvironment('TEAM_ACCESS_KEY');
@@ -71,16 +87,40 @@ class ServerApiService {
     } catch (_) {}
   }
 
-  /// Sunucu adresini günceller ve kaydeder
-  static Future<void> setBaseUrl(String url) async {
+  /// Yerel geliştirme adreslerini ayırır (Release ortamında uzak adresler HTTPS varsayılanı alır).
+  static bool isLocalHost(String host) {
+    final h = host.trim().toLowerCase();
+    return h == 'localhost' || h == '127.0.0.1' || h == '::1' || h == '10.0.2.2';
+  }
+
+  /// Kullanıcı protokol yazmadıysa yerel adreslere http://, uzak alan adlarına https:// ekler.
+  static String normalizeServerUrl(String url) {
     var cleanUrl = url.trim();
+    if (cleanUrl.isEmpty) return '';
     if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
-      cleanUrl = 'http://$cleanUrl';
+      final hostPart = cleanUrl.split('/').first.split(':').first;
+      final scheme = isLocalHost(hostPart) ? 'http' : 'https';
+      cleanUrl = '$scheme://$cleanUrl';
     }
-    // Sondaki slash'ı kaldır
-    if (cleanUrl.endsWith('/')) {
+    while (cleanUrl.endsWith('/')) {
       cleanUrl = cleanUrl.substring(0, cleanUrl.length - 1);
     }
+    return cleanUrl;
+  }
+
+  /// İki URI'nin aynı şema, alan adı ve porta sahip olup olmadığını kontrol eder.
+  static bool isSameOrigin(Uri a, Uri b) {
+    if (a.scheme.toLowerCase() != b.scheme.toLowerCase()) return false;
+    if (a.host.toLowerCase() != b.host.toLowerCase()) return false;
+    int effectivePort(Uri u) =>
+        u.hasPort ? u.port : (u.scheme.toLowerCase() == 'https' ? 443 : 80);
+    return effectivePort(a) == effectivePort(b);
+  }
+
+  /// Sunucu adresini günceller ve kaydeder
+  static Future<void> setBaseUrl(String url) async {
+    final cleanUrl = normalizeServerUrl(url);
+    if (cleanUrl.isEmpty) return;
     baseUrl = cleanUrl;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -171,6 +211,76 @@ class ServerApiService {
         geminiConfigured: false,
         message: 'Sunucuya bağlanılamadı (${e.toString()})',
       );
+    }
+  }
+
+  /// Hem sunucu erişimini (/health) hem de ekip erişim anahtarını (/api/auth/verify) doğrular.
+  static Future<ServerConnectionCheckResult> checkConnection({
+    String? testUrl,
+    String? testAccessKey,
+    http.Client? client,
+  }) async {
+    final target = normalizeServerUrl(testUrl ?? baseUrl);
+    final httpClient = client ?? http.Client();
+    final ownsClient = client == null;
+    try {
+      final healthRes = await httpClient
+          .get(Uri.parse('$target/health'))
+          .timeout(const Duration(seconds: 5));
+      if (healthRes.statusCode != 200) {
+        return ServerConnectionCheckResult(
+          isOnline: false,
+          authVerified: null,
+          geminiConfigured: false,
+          message: 'Sunucu yanıt kodu: ${healthRes.statusCode}',
+        );
+      }
+      var geminiConfigured = false;
+      try {
+        final data = jsonDecode(healthRes.body);
+        if (data is Map) geminiConfigured = data['geminiConfigured'] == true;
+      } catch (_) {}
+
+      final keyToTest = (testAccessKey ?? await getAccessKey()).trim();
+      final authRes = await httpClient
+          .get(
+            Uri.parse('$target/api/auth/verify'),
+            headers: authHeaders(keyToTest),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (authRes.statusCode == 200) {
+        return ServerConnectionCheckResult(
+          isOnline: true,
+          authVerified: true,
+          geminiConfigured: geminiConfigured,
+          message: 'Bağlantı ve erişim anahtarı doğrulandı: $target',
+        );
+      }
+      if (authRes.statusCode == 401) {
+        return ServerConnectionCheckResult(
+          isOnline: true,
+          authVerified: false,
+          geminiConfigured: geminiConfigured,
+          message:
+              'Sunucu açık ancak Ekip Erişim Anahtarı eksik veya hatalı (HTTP 401). Lütfen doğru anahtarı girin.',
+        );
+      }
+      return ServerConnectionCheckResult(
+        isOnline: true,
+        authVerified: null,
+        geminiConfigured: geminiConfigured,
+        message: 'Bağlantı başarılı: $target',
+      );
+    } catch (e) {
+      return ServerConnectionCheckResult(
+        isOnline: false,
+        authVerified: null,
+        geminiConfigured: false,
+        message:
+            'Sunucuya ulaşılamadı ($target). Sunucu adresini ve internet/Wi-Fi bağlantısını kontrol edin.',
+      );
+    } finally {
+      if (ownsClient) httpClient.close();
     }
   }
 
