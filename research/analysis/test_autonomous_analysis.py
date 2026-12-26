@@ -991,15 +991,19 @@ class TestObjectVerifier(unittest.TestCase):
             self.assertTrue(findings[3].metrics["object_verification"]["tool_verified"])
             self.assertTrue(findings[3].metrics["object_verification"]["paper_verified"])
 
-            # Yerel önbellek boşken internete çıkıp takılmamalı -> model_not_cached
+            # Yerel önbellek boşken internete çıkıp takılmamalı ve varsayılan C:\Norogelisim_GPU
+            # klasörüne sızmamalı -> model_not_cached (veya torch yoksa unavailable)
             empty_cache = os.path.join(td, "empty_hf")
             prev = os.environ.pop("GROUNDING_DINO_DIR", None)
+            prev_models = os.environ.pop("NOROGELISIM_MODELS", None)
             try:
                 res_nc = verify_objects_for_findings(src, [findings[1]], tr, hf_cache_dir=empty_cache)
                 self.assertIn(res_nc["status"], ("model_not_cached", "unavailable"))
             finally:
                 if prev is not None:
                     os.environ["GROUNDING_DINO_DIR"] = prev
+                if prev_models is not None:
+                    os.environ["NOROGELISIM_MODELS"] = prev_models
 
 
 class TestSelectiveHeadposeRecovery(unittest.TestCase):

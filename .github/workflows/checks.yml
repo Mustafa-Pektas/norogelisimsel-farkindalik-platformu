@@ -48,7 +48,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      # video_analizi kaynak dalının NumPy/SciPy sürümleri; model/GPU paketi yok.
-      - run: python -m pip install numpy==1.26.4 scipy==1.13.1
+      # video_analizi kaynak dalının NumPy/SciPy sürümleri + otonom analiz birim testleri
+      # için hafif CPU paketleri (PyTorch/GPU/model ağırlığı indirmez).
+      - run: python -m pip install "numpy==1.26.4" "scipy==1.13.1" "opencv-python-headless>=4.9.0,<5.0.0" "pillow>=10.0.0,<14.0.0" "av>=12.0.0,<17.0.0" "mediapipe>=0.10.14,<0.11.0"
       - run: python -B -m unittest test_label_agreement test_evaluate_recorded_run test_motion_candidates test_automatic_call test_pilot_time_relations
         working-directory: research/d01
+      - run: python -B -m unittest test_d01_trials test_d07
+        working-directory: headpose_benchmark
+      - run: python -B -m unittest research.analysis.test_autonomous_analysis

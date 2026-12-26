@@ -42,12 +42,19 @@ def _default_hf_cache_dir() -> Path:
     return repo_parent / "calisma" / "models" / "hf_cache"
 
 
-def _resolve_local_gdino_dir(model_name: str, hf_cache: Path) -> Optional[str]:
-    """Celil GROUNDING_DINO_DIR veya yerel HF snapshot klasöründe tamamlanmış ağırlık arar."""
-    for env_dir in (
-        os.environ.get("GROUNDING_DINO_DIR"),
-        os.path.join(os.environ.get("NOROGELISIM_MODELS", r"C:\Norogelisim_GPU\models"), "grounding_dino_tiny"),
-    ):
+def _resolve_local_gdino_dir(
+    model_name: str,
+    hf_cache: Path,
+    *,
+    use_default_fallback: bool = True,
+) -> Optional[str]:
+    """GROUNDING_DINO_DIR, (varsayılan kipte) NOROGELISIM_MODELS veya yerel HF snapshot klasöründe ağırlık arar."""
+    candidate_dirs = [os.environ.get("GROUNDING_DINO_DIR")]
+    if use_default_fallback:
+        candidate_dirs.append(
+            os.path.join(os.environ.get("NOROGELISIM_MODELS", r"C:\Norogelisim_GPU\models"), "grounding_dino_tiny")
+        )
+    for env_dir in candidate_dirs:
         if env_dir and Path(env_dir).is_dir():
             p = Path(env_dir)
             if (p / "model.safetensors").is_file() or (p / "pytorch_model.bin").is_file():
@@ -61,17 +68,30 @@ def _resolve_local_gdino_dir(model_name: str, hf_cache: Path) -> Optional[str]:
     return None
 
 
-def _load_gdino_model(model_name: str, device: str, hf_cache: Path, *, allow_download: bool = False):
+def _load_gdino_model(
+    model_name: str,
+    device: str,
+    hf_cache: Path,
+    *,
+    allow_download: bool = False,
+    use_default_fallback: bool = True,
+):
     key = f"{model_name}@{device}"
-    if key in _GDINO_SINGLETON:
+    if use_default_fallback and key in _GDINO_SINGLETON:
         return _GDINO_SINGLETON[key]
 
-    local_dir = _resolve_local_gdino_dir(model_name, hf_cache)
+    local_dir = _resolve_local_gdino_dir(
+        model_name,
+        hf_cache,
+        use_default_fallback=use_default_fallback,
+    )
     if local_dir is None and not allow_download:
         raise FileNotFoundError(
             "Grounding DINO ağırlıkları yerel önbellekte bulunamadı "
             "(indirmek için: python research/analysis/object_verifier.py --download)."
         )
+    if key in _GDINO_SINGLETON:
+        return _GDINO_SINGLETON[key]
 
     hf_cache.mkdir(parents=True, exist_ok=True)
     hub_dir = hf_cache / "hub"
@@ -276,7 +296,13 @@ def detect_scene_anchors(
 
     cache_path = Path(hf_cache_dir) if hf_cache_dir else _default_hf_cache_dir()
     try:
-        torch_mod, model, proc = _load_gdino_model(model_name, resolved_device, cache_path, allow_download=False)
+        torch_mod, model, proc = _load_gdino_model(
+            model_name,
+            resolved_device,
+            cache_path,
+            allow_download=False,
+            use_default_fallback=(hf_cache_dir is None),
+        )
     except Exception:
         return None
 
@@ -454,7 +480,13 @@ def verify_objects_for_findings(
 
         cache_path = Path(hf_cache_dir) if hf_cache_dir else _default_hf_cache_dir()
         try:
-            torch_mod, model, proc = _load_gdino_model(model_name, resolved_device, cache_path, allow_download=False)
+            torch_mod, model, proc = _load_gdino_model(
+                model_name,
+                resolved_device,
+                cache_path,
+                allow_download=False,
+                use_default_fallback=(hf_cache_dir is None),
+            )
         except FileNotFoundError as exc:
             return {"status": "model_not_cached", "reason": str(exc), "verified_cards": []}
         except Exception as exc:
