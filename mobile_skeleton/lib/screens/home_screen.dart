@@ -8,7 +8,7 @@ import 'video_analysis_screen.dart';
 import 'institutions_screen.dart';
 import 'synthetic_video_studio_screen.dart';
 import 'guided_video_screen.dart';
-import '../widgets/api_key_dialog.dart';
+import '../widgets/server_settings_dialog.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.studio = const SyntheticVideoStudioScreen()});
@@ -115,9 +115,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.key_outlined, size: 20),
-                    tooltip: 'Gemini API Anahtarı',
-                    onPressed: () => ApiKeyDialog.show(context),
+                    key: const ValueKey('home-server-settings'),
+                    icon: const Icon(Icons.dns_outlined, size: 20),
+                    tooltip: 'Sunucu Bağlantı Ayarları',
+                    onPressed: () => ServerSettingsDialog.show(context),
                   ),
                 ],
               )

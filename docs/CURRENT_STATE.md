@@ -1,4 +1,17 @@
-﻿# Güncel durum — 21 Kasım 2026
+﻿# Güncel durum — 26 Aralık 2026
+
+## Paket 1 teknik kararlılık, CI ve mobil arayüz temizliği — 26 Aralık
+
+- **Backend (`backend/autonomous_analysis_jobs.js`, `backend/test/awareness_decision.test.js`, `backend/Dockerfile`):** Paralel `npm test` sırasında ortak varsayılan `workRoot` klasörünün açılışta silinmesinden kaynaklanan yarış giderildi (`NODE_TEST_CONTEXT` altında açılış temizliği yalnız `ANALYSIS_SWEEP_ON_START=true` ile çalışır; testler izole geçici `ANALYSIS_WORK_ROOT` kullanır). Yarıda kesilen (`aborted`), yükleme hatası alan veya süre sınırından (`422`) reddedilen yüklemelerin UUID geçici klasörleri anında temizlenir. `Dockerfile` içine yalnızca Node senaryo/API katmanını kapsadığı ve otonom Python/FFmpeg analizi için `install_ubuntu.sh` kullanıldığı kapsam notu + `AUTONOMOUS_ANALYSIS_ENABLED=false` varsayılanı eklendi.
+- **Python analiz ve CI (`research/analysis/object_verifier.py`, `test_autonomous_analysis.py`, `requirements.txt`, `.github/workflows/checks.yml`):** Açık `hf_cache_dir` verildiğinde `_resolve_local_gdino_dir` / `_load_gdino_model` artık sabit `C:\Norogelisim_GPU\models` fallback'ine sızmaz (varsayılan üretim davranışı korunur). `requirements.txt` paketlerine mevcut doğrulanmış ortamla uyumlu majör üst sürüm sınırları eklendi. GitHub Actions `checks.yml` işine `headpose_benchmark` (`test_d01_trials`, `test_d07`) ve `research.analysis.test_autonomous_analysis` eklendi.
+- **Mobil (`mobile_skeleton/lib/services/server_api_service.dart`, `lib/widgets/server_settings_dialog.dart`, `lib/screens/home_screen.dart`, `lib/screens/video_analysis_screen.dart`):** Video yükleme öncesinde 350 MB istemci boyut kontrolü (`validateVideoUploadSize`) eklendi ve yükleme zaman aşımı 2 dakikadan 6 dakikaya çıkarıldı. `video_analysis_screen.dart` içindeki kullanılmayan eski `ONT-*` klinik demo listesi kaldırıldı; Ana Ekran ve Video Analizi üst çubuğundaki ayar eylemi ortak `ServerSettingsDialog` ile birleştirildi.
+- **Doğrulama (yalnız birim/servis ve statik analiz; gerçek cihaz, gerçek video, GPU veya canlı sunucu doğrulaması yapılmadı):**
+  - Backend: `npm test` iki ardışık koşuda **283/283 geçti** (8 atlandı, 0 hata).
+  - Python: `research.analysis.test_autonomous_analysis` **71/71**, `headpose_benchmark` **11/11**, `research/d01` CI seti **54/54** geçti.
+  - Mobil: `flutter analyze --no-pub` temiz (0 uyarı/hata); `flutter test --no-pub` **517/517** geçti.
+- **Kalan işler (ayrı görev kapsamı):** Gerçek cihaz/görülmemiş ev videoları üzerinde kör insan etiketleriyle nicel doğruluk raporu. Push veya canlı dağıtım yapılmadı.
+
+---
 
 ## API / worker ara ilerleme düzeltmesi — 21 Kasım
 

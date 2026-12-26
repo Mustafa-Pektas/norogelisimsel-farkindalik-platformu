@@ -10,7 +10,7 @@ import '../models/models.dart';
 import '../widgets/floating_video_controls.dart';
 import '../widgets/expandable_finding_card.dart';
 import '../widgets/fullscreen_video_screen.dart';
-import '../widgets/api_key_dialog.dart';
+import '../widgets/server_settings_dialog.dart';
 import '../widgets/finding_notification_pill.dart';
 import '../services/server_api_service.dart';
 import '../services/d01_pilot_service.dart';
@@ -53,7 +53,8 @@ class VideoAnalysisScreen extends StatefulWidget {
 
 class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     with WidgetsBindingObserver {
-  final int _selectedCaseIndex = 0; // 0: Deniz Senaryosu
+  static const String _defaultSampleVideoAsset =
+      'assets/videos/d01_name_turning/20261024200425.mp4';
   VideoPlayerController? _controller;
   bool _isAnalyzing = false;
   BehaviorFinding? _activeFinding;
@@ -118,185 +119,6 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       _startHideControlsTimer();
     }
   }
-
-  List<Map<String, dynamic>> get _clinicalCases => [
-    {
-      'title': 'Deniz — Doğal Gözlem Kaydı',
-      'videoAsset': 'assets/videos/d01_name_turning/20261024200425.mp4',
-      'level': AwarenessLevel.yellow,
-      'summary': 'Video kaydında çocuğun ilk bölümlerde isme yönelim ve sosyal gülümsemesi tipik normlarda izlenirken; 65. saniyede kısa süreli göz teması (takip) ve 88. saniyede tekrarlayıcı motor hareket (risk) bulguları saptanmıştır. Gelişimsel göstergeler zaman çizelgesine işlenmiştir.',
-      'findings': [
-        const BehaviorFinding(
-          code: 'ONT-01',
-          name: 'İsme Tepki',
-          detected: true,
-          latencySec: 1.8,
-          evidenceTimeframe: '00:05 – 00:09',
-          level: AwarenessLevel.green,
-          explanation: 'Seslenme sonrasında baş ses yönüne dönmüş ve göz teması kurulmuştur.',
-        ),
-        const BehaviorFinding(
-          code: 'ONT-06',
-          name: 'Sosyal Gülümseme',
-          detected: true,
-          latencySec: 1.0,
-          evidenceTimeframe: '00:18 – 00:22',
-          level: AwarenessLevel.green,
-          explanation: 'Göz teması ile eş zamanlı tebessüm ve olumlu duygulanım paylaşımı gerçekleşmiştir.',
-        ),
-        const BehaviorFinding(
-          code: 'ONT-02',
-          name: 'Ortak Dikkate Yanıt',
-          detected: true,
-          latencySec: 2.1,
-          evidenceTimeframe: '00:42 – 00:46',
-          level: AwarenessLevel.green,
-          explanation: 'İşaret edilen nesneye bakış yönlendirilmiş ve odaklanma sağlanmıştır.',
-        ),
-        const BehaviorFinding(
-          code: 'ONT-03',
-          name: 'Kısa Süreli Göz Teması',
-          detected: true,
-          latencySec: 3.1,
-          evidenceTimeframe: '01:05 – 01:10',
-          level: AwarenessLevel.yellow,
-          explanation: 'Klinisyenin yeni yönergesinde göz teması 0.9 sn ile sınırlı kalmış, bakış hızla çevredeki nesnelere kaymıştır (Takip önerilir).',
-        ),
-        const BehaviorFinding(
-          code: 'ONT-12',
-          name: 'Tekrarlayıcı Motor Hareket',
-          detected: true,
-          latencySec: null,
-          evidenceTimeframe: '01:28 – 01:33',
-          level: AwarenessLevel.red,
-          explanation: 'Oyun esnasında parmak uçlarında ritmik hareket ve nesneyi kendi ekseninde stereotipik döndürme saptanmıştır.',
-        ),
-      ],
-      'bookmarks': [
-        {'timeSec': 5, 'label': '00:05 İsme Tepki', 'color': Color(0xFF10B981)},
-        {'timeSec': 18, 'label': '00:18 Gülümseme', 'color': Color(0xFF10B981)},
-        {
-          'timeSec': 42,
-          'label': '00:42 Ortak Dikkat',
-          'color': Color(0xFF10B981),
-        },
-        {
-          'timeSec': 65,
-          'label': '01:05 Göz Teması',
-          'color': Color(0xFFF59E0B),
-        },
-        {
-          'timeSec': 88,
-          'label': '01:28 Motor Örüntü',
-          'color': Color(0xFFEF4444),
-        },
-      ],
-    },
-    {
-      'title': 'Gecikmeli Tepki / Takip Gerektiren Vaka',
-      'videoAsset': 'assets/videos/d01_name_turning/20261024200833.mp4',
-      'level': AwarenessLevel.yellow,
-      'summary': 'Yapılan analizde, çocuğun 1. seslenişte tepki vermediği, 2. sesleniş sonrasında gecikmeyle kısa süreli göz teması kurduğu gözlenmiştir. Nesne odaklanması yüksek seyretmektedir; gelişimsel periyodik takip önerilir.',
-      'findings': [
-        const BehaviorFinding(
-          code: 'ONT-01',
-          name: 'Gecikmeli İsme Tepki',
-          detected: true,
-          latencySec: 3.2,
-          evidenceTimeframe: '00:03 – 00:07',
-          level: AwarenessLevel.yellow,
-          explanation: '1. seslenişe yanıtsızlık, 2. seslenişte 3.2 sn gecikmeli ve zayıf (28° açı) baş dönüşü.',
-        ),
-        const BehaviorFinding(
-          code: 'ONT-03',
-          name: 'Kısa Süreli Göz Teması',
-          detected: true,
-          latencySec: 2.8,
-          evidenceTimeframe: '00:12 – 00:15',
-          level: AwarenessLevel.yellow,
-          explanation: 'Klinisyenle kurulan göz teması 0.8 sn sürmüş, bakış hızla yerdeki bloklara kaymıştır.',
-        ),
-        const BehaviorFinding(
-          code: 'ONT-04',
-          name: 'Nesneye Aşırı Odaklanma',
-          detected: true,
-          latencySec: null,
-          evidenceTimeframe: '00:22 – 00:30',
-          level: AwarenessLevel.yellow,
-          explanation: 'Sosyal etkileşim yerine oyuncağın tekerlek mekanizmasına uzun süreli odaklanma.',
-        ),
-      ],
-      'bookmarks': [
-        {
-          'timeSec': 3,
-          'label': '00:03 Gecikmeli İsim',
-          'color': Color(0xFFF59E0B),
-        },
-        {
-          'timeSec': 12,
-          'label': '00:12 Kısa Bakış',
-          'color': Color(0xFFF59E0B),
-        },
-        {
-          'timeSec': 22,
-          'label': '00:22 Nesne Odağı',
-          'color': Color(0xFFF59E0B),
-        },
-      ],
-    },
-    {
-      'title': 'Atipik Tepki / İnceleme Gerektiren Vaka',
-      'videoAsset': 'assets/videos/d01_name_turning/20261024201633.mp4',
-      'level': AwarenessLevel.red,
-      'summary': 'Yapılan analizde, 3 kez tekrarlanan işitsel uyarana karşın baş çevirme veya göz teması gerçekleşmemiştir (Δt > 5.0 sn). Aynı zamanda tekrarlayıcı nesne döndürme ve ortak dikkat başlatmama bulguları saptanmıştır. Çocuk Ruh Sağlığı uzmanı değerlendirmesi tavsiye edilir.',
-      'findings': [
-        const BehaviorFinding(
-          code: 'ONT-01',
-          name: 'İsme Tepkisizlik (Tepki Yok)',
-          detected: false,
-          latencySec: 5.5,
-          evidenceTimeframe: '00:02 – 00:08',
-          level: AwarenessLevel.red,
-          explanation: '3 kez yüksek sesli uyaran verilmesine rağmen baş açısı değişmemiştir (ΔYaw < 8°).',
-        ),
-        const BehaviorFinding(
-          code: 'ONT-04',
-          name: 'Tekrarlayıcı Tekerlek Çevirme',
-          detected: true,
-          latencySec: null,
-          evidenceTimeframe: '00:10 – 00:25',
-          level: AwarenessLevel.red,
-          explanation: 'Araba tekerleğini parmak ucuyla sürekli döndürme ve stereotipik hareket örüntüsü saptandı.',
-        ),
-        const BehaviorFinding(
-          code: 'ONT-02',
-          name: 'Ortak Dikkate Katılmama (IJA/RJA)',
-          detected: false,
-          latencySec: null,
-          evidenceTimeframe: '00:26 – 00:35',
-          level: AwarenessLevel.red,
-          explanation: 'Klinisyenin işaret ettiği nesneye bakış yönlendirilmemiş, sosyal paylaşım oluşmamıştır.',
-        ),
-      ],
-      'bookmarks': [
-        {
-          'timeSec': 2,
-          'label': '00:02 Tepkisizlik',
-          'color': Color(0xFFEF4444),
-        },
-        {
-          'timeSec': 10,
-          'label': '00:10 Tekerlek Çevirme',
-          'color': Color(0xFFEF4444),
-        },
-        {
-          'timeSec': 26,
-          'label': '00:26 Ortak Dikkat Yok',
-          'color': Color(0xFFEF4444),
-        },
-      ],
-    },
-  ];
 
   @override
   void initState() {
@@ -502,10 +324,8 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
 
   Future<void> _loadVideoForCurrentCase() async {
     final request = ++_selectionRequest;
-    final currentCase = _clinicalCases[_selectedCaseIndex];
-    final assetPath = currentCase['videoAsset'] as String;
     await _openCandidate(
-      VideoPlayerController.asset(assetPath),
+      VideoPlayerController.asset(_defaultSampleVideoAsset),
       request,
       custom: false,
     );
@@ -1099,152 +919,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     }
   }
 
-  Future<void> _showServerSettingsDialog() async {
-    final currentUrl = await ServerApiService.getBaseUrl();
-    final currentKey = await ServerApiService.getAccessKey();
-    if (!mounted) return;
-    final urlController = TextEditingController(text: currentUrl);
-    final keyController = TextEditingController(text: currentKey);
-    String? testMessage;
-    bool? testOk;
-    bool testing = false;
-    bool obscureKey = true;
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.dns_outlined, size: 20, color: Color(0xFF0F172A)),
-              SizedBox(width: 8),
-              Text('Sunucu Bağlantı Ayarları', style: TextStyle(fontSize: 16)),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Analiz sunucusunun adresini (HTTPS alan adı veya yerel Wi-Fi IP) ve uzak sunucu kullanıyorsanız erişim anahtarını girin:',
-                style: TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: urlController,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
-                decoration: const InputDecoration(
-                  labelText: 'Sunucu Adresi',
-                  hintText: 'https://sunucu.ornek.com',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: keyController,
-                obscureText: obscureKey,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  labelText: 'Ekip Erişim Anahtarı (opsiyonel)',
-                  hintText: 'Uzak sunucuda gerekliyse girin',
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      obscureKey ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                      size: 18,
-                    ),
-                    onPressed: () => setDialogState(() => obscureKey = !obscureKey),
-                  ),
-                ),
-              ),
-              if (testMessage != null) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: testOk == true
-                        ? const Color(0xFFECFDF5)
-                        : const Color(0xFFFEF2F2),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: testOk == true
-                          ? const Color(0xFF10B981)
-                          : const Color(0xFFEF4444),
-                    ),
-                  ),
-                  child: Text(
-                    testMessage!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: testOk == true
-                          ? const Color(0xFF065F46)
-                          : const Color(0xFF991B1B),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: testing
-                  ? null
-                  : () async {
-                      final candidate = ServerApiService.normalizeServerUrl(
-                        urlController.text,
-                      );
-                      if (candidate.isEmpty) return;
-                      setDialogState(() {
-                        testing = true;
-                        testMessage = null;
-                      });
-                      final status = await ServerApiService.checkConnection(
-                        testUrl: candidate,
-                        testAccessKey: keyController.text.trim(),
-                      );
-                      if (!ctx.mounted) return;
-                      setDialogState(() {
-                        testing = false;
-                        testOk = status.isFullyReady;
-                        testMessage = status.message;
-                      });
-                    },
-              child: Text(testing ? 'Test ediliyor...' : 'Test Et'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Kapat'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final text = urlController.text.trim();
-                if (text.isEmpty) return;
-                await ServerApiService.setBaseUrl(text);
-                await ServerApiService.setAccessKey(keyController.text.trim());
-                if (!dialogCtx.mounted) return;
-                Navigator.of(dialogCtx).pop();
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Sunucu ayarları kaydedildi: ${ServerApiService.baseUrl}',
-                    ),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
-              child: const Text('Kaydet'),
-            ),
-          ],
-        ),
-      ),
-    );
-    urlController.dispose();
-    keyController.dispose();
-  }
+  Future<void> _showServerSettingsDialog() => ServerSettingsDialog.show(context);
 
   void _openFullscreen() {
     if (_openingVideo ||
@@ -1394,19 +1069,13 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
-          if (!widget.experimentalD01) ...[
+          if (!widget.experimentalD01)
             IconButton(
               key: const ValueKey('video-analysis-server-settings'),
-              tooltip: 'Sunucu Adresi',
+              tooltip: 'Sunucu Bağlantı Ayarları',
               icon: const Icon(Icons.dns_outlined, size: 20),
               onPressed: _showServerSettingsDialog,
             ),
-            IconButton(
-              tooltip: 'Gemini API Anahtarı',
-              icon: const Icon(Icons.key_outlined, size: 20),
-              onPressed: () => ApiKeyDialog.show(context),
-            ),
-          ],
         ],
       ),
       body: SingleChildScrollView(

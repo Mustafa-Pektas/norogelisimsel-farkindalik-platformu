@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neuro_awareness_app/main.dart';
 import 'package:neuro_awareness_app/models/models.dart';
 import 'package:neuro_awareness_app/screens/institutions_screen.dart';
@@ -8,6 +9,10 @@ import 'package:neuro_awareness_app/theme/app_theme.dart';
 import 'package:neuro_awareness_app/widgets/expandable_finding_card.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
   testWidgets('Ana Panel güncel D01–D10 metinlerini gösterir ve eski D01 GPU / Klinik senaryo metinlerini taşımaz', (tester) async {
     await tester.pumpWidget(const NeuroAwarenessApp());
     await tester.pumpAndSettle();
@@ -19,6 +24,15 @@ void main() {
     expect(find.text('D01 GPU Analizi'), findsNothing);
     expect(find.textContaining('Klinik senaryo'), findsNothing);
     expect(find.byKey(const ValueKey('home-open-video-archive')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-server-settings')), findsOneWidget);
+    expect(find.byTooltip('Gemini API Anahtarı'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('home-server-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sunucu Bağlantı Ayarları'), findsOneWidget);
+    expect(find.text('Ekip Erişim Anahtarı (opsiyonel)'), findsOneWidget);
+    await tester.tap(find.text('Kapat'));
+    await tester.pumpAndSettle();
   });
 
   for (final viewport in [

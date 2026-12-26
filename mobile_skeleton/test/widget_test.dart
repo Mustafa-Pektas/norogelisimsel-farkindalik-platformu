@@ -463,8 +463,10 @@ void main() {
   testWidgets('Ana panel girişleri bugünkü işlevleri anlatır; video adı sekmeyle tutarlıdır', (tester) async {
     await mount(tester);
     expect(find.text('Nörogelişimsel Farkındalık Platformu'), findsOneWidget);
-    expect(find.byTooltip('Gemini API Anahtarı'), findsOneWidget);
-    expect(find.byIcon(Icons.key_outlined), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-server-settings')), findsOneWidget);
+    expect(find.byTooltip('Sunucu Bağlantı Ayarları'), findsOneWidget);
+    expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
+    expect(find.byTooltip('Gemini API Anahtarı'), findsNothing);
     expect(dashboardEntry('Video Analizi'), findsOneWidget);
     expect(destination('Video Analizi'), findsOneWidget);
     expect(find.text('Gözlem videosunu yükleyin ve otomatik analiz edin.'), findsOneWidget);
@@ -490,7 +492,9 @@ void main() {
       expectTab(tester, entry.index);
       if (entry.index == 1) {
         expect(find.widgetWithText(AppBar, 'Video Analizi'), findsOneWidget);
-        expect(find.byTooltip('Gemini API Anahtarı'), findsOneWidget);
+        expect(find.byKey(const ValueKey('video-analysis-server-settings')), findsOneWidget);
+        expect(find.byTooltip('Sunucu Bağlantı Ayarları'), findsOneWidget);
+        expect(find.byTooltip('Gemini API Anahtarı'), findsNothing);
         expect(find.text('Video seç'), findsOneWidget);
         expect(find.byKey(const ValueKey('video-analysis-example-notice')), findsOneWidget);
         expect(tester.widget<ElevatedButton>(find.widgetWithText(

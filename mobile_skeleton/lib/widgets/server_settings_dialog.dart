@@ -1,0 +1,192 @@
+import 'package:flutter/material.dart';
+
+import '../services/server_api_service.dart';
+
+class ServerSettingsDialog {
+  static Future<void> show(BuildContext context) async {
+    final currentUrl = await ServerApiService.getBaseUrl();
+    final currentKey = await ServerApiService.getAccessKey();
+    if (!context.mounted) return;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ServerSettingsDialogContent(
+        initialUrl: currentUrl,
+        initialKey: currentKey,
+      ),
+    );
+
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Sunucu ayarları kaydedildi: ${ServerApiService.baseUrl}',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+}
+
+class _ServerSettingsDialogContent extends StatefulWidget {
+  final String initialUrl;
+  final String initialKey;
+
+  const _ServerSettingsDialogContent({
+    required this.initialUrl,
+    required this.initialKey,
+  });
+
+  @override
+  State<_ServerSettingsDialogContent> createState() =>
+      _ServerSettingsDialogContentState();
+}
+
+class _ServerSettingsDialogContentState
+    extends State<_ServerSettingsDialogContent> {
+  late final TextEditingController _urlController;
+  late final TextEditingController _keyController;
+  String? _testMessage;
+  bool? _testOk;
+  bool _testing = false;
+  bool _obscureKey = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _urlController = TextEditingController(text: widget.initialUrl);
+    _keyController = TextEditingController(text: widget.initialKey);
+  }
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    _keyController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _testConnection() async {
+    final candidate = ServerApiService.normalizeServerUrl(_urlController.text);
+    if (candidate.isEmpty) return;
+    setState(() {
+      _testing = true;
+      _testMessage = null;
+    });
+    final status = await ServerApiService.checkConnection(
+      testUrl: candidate,
+      testAccessKey: _keyController.text.trim(),
+    );
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      _testOk = status.isFullyReady;
+      _testMessage = status.message;
+    });
+  }
+
+  Future<void> _save() async {
+    final text = _urlController.text.trim();
+    if (text.isEmpty) return;
+    await ServerApiService.setBaseUrl(text);
+    await ServerApiService.setAccessKey(_keyController.text.trim());
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.dns_outlined, size: 20, color: Color(0xFF0F172A)),
+          SizedBox(width: 8),
+          Text('Sunucu Bağlantı Ayarları', style: TextStyle(fontSize: 16)),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Analiz sunucusunun adresini (HTTPS alan adı veya yerel Wi-Fi IP) ve uzak sunucu kullanıyorsanız erişim anahtarını girin:',
+            style: TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _urlController,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: 'Sunucu Adresi',
+              hintText: 'https://sunucu.ornek.com',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _keyController,
+            obscureText: _obscureKey,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: 'Ekip Erişim Anahtarı (opsiyonel)',
+              hintText: 'Uzak sunucuda gerekliyse girin',
+              border: const OutlineInputBorder(),
+              isDense: true,
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscureKey
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  size: 18,
+                ),
+                onPressed: () => setState(() => _obscureKey = !_obscureKey),
+              ),
+            ),
+          ),
+          if (_testMessage != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: _testOk == true
+                    ? const Color(0xFFECFDF5)
+                    : const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: _testOk == true
+                      ? const Color(0xFF10B981)
+                      : const Color(0xFFEF4444),
+                ),
+              ),
+              child: Text(
+                _testMessage!,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _testOk == true
+                      ? const Color(0xFF065F46)
+                      : const Color(0xFF991B1B),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _testing ? null : _testConnection,
+          child: Text(_testing ? 'Test ediliyor...' : 'Test Et'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Kapat'),
+        ),
+        FilledButton(
+          onPressed: _save,
+          child: const Text('Kaydet'),
+        ),
+      ],
+    );
+  }
+}

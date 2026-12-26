@@ -143,4 +143,16 @@ void main() {
       contains('HTTP 502'),
     );
   });
+
+  test('validateVideoUploadSize enforces 350 MB limit and uploadTimeout supports large videos', () {
+    expect(ServerApiService.validateVideoUploadSize(0), isNotNull);
+    expect(ServerApiService.validateVideoUploadSize(-1), isNotNull);
+    expect(ServerApiService.validateVideoUploadSize(120 * 1024 * 1024), isNull);
+    expect(ServerApiService.validateVideoUploadSize(ServerApiService.maxUploadVideoBytes), isNull);
+    expect(
+      ServerApiService.validateVideoUploadSize(ServerApiService.maxUploadVideoBytes + 1),
+      contains('350 MB'),
+    );
+    expect(ServerApiService.uploadTimeout, greaterThanOrEqualTo(const Duration(minutes: 5)));
+  });
 }

@@ -365,6 +365,24 @@ class ServerApiService {
     }
   }
 
+  /// Sunucudaki 350 MB (350 MiB) yükleme sınırı ile hizalı istemci ön kontrolü.
+  static const int maxUploadVideoBytes = 350 * 1024 * 1024;
+
+  /// Büyük 1080p videoların (200–350 MB) mobil/Wi-Fi bağlantıda kesilmeden yüklenmesi için zaman aşımı.
+  static const Duration uploadTimeout = Duration(minutes: 6);
+
+  /// Yükleme başlamadan önce video dosya boyutunu doğrular; uygunsa `null` döner.
+  static String? validateVideoUploadSize(int fileBytes) {
+    if (fileBytes <= 0) {
+      return 'Seçilen video dosyası boş görünüyor.';
+    }
+    if (fileBytes > maxUploadVideoBytes) {
+      final sizeMb = (fileBytes / (1024 * 1024)).toStringAsFixed(0);
+      return 'Video dosyası çok büyük ($sizeMb MB). En fazla 350 MB boyutunda gözlem videoları yüklenebilir.';
+    }
+    return null;
+  }
+
   /// Seçilen 2-3 dk videoyu elle yüz/zaman seçimi olmadan otonom analiz hattına
   /// (/api/analysis/jobs) gönderir, iş tamamlanana kadar izler ve WP5
   /// (yeşil/sarı/kırmızı farkındalık göstergesi + zaman damgalı bulgular) sonucunu döndürür.
@@ -376,7 +394,14 @@ class ServerApiService {
     bool Function()? isCancelled,
     Duration pollInterval = const Duration(seconds: 2),
     Duration maxWait = const Duration(minutes: 10),
+    Duration uploadTimeout = ServerApiService.uploadTimeout,
   }) async {
+    final fileBytes = await videoFile.length();
+    final sizeError = validateVideoUploadSize(fileBytes);
+    if (sizeError != null) {
+      throw Exception(sizeError);
+    }
+
     final activeBaseUrl = await getBaseUrl();
     final activeAccessKey = await getAccessKey();
     final headers = authHeaders(activeAccessKey);
@@ -405,7 +430,7 @@ class ServerApiService {
     );
 
     onStage?.call('uploading');
-    final streamedResponse = await request.send().timeout(const Duration(minutes: 2));
+    final streamedResponse = await request.send().timeout(uploadTimeout);
     final createResponse = await http.Response.fromStream(streamedResponse);
 
     if (createResponse.statusCode != 202 && createResponse.statusCode != 200) {
