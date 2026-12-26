@@ -30,9 +30,9 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 
-echo "=== [1/7] Sistem paketleri (git, curl, nano, zstd, ffmpeg, python3, OpenCV/MediaPipe lib, ufw) kuruluyor ==="
+echo "=== [1/7] Sistem paketleri (git, curl, nano, zstd, ffmpeg, font, python3, OpenCV/MediaPipe lib, ufw) kuruluyor ==="
 apt-get update
-apt-get install -y ca-certificates curl git gnupg nano zstd openssl ffmpeg python3 python3-venv python3-pip ufw libgl1
+apt-get install -y ca-certificates curl git gnupg nano zstd openssl ffmpeg fonts-dejavu-core python3 python3-venv python3-pip ufw libgl1
 apt-get install -y libglib2.0-0t64 || apt-get install -y libglib2.0-0 || true
 
 echo "=== [2/7] Node.js 24 LTS kuruluyor ==="

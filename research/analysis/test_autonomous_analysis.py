@@ -1238,7 +1238,13 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
                 def transcribe(self, *args, **kwargs):
                     raise ValueError("No audio stream found in container")
 
-            with patch("faster_whisper.WhisperModel", _RaisingWhisper):
+            import sys, types
+            fw_mod = types.ModuleType("faster_whisper")
+            fw_mod.WhisperModel = _RaisingWhisper
+            fw_audio = types.ModuleType("faster_whisper.audio")
+            fw_audio.decode_audio = lambda *a, **kw: (_ for _ in ()).throw(ValueError("No audio stream found in container"))
+            fw_mod.audio = fw_audio
+            with patch.dict(sys.modules, {"faster_whisper": fw_mod, "faster_whisper.audio": fw_audio}):
                 res = extract_speech_events(silent_mp4, fake_model_dir, device="cuda")
             self.assertEqual(res["status"], "no_audio")
             self.assertEqual(res["words"], [])
@@ -1900,10 +1906,15 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
             with open(dummy_vid, "wb") as f:
                 f.write(b"dummy")
 
+            import sys, types
+            fw_mod = types.ModuleType("faster_whisper")
+            fw_mod.WhisperModel = _FakeWhisper
+            fw_audio = types.ModuleType("faster_whisper.audio")
+            fw_mod.audio = fw_audio
+
             audible_pcm = np.sin(2.0 * np.pi * 240.0 * np.arange(16000 * 5) / 16000.0).astype(np.float32) * 0.15
-            with patch("faster_whisper.WhisperModel", _FakeWhisper), patch(
-                "faster_whisper.audio.decode_audio", return_value=audible_pcm
-            ):
+            fw_audio.decode_audio = lambda *a, **kw: audible_pcm
+            with patch.dict(sys.modules, {"faster_whisper": fw_mod, "faster_whisper.audio": fw_audio}):
                 res_en = extract_speech_events(dummy_vid, fake_model, duration_s=10.0, device="cpu", refine_onsets=False)
             self.assertEqual(res_en["status"], "ok")
             self.assertEqual(res_en["language"], "en")
@@ -1913,9 +1924,8 @@ class TestMicroscopicAuditFixes(unittest.TestCase):
 
             calls.clear()
             silent_pcm = np.zeros(16000 * 5, dtype=np.float32)
-            with patch("faster_whisper.WhisperModel", _FakeWhisper), patch(
-                "faster_whisper.audio.decode_audio", return_value=silent_pcm
-            ):
+            fw_audio.decode_audio = lambda *a, **kw: silent_pcm
+            with patch.dict(sys.modules, {"faster_whisper": fw_mod, "faster_whisper.audio": fw_audio}):
                 res_silent = extract_speech_events(dummy_vid, fake_model, duration_s=10.0, device="cpu", refine_onsets=False)
             self.assertEqual(res_silent["status"], "ok")
             self.assertEqual(res_silent["words"], [])
