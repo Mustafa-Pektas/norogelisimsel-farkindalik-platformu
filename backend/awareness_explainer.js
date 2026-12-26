@@ -10,7 +10,7 @@
 
 // Türkçe karakterlerde JS ASCII `\b` sınır hatasına düşmemek için doğrudan Unicode uyumlu desen
 const FORBIDDEN_DIAGNOSTIC_RE =
-  /(otizm\s+vard[ıi]r|otizm\s+yoktur|otizmli|otistik|otizm\s+(?:teşhis|teshis|tan[ıi]|risk|belirti|şüphe|suphe|olas[ıi]l[ıi]|spektrum|bozuklu)|kesin\s+tan[ıi]|teşhis\s+kon|teshis\s+kon|tan[ıi]s[ıi]\s+kon)/i;
+  /(otizm\s+vard[ıi]r|otizm\s+yoktur|otizmli|otistik|otizm\s+(?:teşhis|teshis|tan[ıi]|risk|belirti|şüphe|suphe|olas[ıi]l[ıi]|spektrum|bozuklu)|kesin\s+tan[ıi]|teşhis\s+kon|teshis\s+kon|tan[ıi]s[ıi]\s+kon|m-?chat|ados-?2|(?:%\s*\d+|\d+\s*%)\s*(?:risk|olas[ıi]l[ıi]|ihtimal|otizm|gelişimsel\s+risk)|(?:risk|olas[ıi]l[ıi]k)\s*(?:oran[ıi]|skoru|puan[ıi])\s*[:=]?\s*%?\d+)/i;
 
 const ALLOWED_DISCLAIMER_CLAUSE_RE =
   /["“']?otizm\s+vard[ıi]r["”']?\s*(?:ya\s+da|veya)\s*["“']?otizm\s+yoktur["”']?\s*anlam[ıi]na\s+gelmez/gi;

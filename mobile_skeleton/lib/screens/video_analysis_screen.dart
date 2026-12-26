@@ -773,6 +773,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
   Future<void> _switchVideoMode(bool showAnnotated) async {
     if (!_isCustomVideo ||
         !_customAnalysisDone ||
+        _isAnalyzing ||
         showAnnotated == _showAnnotatedVideo ||
         _switchingVideoSource) {
       return;
@@ -900,6 +901,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       );
       return;
     }
+    if (_switchingVideoSource) {
+      return;
+    }
     final request = ++_analysisRequest;
     _cancelActiveServerJob();
     setState(() {
@@ -913,6 +917,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
           'connecting' => 'Sunucu bağlantısı doğrulanıyor...',
           'uploading' => 'Video sunucuya yükleniyor...',
           'queued' => 'Analiz sıraya alındı...',
+          'reconnecting' => 'Bağlantı yenileniyor, analiz sunucuda sürüyor...',
           'analyzing_video' =>
             'Otonom yüz, ses, bakış (PaGE) ve davranış analizi yapılıyor...',
           'evaluating_wp5' =>
@@ -1084,6 +1089,13 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
           duration: const Duration(seconds: 6),
         ),
       );
+    } finally {
+      if (mounted && request == _analysisRequest && _isAnalyzing) {
+        setState(() {
+          _isAnalyzing = false;
+          _analysisStage = '';
+        });
+      }
     }
   }
 

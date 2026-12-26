@@ -78,11 +78,11 @@ flutter build apk --release \
 ## Doğrulama ve Test Durumu
 
 GitHub Actions CI (`Project checks`), her push işleminde üç ayrı işi otomatik çalıştırır:
-- **`backend`**: Node.js birim ve entegrasyon test paketi (`node --test test/*.test.js` — **289+ test**)
+- **`backend`**: Node.js birim ve entegrasyon test paketi (`node --test test/*.test.js` — **291 test**)
 - **`analysis-evaluation`**: D01 etiket uyumu, hareket adayı, seslenme ve zaman ilişkileri değerlendirme testleri (`research/d01`)
-- **`mobile`**: Flutter statik analiz (`flutter analyze --no-pub`) + widget/birim testleri (**510+ test**)
+- **`mobile`**: Flutter statik analiz (`flutter analyze --no-pub`) + widget/birim testleri (**511 test**)
 
-Ayrıca tam Python otonom analiz test paketi (`research/analysis/test_autonomous_analysis.py` — **69 test**) yerel/sunucu Python ortamında `python -m unittest research.analysis.test_autonomous_analysis` ile doğrulanır.
+Ayrıca tam Python otonom analiz test paketi (`research/analysis/test_autonomous_analysis.py` — **71 test**) yerel/sunucu Python ortamında `python -m unittest research.analysis.test_autonomous_analysis` ile doğrulanır.
 
 ---
 

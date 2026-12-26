@@ -1944,6 +1944,46 @@ class TestAnalyzeVideoCliValidation(unittest.TestCase):
             self.assertEqual(payload["validation"]["valid"], False)
             self.assertEqual(payload["validation"]["code"], "unreadable_video")
 
+    def test_d01_truncated_observation_window_returns_not_assessable_not_red(self):
+        # 4.5 sn'lik kayıtta 3.0-3.4 sn arası seslenme -> kalan 1.1 sn < 5.0 sn -> kesin not_observed (Kırmızı) verilemez
+        obs = [
+            FaceObservation(i * 6, i * 0.25, (0.35, 0.40, 0.45, 0.52), 55.0, yaw_deg=0.0, pitch_deg=0.0)
+            for i in range(18)
+        ]
+        adult_obs = [
+            FaceObservation(i * 6, i * 0.25, (0.70, 0.35, 0.80, 0.48), 55.0, yaw_deg=0.0, pitch_deg=0.0)
+            for i in range(18)
+        ]
+        child = PersonTrack("child", "child", (0.35, 0.40, 0.45, 0.52), obs, 18)
+        adult = PersonTrack("adult_1", "adult", (0.70, 0.35, 0.80, 0.48), adult_obs, 18)
+        tr = SceneTrackingResult("ok", "test", 854, 480, 24.0, 4.5, 4.0, 18, child, [adult], [child, adult])
+        finding = evaluate_d01(tr, [SpeechStimulus("D01", 3.0, 3.4, "Deniz", 0.94)])
+        self.assertIsNotNone(finding)
+        self.assertEqual(finding.status, STATUS_NOT_ASSESSABLE)
+
+    def test_d04_duplicate_frame_indices_do_not_count_as_two_evidence_frames(self):
+        from research.analysis.d04_vlm import interpret_d04_vlm_response
+
+        dup = interpret_d04_vlm_response(
+            {
+                "visible_objects": ["baby doll", "toy cup"],
+                "held_object": "toy cup",
+                "interaction_type": "pretend_feeding",
+                "target": "doll_mouth",
+                "confidence": 0.90,
+                "evidence_frame_indices": [1, 1],
+                "reason_tr": "Tekrarlı kare indeksi.",
+            },
+            frame_times_s=[10.0, 11.0, 12.0, 13.0],
+            window_start_s=10.0,
+            window_end_s=14.0,
+            trigger="focused_play_motion",
+            vlm_model="qwen2.5vl:3b",
+        )
+        self.assertIsNotNone(dup)
+        self.assertEqual(dup["status"], "uncertain")
+        self.assertEqual(len(dup["metrics"]["evidence_frames_s"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

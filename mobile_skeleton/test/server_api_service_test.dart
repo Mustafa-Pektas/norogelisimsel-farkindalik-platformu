@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:neuro_awareness_app/models/scenarios_data.dart';
 import 'package:neuro_awareness_app/services/server_api_service.dart';
 
 void main() {
@@ -82,6 +83,38 @@ void main() {
     expect(validKeyRes.isOnline, isTrue);
     expect(validKeyRes.authVerified, isTrue);
     expect(validKeyRes.isFullyReady, isTrue);
+
+    final legacyMock = MockClient((req) async {
+      if (req.url.path == '/health') {
+        return http.Response(jsonEncode({'status': 'online'}), 200);
+      }
+      return http.Response('not found', 404);
+    });
+    final legacyRes = await ServerApiService.checkConnection(
+      testUrl: 'https://api.example.com',
+      testAccessKey: 'any-key',
+      client: legacyMock,
+    );
+    expect(legacyRes.isOnline, isTrue);
+    expect(legacyRes.authVerified, isNull);
+    expect(legacyRes.isFullyReady, isFalse);
+  });
+
+  test('legacy offline scenario catalog contains no diagnostic or clinical scale claims', () {
+    final banned = RegExp(
+      r'm-chat|ados-2|yüksek\s+otizm\s+riski|tanısal\s+gösterge|kesin\s+klinik|otizm\s+erken\s+tanı',
+      caseSensitive: false,
+    );
+    for (final scenario in ScenariosRepository.allScenarios) {
+      for (final branch in scenario.branches) {
+        expect(banned.hasMatch(branch.clinicalOutcome), isFalse, reason: '${scenario.code}: ${branch.clinicalOutcome}');
+      }
+      for (final group in scenario.ageSpecificBranches.values) {
+        for (final branch in group) {
+          expect(banned.hasMatch(branch.clinicalOutcome), isFalse, reason: '${scenario.code}: ${branch.clinicalOutcome}');
+        }
+      }
+    }
   });
 
   test('extractErrorMessage reads JSON errors and handles non-JSON proxy errors without crashing', () {

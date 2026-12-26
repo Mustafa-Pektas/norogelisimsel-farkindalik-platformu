@@ -3840,7 +3840,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               ),
               const SizedBox(height: 4),
               const Text(
-                'Çocuğun verebileceği olası tepkiler ve klinik anlamları:',
+                'Çocuğun verebileceği olası tepkiler ve eğitim farkındalık notları (klinik tanı değildir):',
                 style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
               ),
               const SizedBox(height: 12),
@@ -3960,7 +3960,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
-                  'Klinik Anlam: ${branch.clinicalOutcome}',
+                  'Farkındalık Notu (Eğitim Şablonu): ${branch.clinicalOutcome}',
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: tagText),
                 ),
               ),

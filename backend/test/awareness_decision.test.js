@@ -70,6 +70,8 @@ test('WP5 explainer rejects diagnostic claims and falls back safely', async () =
   assert.equal(isSafeExplanation('Bu çocukta otizm vardır ve kesin tanı konmuştur.'), false);
   assert.equal(isSafeExplanation('Bu gözlem videosuna göre çocukta yüksek otizm riski görülmektedir.'), false);
   assert.equal(isSafeExplanation('Çocuk otistik belirtiler göstermektedir ve kesin tanı gereklidir.'), false);
+  assert.equal(isSafeExplanation('Bu çocukta %78 gelişimsel risk oranı hesaplanmıştır.'), false);
+  assert.equal(isSafeExplanation('M-CHAT-R kritik eşiği aşılmış görünmektedir.'), false);
   assert.equal(
     isSafeExplanation(
       'Bu kısa kayıtta isme tepki gecikmeli gözlenmiştir. Bu sonuç "otizm vardır" ya da "otizm yoktur" anlamına gelmez; yalnızca gözlem özetidir.',
@@ -143,6 +145,73 @@ test('deployment mode /api/auth/verify enforces TEAM_ACCESS_KEY without side eff
     assert.equal(body.ok, true);
     assert.equal(body.mode, 'deployment');
   } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('WP5 decision: degraded speech/objects never produces false green and exposes coverage', () => {
+  const decision = evaluateAwarenessDecision({
+    schema_version: 'video-analysis-1.0',
+    scene: { status: 'ok', child_id: 'child', adult_ids: ['adult_1'] },
+    speech: { status: 'unavailable', word_count: 0, stimuli: [], words: [] },
+    objects: { status: 'unavailable' },
+    findings: [
+      { code: 'D05', name: 'Nesne Gösterme', status: 'observed', start_s: null, end_s: null, metrics: {} },
+    ],
+  });
+  assert.equal(decision.overallLevel, 'yellow');
+  assert.deepEqual(decision.coverage.degradedSubsystems, ['speech', 'objects']);
+  assert.equal(decision.coverage.evaluatedCount, 1);
+  assert.equal(decision.findings[0].evidenceTimeframe, 'Zaman bilgisi yok');
+});
+
+test('Autonomous /api/analysis/jobs purges evicted jobs from memory and supports DELETE on completed jobs', async () => {
+  const app = createApp({
+    env: { BACKEND_MODE: 'development', ANALYSIS_MAX_RETAINED_JOBS: '1' },
+    autonomousAnalysis: {
+      runner: async ({ childName }) => ({
+        schema_version: 'video-analysis-1.0',
+        video: { path: 'mert.mp4', width: 854, height: 480, fps: 24, duration_s: 30.0 },
+        scene: { status: 'ok', role_reason: 'auto', child_id: 'child', adult_ids: ['adult_1'], tracks: [] },
+        speech: { status: 'ok', word_count: 1, stimuli: [], words: [{ word: childName || 'Mert' }] },
+        findings: [
+          { code: 'D01', name: 'İsme Tepki Verme', status: 'observed', start_s: 3.0, end_s: 6.0, latency_s: 1.0, explanation: 'Döndü' },
+        ],
+        timings_s: { total_s: 0.5 },
+      }),
+    },
+  });
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  async function runOne(name) {
+    const form = new FormData();
+    form.append('childName', name);
+    form.append('video', new Blob([Buffer.from('fake-mp4-bytes')], { type: 'video/mp4' }), `${name}.mp4`);
+    const created = await (await fetch(`${baseUrl}/api/analysis/jobs`, { method: 'POST', body: form })).json();
+    for (let i = 0; i < 25; i += 1) {
+      await new Promise((r) => setTimeout(r, 20));
+      const st = await (await fetch(`${baseUrl}/api/analysis/jobs/${created.jobId}`)).json();
+      if (st.status === 'completed') return created.jobId;
+    }
+    throw new Error('job did not complete');
+  }
+  try {
+    const job1 = await runOne('GizliCocuk1');
+    const job2 = await runOne('GizliCocuk2');
+    // Saklama sınırı=1 olduğu için job1 bellekten de silinmiş olmalı (KVKK):
+    const res1 = await fetch(`${baseUrl}/api/analysis/jobs/${job1}/result`);
+    assert.equal(res1.status, 404);
+    const res2 = await fetch(`${baseUrl}/api/analysis/jobs/${job2}/result`);
+    assert.equal(res2.status, 200);
+    // Tamamlanmış iş yetkili DELETE ile anında silinebilmeli:
+    const del2 = await fetch(`${baseUrl}/api/analysis/jobs/${job2}`, { method: 'DELETE' });
+    assert.equal(del2.status, 200);
+    const res2After = await fetch(`${baseUrl}/api/analysis/jobs/${job2}/result`);
+    assert.equal(res2After.status, 404);
+  } finally {
+    app.locals.autonomousAnalysis?.shutdown?.();
     await new Promise((resolve) => server.close(resolve));
   }
 });

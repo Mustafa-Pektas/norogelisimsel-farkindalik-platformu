@@ -29,7 +29,7 @@ class ServerConnectionCheckResult {
     required this.message,
   });
 
-  bool get isFullyReady => isOnline && authVerified != false;
+  bool get isFullyReady => isOnline && authVerified == true;
 }
 
 class ServerApiService {
@@ -269,7 +269,8 @@ class ServerApiService {
         isOnline: true,
         authVerified: null,
         geminiConfigured: geminiConfigured,
-        message: 'Bağlantı başarılı: $target',
+        message:
+            'Sunucu açık ancak erişim anahtarı doğrulanamadı (HTTP ${authRes.statusCode}). Sunucunun güncel sürümde olduğundan emin olun.',
       );
     } catch (e) {
       return ServerConnectionCheckResult(
@@ -429,6 +430,8 @@ class ServerApiService {
     onJobCreated?.call(jobId);
 
     final deadline = DateTime.now().add(maxWait);
+    var consecutiveTransientErrors = 0;
+    const maxTransientErrors = 3;
     while (DateTime.now().isBefore(deadline)) {
       if (isCancelled?.call() == true) {
         await cancelAnalysisJob(jobId);
@@ -439,12 +442,29 @@ class ServerApiService {
         await cancelAnalysisJob(jobId);
         throw Exception('Analiz iptal edildi.');
       }
-      final statusRes = await http
-          .get(
-            Uri.parse('$activeBaseUrl/api/analysis/jobs/$jobId'),
-            headers: headers,
-          )
-          .timeout(const Duration(seconds: 20));
+      http.Response statusRes;
+      try {
+        statusRes = await http
+            .get(
+              Uri.parse('$activeBaseUrl/api/analysis/jobs/$jobId'),
+              headers: headers,
+            )
+            .timeout(const Duration(seconds: 20));
+      } catch (pollErr) {
+        consecutiveTransientErrors += 1;
+        if (consecutiveTransientErrors > maxTransientErrors) {
+          rethrow;
+        }
+        onStage?.call('reconnecting');
+        continue;
+      }
+      if (statusRes.statusCode >= 502 && statusRes.statusCode <= 504) {
+        consecutiveTransientErrors += 1;
+        if (consecutiveTransientErrors <= maxTransientErrors) {
+          onStage?.call('reconnecting');
+          continue;
+        }
+      }
       if (statusRes.statusCode != 200) {
         throw Exception(
           extractErrorMessage(
@@ -453,6 +473,7 @@ class ServerApiService {
           ),
         );
       }
+      consecutiveTransientErrors = 0;
       final statusJson = jsonDecode(utf8.decode(statusRes.bodyBytes)) as Map<String, dynamic>;
       final status = statusJson['status']?.toString() ?? '';
       onStage?.call(statusJson['stage']?.toString() ?? status);

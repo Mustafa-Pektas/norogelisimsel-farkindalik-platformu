@@ -82,6 +82,7 @@ function defaultRuntimeConfig(env = process.env) {
     annotatedVideoEnabled:
       env.ANALYSIS_ANNOTATED_VIDEO !== '0' && env.ANALYSIS_ANNOTATED_VIDEO !== 'false',
     maxRetainedJobs: Math.max(1, Number(env.ANALYSIS_MAX_RETAINED_JOBS) || 3),
+    resultTtlMs: Math.max(60 * 1000, Number(env.ANALYSIS_RESULT_TTL_MS) || 30 * 60 * 1000),
     asrDevice: ['auto', 'cpu', 'cuda'].includes(env.ANALYSIS_ASR_DEVICE) ? env.ANALYSIS_ASR_DEVICE : null,
     gazeDevice: ['auto', 'cuda', 'cpu', 'off'].includes(env.ANALYSIS_GAZE_DEVICE) ? env.ANALYSIS_GAZE_DEVICE : null,
     objectDevice: ['auto', 'cuda', 'cpu', 'off'].includes(env.ANALYSIS_OBJECT_DEVICE) ? env.ANALYSIS_OBJECT_DEVICE : null,
@@ -146,6 +147,15 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
   const cfg = defaultRuntimeConfig(env);
   fs.mkdirSync(cfg.workRoot, { recursive: true });
 
+  // Sunucu başlangıcında önceki oturumdan kalmış sahipsiz UUID analiz klasörlerini temizle (KVKK / disk)
+  try {
+    for (const entry of fs.readdirSync(cfg.workRoot, { withFileTypes: true })) {
+      if (entry.isDirectory() && JOB_ID_RE.test(entry.name)) {
+        fs.rmSync(path.join(cfg.workRoot, entry.name), { recursive: true, force: true });
+      }
+    }
+  } catch { /* ignore */ }
+
   const jobs = new Map();
   const retainedCompletedIds = [];
   let activeJobId = null;
@@ -158,23 +168,46 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
       if (job.rawResultPath && fs.existsSync(job.rawResultPath)) {
         fs.unlinkSync(job.rawResultPath);
       }
+      if (job.videoPath && fs.existsSync(job.videoPath)) {
+        fs.unlinkSync(job.videoPath);
+      }
       if (job.jobDir && fs.existsSync(job.jobDir)) {
         fs.rmSync(job.jobDir, { recursive: true, force: true });
       }
     } catch { /* ignore */ }
   }
 
+  function purgeJob(jobId) {
+    const job = jobs.get(jobId);
+    if (!job) return;
+    cleanupJobDir(job);
+    job.result = null;
+    jobs.delete(jobId);
+    const idx = retainedCompletedIds.indexOf(jobId);
+    if (idx !== -1) retainedCompletedIds.splice(idx, 1);
+  }
+
+  function sweepExpiredJobs() {
+    const now = Date.now();
+    for (const [id, job] of jobs.entries()) {
+      if (job.status === 'running' || job.status === 'queued') continue;
+      const doneAt = job.completedAtMs || Date.parse(job.updatedAt) || 0;
+      if (doneAt > 0 && now - doneAt >= cfg.resultTtlMs) {
+        purgeJob(id);
+      }
+    }
+  }
+
+  const ttlTimer = setInterval(sweepExpiredJobs, 60 * 1000);
+  ttlTimer.unref?.();
+
   function retainCompletedJob(jobId) {
+    const current = jobs.get(jobId);
+    if (current) current.completedAtMs = Date.now();
     retainedCompletedIds.push(jobId);
     while (retainedCompletedIds.length > cfg.maxRetainedJobs) {
       const evictedId = retainedCompletedIds.shift();
-      const oldJob = jobs.get(evictedId);
-      if (oldJob) {
-        cleanupJobDir(oldJob);
-        if (oldJob.result) {
-          oldJob.result = { ...oldJob.result, annotatedVideoUrl: null };
-        }
-      }
+      if (evictedId) purgeJob(evictedId);
     }
   }
 
@@ -495,6 +528,7 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
     );
 
     app.get('/api/analysis/jobs/:id', (req, res) => {
+      sweepExpiredJobs();
       if (!JOB_ID_RE.test(req.params.id) || !jobs.has(req.params.id)) {
         return res.status(404).json({ code: 'job_not_found', error: 'Analiz işi bulunamadı.' });
       }
@@ -502,6 +536,7 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
     });
 
     app.get('/api/analysis/jobs/:id/result', (req, res) => {
+      sweepExpiredJobs();
       if (!JOB_ID_RE.test(req.params.id) || !jobs.has(req.params.id)) {
         return res.status(404).json({ code: 'job_not_found', error: 'Analiz işi bulunamadı.' });
       }
@@ -517,6 +552,7 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
     });
 
     app.get('/api/analysis/jobs/:id/annotated-video', (req, res) => {
+      sweepExpiredJobs();
       if (!JOB_ID_RE.test(req.params.id) || !jobs.has(req.params.id)) {
         return res.status(404).json({ code: 'job_not_found', error: 'Analiz işi bulunamadı.' });
       }
@@ -619,12 +655,14 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
     });
 
     app.delete('/api/analysis/jobs/:id', (req, res) => {
+      sweepExpiredJobs();
       if (!JOB_ID_RE.test(req.params.id) || !jobs.has(req.params.id)) {
         return res.status(404).json({ code: 'job_not_found', error: 'Analiz işi bulunamadı.' });
       }
       const job = jobs.get(req.params.id);
       if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
-        return res.status(409).json({ code: 'job_already_terminal', status: job.status });
+        purgeJob(req.params.id);
+        return res.status(200).json({ jobId: req.params.id, status: 'deleted' });
       }
       job.cancelled = true;
       job.status = 'cancelled';
@@ -633,18 +671,22 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
       if (job.child) {
         try { job.child.kill(); } catch { /* ignore */ }
       }
-      if (activeJobId === job.jobId) activeJobId = null;
+      // Aktif kilit (activeJobId), Python alt süreci gerçekten kapandığında executeJob.finally içinde bırakılır.
       return res.status(202).json(publicStatus(job));
     });
   }
 
   function shutdown() {
+    clearInterval(ttlTimer);
     for (const job of jobs.values()) {
       if (job.child) {
         job.cancelled = true;
         try { job.child.kill(); } catch { /* ignore */ }
       }
+      cleanupJobDir(job);
     }
+    jobs.clear();
+    retainedCompletedIds.length = 0;
     activeJobId = null;
   }
 

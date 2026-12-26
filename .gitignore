@@ -91,3 +91,5 @@ vidyo.webm
 # Video production records, downloaded media and private live configuration
 backend/data/video-production/
 backend/video_fal_manifest.local.json
+tmp-analysis/
+backend/tmp-analysis/

@@ -672,12 +672,12 @@ class SyntheticVideoPromptService {
     if (isMulti) {
       branches.addAll([
         const DoctorScenarioBranch(
-          title: 'Tam Normatif ve Entegre Tipik Yanıt (Normal)',
+          title: 'Hedeflenen Sosyal İletişim Yanıtı (Eğitim Örneği)',
           level: 'YEŞİL',
           color: Colors.green,
           latency: 'Tüm fazlarda Δt ≤ 2.0 sn',
           details: 'İsme ilk seslenişte döner ve göz teması kurar. İşaret edilen nesneye anında üçgenleme yapar. Kilitli kutuyu açamadığında yetişkinin gözlerine bakarak jest ve mimiklerle yardım ister.',
-          clinicalOutcome: 'Tüm test edilen ontolojilerde yaşa tam uygun tipik nörogelişimsel örüntü.',
+          clinicalOutcome: 'Örnek eğitim senaryosunda hedeflenen sosyal iletişim davranışlarının gözlendiği akış (klinik tanı değildir).',
         ),
         const DoctorScenarioBranch(
           title: 'Gecikmeli / Tekrarlı Uyaran Gerektiren Yanıt (İzlem)',
@@ -685,15 +685,15 @@ class SyntheticVideoPromptService {
           color: Colors.amber,
           latency: 'Δt = 2.0 - 3.5 sn',
           details: 'İsme 2. seslenişte gecikmeli yönelir. İşaret edilen nesne yerine önce işaret parmağına takılır, nesneye sonradan bakar. Yardım isterken göz teması zayıf kalır.',
-          clinicalOutcome: 'Gelişimsel izlem ve takip kategorisi. 3 ay sonra tekrar değerlendirme önerilir.',
+          clinicalOutcome: 'Gecikmeli tepki örneği; tekrar gözlem ve izlem farkındalığı için eğitim şablonudur (tıbbi tavsiye değildir).',
         ),
         DoctorScenarioBranch(
-          title: 'Çoklu Alanda Belirgin Atipik Yanıt (Erken Risk)',
+          title: 'Çoklu Alanda Beklenen Tepkinin Gözlenmemesi (Farkındalık Uyarısı)',
           level: 'KIRMIZI',
           color: Colors.red,
           latency: 'Yanıtsız / Sürekli Direnç',
           details: '3 kez isme seslenilmesine rağmen hiç yönelmez (${profile.ont01AtypicalActionTr}). İşaret edilen yöne bakmaz, kendi elindeki nesneye kilitli kalır. Kilitli kutuda yetişkinin elini alet gibi mekanik olarak çekip kutuya bastırır (Hand-leading, sıfır göz teması).',
-          clinicalOutcome: 'M-CHAT-R ve ADOS-2 kritik eşiği. Çocuk psikiyatrisi / gelişimsel pediatri uzman değerlendirmesi önerilir.',
+          clinicalOutcome: 'Eğitim şablonu uyarı göstergesi (klinik ölçek veya tanı değildir). Gerçek yaşamda benzer örüntülerde çocuk gelişimi/ruh sağlığı uzmanından görüş alınabilir.',
         ),
       ]);
     } else {

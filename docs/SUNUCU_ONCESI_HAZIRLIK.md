@@ -12,9 +12,9 @@ Bu belge, projeyi uzak bir sunucuya kurup **fiziksel Android telefondan** tek u�
 
 | Katman | Test / Doğrulama | Durum |
 |---|---|---|
-| **Backend (`backend/`)** | `node --test --test-concurrency=4 test/*.test.js` | **289 / 289 geçti** |
-| **Otonom Video Analizi (`research/analysis/`)** | `python -m unittest research.analysis.test_autonomous_analysis` | **69 / 69 geçti** |
-| **Mobil Uygulama (`mobile_skeleton/`)** | `flutter analyze --no-pub` + `flutter test` | **Temiz · 510 / 510 geçti** |
+| **Backend (`backend/`)** | `node --test --test-concurrency=4 test/*.test.js` | **291 / 291 geçti** |
+| **Otonom Video Analizi (`research/analysis/`)** | `python -m unittest research.analysis.test_autonomous_analysis` | **71 / 71 geçti** |
+| **Mobil Uygulama (`mobile_skeleton/`)** | `flutter analyze --no-pub` + `flutter test` | **Temiz · 511 / 511 geçti** |
 | **Sentetik Video Üretimi (`D01–D10`)** | Tipik, Atipik, Belirsiz ve Karma canlı HappyWan 2×45 sn üretimleri | **Doğrulandı** (Kerem 90 sn Karma + Asya 90 sn Saf Atipik onaylı) |
 | **Uzak Sunucu + Android Kimlik Doğrulama** | `TEAM_ACCESS_KEY` (`Bearer`), `VIDEO_ACCESS_TOKENS`, HTTPS + HMAC işaretli video | **Hazır** (`ServerApiService` + `VideoAnalysisScreen` + `GuidedVideoScreen`) |
 

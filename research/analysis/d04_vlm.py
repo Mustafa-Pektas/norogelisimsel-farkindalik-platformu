@@ -656,16 +656,23 @@ def interpret_d04_vlm_response(
 
     ev_idx = raw.get("evidence_frame_indices")
     ev_times = raw.get("evidence_frames_s")
+    valid_ev: list[float] = []
     if isinstance(ev_idx, list):
-        valid_ev = [
-            frame_times_s[int(i) - 1]
-            for i in ev_idx
-            if isinstance(i, (int, float)) and 1 <= int(i) <= len(frame_times_s)
-        ]
+        seen_idx: set[int] = set()
+        for i in ev_idx:
+            if isinstance(i, (int, float)):
+                idx_int = int(i)
+                if 1 <= idx_int <= len(frame_times_s) and idx_int not in seen_idx:
+                    seen_idx.add(idx_int)
+                    valid_ev.append(frame_times_s[idx_int - 1])
     elif isinstance(ev_times, list):
-        valid_ev = [float(t) for t in ev_times if isinstance(t, (int, float))]
-    else:
-        valid_ev = []
+        seen_t: set[float] = set()
+        for t in ev_times:
+            if isinstance(t, (int, float)):
+                t_key = round(float(t), 2)
+                if t_key not in seen_t:
+                    seen_t.add(t_key)
+                    valid_ev.append(float(t))
 
     has_pretend_material = any(any(kw in o for kw in PRETEND_OBJECT_KEYWORDS) for o in vis_objs)
     reason_raw = str(raw.get("reason_tr") or "")

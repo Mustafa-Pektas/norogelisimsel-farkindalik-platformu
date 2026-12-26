@@ -447,15 +447,21 @@ def run_autonomous_analysis(
 
     if annotated_video_path:
         t_ann0 = time.perf_counter()
-        ann_out = render_annotated_video(
-            video_path,
-            tracking,
-            result,
-            annotated_video_path,
-            pose_tracks=pose_tracks,
-            gaze_tracks=gaze_tracks,
-        )
-        result["annotated_video"] = str(ann_out)
+        try:
+            ann_out = render_annotated_video(
+                video_path,
+                tracking,
+                result,
+                annotated_video_path,
+                pose_tracks=pose_tracks,
+                gaze_tracks=gaze_tracks,
+            )
+            result["annotated_video"] = str(ann_out)
+        except Exception as exc:
+            result["annotated_video"] = None
+            result.setdefault("limitations", []).append(
+                f"İşaretli analiz videosu oluşturulamadı ({type(exc).__name__}); sayısal analiz bulguları korundu."
+            )
         result["timings_s"]["annotated_video_s"] = round(time.perf_counter() - t_ann0, 2)
         result["timings_s"]["total_s"] = round(time.perf_counter() - t0, 2)
 

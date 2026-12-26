@@ -520,6 +520,25 @@ def _evaluate_single_d01_trial(
             metrics=metrics,
         )
 
+    # Yalnız video kaydı seslenmeden hemen sonra bittiyse (kesilmiş kayıt) olumsuz karar verme;
+    # aynı kayıtta ebeveynin 3-4 sn sonra tekrar seslenmesiyle kısalan deneme normal kaçırılmış denemedir.
+    remaining_video_after_call = max(0.0, tracking.duration_s - call.end_s)
+    metrics["remaining_video_s"] = round(remaining_video_after_call, 2)
+    if remaining_video_after_call < 5.0:
+        return CardFinding(
+            code="D01",
+            name="İsme Tepki Verme",
+            status=STATUS_NOT_ASSESSABLE,
+            start_s=w_start,
+            end_s=w_end,
+            confidence=0.30,
+            explanation=(
+                f"'{call.text}' seslenmesinden sonra kalan kayıt süresi ({remaining_video_after_call:.1f} sn) "
+                "yeterli gözlem penceresini tamamlamadığı için olumsuz karar verilmedi."
+            ),
+            metrics=metrics,
+        )
+
     return CardFinding(
         code="D01",
         name="İsme Tepki Verme",
@@ -1093,6 +1112,23 @@ def evaluate_d02(
             end_s=w_end,
             confidence=0.45,
             explanation=f"'{cue_text}' uyaranı sonrası kısmi baş hareketi ({peak_delta:.1f}°) gözlendi{point_note}; yönelme belirsiz.",
+            metrics=metrics,
+        )
+
+    remaining_video_d02_s = max(0.0, tracking.duration_s - w_start)
+    metrics["remaining_video_s"] = round(remaining_video_d02_s, 2)
+    if remaining_video_d02_s < 5.0:
+        return CardFinding(
+            code="D02",
+            name="İşaret Edilen Hedefe Yönelme",
+            status=STATUS_NOT_ASSESSABLE,
+            start_s=w_start,
+            end_s=w_end,
+            confidence=0.30,
+            explanation=(
+                f"'{cue_text}' uyaranı sonrası kalan kayıt süresi ({remaining_video_d02_s:.1f} sn) "
+                "yeterli gözlem penceresini tamamlamadığı için olumsuz karar verilmedi."
+            ),
             metrics=metrics,
         )
 

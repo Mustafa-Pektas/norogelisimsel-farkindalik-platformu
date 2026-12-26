@@ -35,7 +35,7 @@ const STATUS_META = {
     detected: false,
   },
   not_assessable: {
-    label: 'Kamera açısı veya görüntü kalitesi nedeniyle değerlendirilemedi',
+    label: 'Yeterli gözlem koşulu oluşmadığı için değerlendirilemedi',
     level: 'inconclusive',
     detected: false,
   },
@@ -77,7 +77,7 @@ function formatTimeSec(sec) {
 }
 
 function formatTimeframe(startS, endS) {
-  if (typeof startS !== 'number' || !Number.isFinite(startS)) return '00:00 – 00:00';
+  if (typeof startS !== 'number' || !Number.isFinite(startS)) return 'Zaman bilgisi yok';
   const safeEnd = typeof endS === 'number' && Number.isFinite(endS) && endS >= startS ? endS : startS + 5;
   return `${formatTimeSec(startS)} – ${formatTimeSec(safeEnd)}`;
 }
@@ -130,6 +130,28 @@ function evaluateAwarenessDecision(analysisPayload) {
   const assessableCount = counts.observed + counts.not_observed + counts.uncertain;
   const sceneFailed = scene.status === 'no_faces' || scene.status === 'ambiguous_roles';
 
+  // Açıkça bildirilmiş alt sistem eksikliklerini (ses / nesne doğrulama) izle — eksik bileşenle sahte Yeşil verme
+  const DEGRADED_STATUSES = new Set(['unavailable', 'error', 'failed', 'model_missing', 'model_not_cached', 'disabled']);
+  const degradedSubsystems = [];
+  if (analysisPayload.speech && typeof analysisPayload.speech === 'object' && DEGRADED_STATUSES.has(String(analysisPayload.speech.status || '').toLowerCase())) {
+    degradedSubsystems.push('speech');
+  }
+  const objectCards = new Set(['D05', 'D08', 'D09', 'D10']);
+  const observedFindings = normalizedFindings.filter((f) => f.status === 'observed');
+  const allObservedNeedObjects = observedFindings.length > 0 && observedFindings.every((f) => objectCards.has(f.code));
+  const anyObjectVerified = observedFindings.some(
+    (f) => f.metrics?.object_in_hand_verified === true || Boolean(f.metrics?.object_verification),
+  );
+  if (
+    analysisPayload.objects &&
+    typeof analysisPayload.objects === 'object' &&
+    DEGRADED_STATUSES.has(String(analysisPayload.objects.status || '').toLowerCase()) &&
+    allObservedNeedObjects &&
+    !anyObjectVerified
+  ) {
+    degradedSubsystems.push('objects');
+  }
+
   let overallLevel;
   if (sceneFailed && assessableCount === 0) {
     overallLevel = 'inconclusive';
@@ -140,11 +162,21 @@ function evaluateAwarenessDecision(analysisPayload) {
   } else if (counts.not_observed > 0) {
     overallLevel = 'red';
     decisionTrace.push(`${counts.not_observed} davranış kartında geçerli pencerede beklenen tepki gözlenmedi.`);
-  } else if (counts.uncertain > 0 || counts.not_assessable > 0 || scene.status === 'single_person_assumed_child') {
+  } else if (
+    counts.uncertain > 0 ||
+    counts.not_assessable > 0 ||
+    scene.status === 'single_person_assumed_child' ||
+    degradedSubsystems.length > 0
+  ) {
     overallLevel = 'yellow';
     if (counts.uncertain > 0) decisionTrace.push(`${counts.uncertain} davranış kartı belirsiz sonuç verdi.`);
-    if (counts.not_assessable > 0) decisionTrace.push(`${counts.not_assessable} davranış kartı görünürlük/kalite nedeniyle değerlendirilemedi.`);
+    if (counts.not_assessable > 0) decisionTrace.push(`${counts.not_assessable} davranış kartı yetersiz gözlem koşulu nedeniyle değerlendirilemedi.`);
     if (scene.status === 'single_person_assumed_child') decisionTrace.push('Sahnede tek kişi tespit edildiği için izlem uyarısı eklendi.');
+    if (degradedSubsystems.length > 0) {
+      decisionTrace.push(
+        `Bazı analiz bileşenleri (${degradedSubsystems.join(', ')}) çalışamadığı için kapsam sınırlı kaldı; kesin Yeşil yerine izlem (Sarı) verildi.`,
+      );
+    }
   } else {
     overallLevel = 'green';
     decisionTrace.push(`Değerlendirilen ${counts.observed} davranış kartının tamamında beklenen tepki gözlendi.`);
@@ -160,6 +192,13 @@ function evaluateAwarenessDecision(analysisPayload) {
     guidance: overallMeta.guidance,
     nonDiagnosticNotice: NON_DIAGNOSTIC_NOTICE,
     counts,
+    coverage: {
+      evaluatedCount: normalizedFindings.length,
+      assessableCount,
+      observedCount: counts.observed,
+      totalCatalogCards: 10,
+      degradedSubsystems,
+    },
     decisionTrace,
     findings: normalizedFindings,
     scene: {

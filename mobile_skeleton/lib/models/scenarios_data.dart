@@ -98,7 +98,7 @@ class ScenariosRepository {
           color: Colors.green,
           latency: 'Δt ≤ 1.5 sn',
           details: 'Çağrıdan sonraki 1.5 sn içinde başını ses yönüne çevirir (Yaw ≥ 45°) ve göz teması kurar.',
-          clinicalOutcome: 'M-CHAT-R: İsmine anında yönelim ve görsel temas sağlandı. Tipik gelişim.',
+          clinicalOutcome: 'Örnek senaryoda isme anında yönelim ve göz teması gözlenen tipik etkileşim akışı.',
         ),
         ScenarioBranchModel(
           title: 'Gecikmeli Yönelir (İzlem)',
@@ -106,7 +106,7 @@ class ScenariosRepository {
           color: Colors.orange,
           latency: '2.5 < Δt ≤ 6.0 sn',
           details: '1. çağrıda bloklarla oynamayı sürdürür; 2. çağrıdan sonra 3–6 sn içinde başını çevirir.',
-          clinicalOutcome: 'M-CHAT-R: Tepki gecikmeli gerçekleşti (Δt > 2.5 sn). İşitsel dikkat takibi önerilir.',
+          clinicalOutcome: 'Tepki gecikmeli gerçekleşti (Δt > 2.5 sn); işitsel dikkat ve tekrar gözlem için farkındalık notu.',
         ),
         ScenarioBranchModel(
           title: 'Yönelmez / Tepkisiz (Atipik)',
@@ -114,7 +114,7 @@ class ScenariosRepository {
           color: Colors.red,
           latency: 'Zaman Aşımı (>6.0 sn)',
           details: '3 kez net seslenilmesine rağmen başını kaldırmaz, bloklarla oynamayı aralıksız sürdürür.',
-          clinicalOutcome: 'M-CHAT-R / ADOS-2: İsmine tepki vermeme erken nörogelişimsel/otizm risk göstergesidir.',
+          clinicalOutcome: 'İsme yönelim gözlenmemesi önemli bir erken farkındalık göstergesidir; klinik tanı değildir, uzman görüşü düşünülebilir.',
         ),
       ],
       ageSpecificBranches: {
@@ -167,7 +167,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Tepkisiz',
             details: 'Yetişkinin seslenmesine hiçbir motor veya görsel tepki vermez, aşırı odaklı kalır.',
-            clinicalOutcome: 'M-CHAT-R 18. ay kritik risk göstergesi.',
+            clinicalOutcome: '18. ay düzeyinde dikkat edilmesi gereken erken farkındalık göstergesi (tanı değildir).',
           ),
         ],
         '24–36 Ay': [
@@ -193,7 +193,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Tepkisiz',
             details: '2.5 yaşında ismine hiç tepki vermez, iletişim davetini tamamen reddeder.',
-            clinicalOutcome: 'Yüksek risk. Kapsamlı çocuk psikiyatrisi değerlendirmesi.',
+            clinicalOutcome: 'Belirgin farkındalık göstergesi; klinik tanı değildir, çocuk ruh sağlığı uzmanından görüş alınabilir.',
           ),
         ],
       },
@@ -273,7 +273,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Tepkisiz',
             details: 'İşaret yönüne hiçbir kafa veya göz hareketi göstermez.',
-            clinicalOutcome: 'Ortak dikkate yanıt vermeme önemli otizm göstergesidir.',
+            clinicalOutcome: 'Ortak dikkate yanıt vermeme dikkat edilmesi gereken erken sosyal iletişim farkındalık göstergesidir.',
           ),
         ],
         '18–24 Ay': [
@@ -378,7 +378,7 @@ class ScenariosRepository {
           color: Colors.red,
           latency: 'Bakış Yok',
           details: 'Trene izole kilitlenir; yetişkine dönüp bakmaz, ilgiyi tek başına yaşar.',
-          clinicalOutcome: 'IJA yetersizliği erken otizm spektrumunun çekirdek göstergesidir.',
+          clinicalOutcome: 'Ortak dikkat başlatma eksikliği önemli bir erken sosyal iletişim farkındalık göstergesidir.',
         ),
       ],
       ageSpecificBranches: {
@@ -431,7 +431,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Kritik Risk',
             details: 'Nesneyi sahiplenir, ebeveyni etkileşim dışı bırakır.',
-            clinicalOutcome: '18–24 ay otizm spektrumunda belirgin triad eksikliği.',
+            clinicalOutcome: '18–24 ay aralığında üçgenleme ve sosyal paylaşım açısından belirgin farkındalık göstergesi.',
           ),
         ],
         '24–36 Ay': [
@@ -457,7 +457,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Atipik',
             details: '2.5 yaşında deneyimlerini yetişkinle veya akranıyla paylaşma arzusu göstermez.',
-            clinicalOutcome: 'Yüksek otizm riski; klinik değerlendirme.',
+            clinicalOutcome: 'Belirgin sosyal iletişim farkındalık göstergesi; uzman değerlendirmesi düşünülebilir (tanı değildir).',
           ),
         ],
       },
@@ -537,7 +537,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Jest Yok',
             details: 'İlginç olayı fark etse bile yetişkine göstermek için parmak uzatmaz.',
-            clinicalOutcome: 'M-CHAT-R deklaratif işaret etme eksikliği.',
+            clinicalOutcome: 'Paylaşım amaçlı işaret etme eksikliği erken farkındalık göstergesidir.',
           ),
         ],
         '18–24 Ay': [
@@ -563,7 +563,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Kritik Eşik',
             details: '18 aylık çocukta sosyal işaret parmağının hiç bulunmaması.',
-            clinicalOutcome: 'Otizm spektrumunun en güçlü tanısal göstergelerinden biridir.',
+            clinicalOutcome: '18. ayda paylaşım amaçlı işaretin bulunmaması önemli bir erken sosyal iletişim farkındalık göstergesidir (tanı değildir).',
           ),
         ],
         '24–36 Ay': [
@@ -827,7 +827,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Kritik Risk',
             details: 'Ebeveyni bir insan olarak değil, sadece kapak açan mekanik bir araç gibi kullanır.',
-            clinicalOutcome: '18–24 ay otizm spektrumunun en belirgin motor-sosyal göstergesi.',
+            clinicalOutcome: '18–24 ay aralığında el yönlendirme örüntüsü önemli bir erken sosyal iletişim farkındalık göstergesidir.',
           ),
         ],
         '24–36 Ay': [
@@ -853,7 +853,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Atipik',
             details: '2.5 yaşında hâlâ elinizi bilekten tutup sessizce nesnelere doğru çekmesi.',
-            clinicalOutcome: 'Yüksek risk. Kesin klinik değerlendirme gerektirir.',
+            clinicalOutcome: 'Belirgin farkındalık göstergesi; klinik tanı değildir, uzman değerlendirmesi düşünülebilir.',
           ),
         ],
       },
@@ -884,7 +884,7 @@ class ScenariosRepository {
           color: Colors.green,
           latency: 'Δt ≤ 2.0 sn',
           details: 'Yetişkin yüzünü açtığında güler veya oyunu sürdürmek için yetişkinin ellerine uzanıp çeker.',
-          clinicalOutcome: 'M-CHAT-R: Sosyal oyun beklentisi ve karşılıklı etkileşim tam. Tipik gelişim.',
+          clinicalOutcome: 'Sosyal oyun beklentisi ve karşılıklı etkileşimin gözlendiği tipik eğitim akışı.',
         ),
         ScenarioBranchModel(
           title: 'Kayıtsız Güler / Pasif Bekler (İzlem)',
@@ -900,7 +900,7 @@ class ScenariosRepository {
           color: Colors.red,
           latency: 'Tepkisiz',
           details: 'Yetişkinin yüzünü kapatıp açmasını görmezden gelir, hiçbir tepki vermeden başka yöne bakar.',
-          clinicalOutcome: 'Sosyal oyun ve karşılıklılık yokluğu erken otizm riski göstergesidir.',
+          clinicalOutcome: 'Sosyal oyun ve karşılıklılık yokluğu önemli bir erken farkındalık göstergesidir.',
         ),
       ],
       ageSpecificBranches: {
@@ -953,7 +953,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Kritik Risk',
             details: '18 ayda ce-e oyununu anlamaz, yüzü görmezden gelir.',
-            clinicalOutcome: 'Otizm erken tanısında belirgin karşılıklılık yokluğu.',
+            clinicalOutcome: 'Karşılıklı sosyal oyun eksikliği önemli bir erken farkındalık göstergesidir.',
           ),
         ],
         '24–36 Ay': [
@@ -1079,7 +1079,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Kritik Risk',
             details: 'İlgisini çeken hiçbir nesneyi yetişkine göstermek/paylaşmak için getirmez.',
-            clinicalOutcome: 'Otizm erken tanı bataryasında kritik eksiklik.',
+            clinicalOutcome: 'Motor taklit eksikliği erken gelişimsel farkındalık açısından izlem ve uzman görüşü gerektirebilir.',
           ),
         ],
         '24–36 Ay': [
@@ -1152,7 +1152,7 @@ class ScenariosRepository {
           color: Colors.red,
           latency: 'Mimiksiz',
           details: 'Heyecan anında yetişkine hiç bakmaz, duygulanım ifadesi düz veya donuktur.',
-          clinicalOutcome: 'Sosyal gülümseme ve duygu paylaşımı yokluğu önemli erken otizm göstergesidir.',
+          clinicalOutcome: 'Sosyal gülümseme ve duygu paylaşımı yokluğu önemli bir erken sosyal iletişim farkındalık göstergesidir.',
         ),
       ],
       ageSpecificBranches: {
@@ -1205,7 +1205,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Kritik Risk',
             details: 'Hiçbir sevinç veya başarı anında ebeveynin yüzünü aramaz.',
-            clinicalOutcome: 'Otizm erken tanısında belirgin duygusal kopukluk.',
+            clinicalOutcome: 'Karşılıklı duygusal etkileşim eksikliği önemli bir erken farkındalık göstergesidir.',
           ),
         ],
         '24–36 Ay': [
@@ -1278,7 +1278,7 @@ class ScenariosRepository {
           color: Colors.red,
           latency: 'Tepkisiz',
           details: 'Sözel yönergeye hiç kulak asmaz, nesneye yönelmez, iletişime kapalı kalır.',
-          clinicalOutcome: 'Sözel yönerge alamama işitme veya alıcı dil/otizm riski göstergesidir.',
+          clinicalOutcome: 'Sözel yönerge alamama işitme veya alıcı dil açısından izlem gerektiren bir farkındalık göstergesidir.',
         ),
       ],
       ageSpecificBranches: {
@@ -1331,7 +1331,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Kritik Risk',
             details: 'Hiçbir sözel yönergeye uymaz, konuşulan dili anlamlandıramaz.',
-            clinicalOutcome: 'Otizm ve dil gelişim bozukluğu riski.',
+            clinicalOutcome: 'Alıcı dil ve sosyal iletişim açısından uzman görüşü düşünülebilecek farkındalık göstergesi.',
           ),
         ],
         '24–36 Ay': [
@@ -1357,7 +1357,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Atipik',
             details: 'Sözel komutlara ve iletişime tamamen kayıtsız kalır.',
-            clinicalOutcome: 'Ciddi gelişimsel dil ve otizm değerlendirmesi.',
+            clinicalOutcome: 'Alıcı dil ve iletişim gelişimi açısından uzman değerlendirmesi düşünülebilir (tanı değildir).',
           ),
         ],
       },
@@ -1404,7 +1404,7 @@ class ScenariosRepository {
           color: Colors.red,
           latency: 'Jest Yok',
           details: 'El sallama veya baş sallama jesti yapmaz, jest davetine donuk bakar.',
-          clinicalOutcome: 'Konvansiyonel jest yokluğu erken otizm risk faktörüdür.',
+          clinicalOutcome: 'Geleneksel iletişim jestlerinin yokluğu önemli bir erken sosyal iletişim farkındalık göstergesidir.',
         ),
       ],
       ageSpecificBranches: {
@@ -1431,7 +1431,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Tepkisiz',
             details: 'Gözünün önünde el sallanmasına rağmen kolunu kımıldatmaz.',
-            clinicalOutcome: 'M-CHAT-R jest kritik semptomu.',
+            clinicalOutcome: 'İletişim jesti eksikliği dikkat edilmesi gereken erken farkındalık göstergesidir.',
           ),
         ],
         '18–24 Ay': [
@@ -1457,7 +1457,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Kritik Risk',
             details: '18 ayda hiçbir iletişimsel jest sergilemez.',
-            clinicalOutcome: 'Otizm erken tanısında önemli iletişimsel risk.',
+            clinicalOutcome: 'İletişimsel jest eksikliği önemli bir erken farkındalık göstergesidir.',
           ),
         ],
         '24–36 Ay': [
@@ -1483,7 +1483,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Atipik',
             details: 'Jest ve mimiklerle iletişim kurma becerisi tamamen yoktur.',
-            clinicalOutcome: 'Ciddi iletişim ve otizm spektrum değerlendirmesi.',
+            clinicalOutcome: 'Sosyal iletişim gelişimi açısından uzman görüşü düşünülebilir (tanı değildir).',
           ),
         ],
       },
@@ -1530,7 +1530,7 @@ class ScenariosRepository {
           color: Colors.red,
           latency: 'Sosyal Kaçınma',
           details: 'Akran yanına otursa dahi varlığını hiç fark etmez ya da rahatsız olup arkasını döner.',
-          clinicalOutcome: 'Akran ilgisinin yokluğu otizm spektrumunun önemli sosyal belirtisidir.',
+          clinicalOutcome: 'Akran ilgisinin yokluğu sosyal etkileşim açısından önemli bir erken farkındalık göstergesidir.',
         ),
       ],
       ageSpecificBranches: {
@@ -1583,7 +1583,7 @@ class ScenariosRepository {
             color: Colors.red,
             latency: 'Kritik Risk',
             details: 'Çevresindeki çocuklara tamamen kayıtsızdır, yalnız oynamayı seçer.',
-            clinicalOutcome: 'Otizm erken tanısında akran ilgisizliği.',
+            clinicalOutcome: 'Akran etkileşimi eksikliği erken sosyal farkındalık açısından izlem gerektirebilir.',
           ),
         ],
         '24–36 Ay': [
