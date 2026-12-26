@@ -72,9 +72,11 @@ Platform, iki ana ihtiyacı tek bir uygulamada birleştirir:
 
 | İş (CI Job) | Kapsam | Son Doğrulama |
 |---|---|---|
-| **`backend`** | Node.js birim ve entegrasyon testleri (`backend/test/*.test.js`) | **287 / 287 geçti** |
-| **`analysis-evaluation`** | Python otonom analiz (`test_autonomous_analysis.py`) ve etiket uyumu testleri | **68 / 68 geçti** |
-| **`mobile`** | `flutter analyze --no-pub` + Flutter widget/birim testleri | **Temiz · 508 / 508 geçti** |
+| **`backend`** | Node.js birim ve entegrasyon testleri (`backend/test/*.test.js`) | **291 / 291 geçti** |
+| **`analysis-evaluation`** | D01 etiket uyumu, hareket adayı, seslenme ve zaman ilişkileri testleri (`research/d01`) | **54 / 54 geçti** |
+| **`mobile`** | `flutter analyze --no-pub` + Flutter widget/birim testleri | **Temiz · 511 / 511 geçti** |
+
+Ayrıca tam Python otonom analiz test paketi (`research/analysis/test_autonomous_analysis.py` — **71 / 71 geçti**) yerel/sunucu Python ortamında `python -m unittest research.analysis.test_autonomous_analysis` ile doğrulanır.
 
 ---
 
