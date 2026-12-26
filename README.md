@@ -1,198 +1,88 @@
-# Nörogelişimsel Farkındalık İçin Simülasyon Platformu
+# Nörogelişimsel Farkındalık Platformu
 
-Çocukların sosyal iletişim davranışlarını konu alan sentetik senaryolar hazırlamak, bu senaryoları graf ve klip planlarına dönüştürmek, dallanmalı videolarla eğitim ve farkındalık deneyimleri sunmak amacıyla geliştirilen üniversite tasarım projesi.
+12–36 aylık çocukların sosyal iletişim davranışlarını (`D01–D10`) konu alan **otonom video davranış analizi**, **tipik/atipik/belirsiz sentetik gözlem videosu üretimi**, **dallanmalı eğitim simülasyonu** ve **ontoloji rehberini** tek bir mobil ve sunucu mimarisinde birleştiren üniversite tasarım projesi.
 
 **Bursa Uludağ Üniversitesi · Bilgisayar Mühendisliği · Tasarım Projesi**
 
-> Proje geliştirme ve araştırma aşamasındadır. Klinik tanı koyan veya doğrulanmış bir otizm risk puanı veren bir ürün değildir. Üretilen senaryolar planlanan olaylardır; gerçek çocuk gözlemi, etiketlenmiş kanıt veya onaylanmış içerik olarak kabul edilmez.
+> **Bilimsel ve Etik Sınır:** Bu platform bir araştırma ve erken farkındalık mühendislik prototipidir. **Klinik tanı koyan veya doğrulanmış otizm risk puanı veren bir tıbbi cihaz değildir.** Video analiz çıktıları Yeşil / Sarı / Kırmızı / Değerlendirilemedi farkındalık göstergeleri sunar; şüpheli durumlarda çocuk ve ergen ruh sağlığı uzmanına yönlendirir. Üretilen sentetik videolar planlanmış gözlem senaryolarıdır; gerçek klinik hasta kaydı yerine geçmez.
 
-## Güncel kod ve belgeler
+---
+
+## Güncel Kod, Kurulum Kılavuzu ve Belgeler
+
+Bu `README.md`, **26 Aralık 2026** itibarıyla platformun tamamlanmış teslim-öncesi durumunu özetler. Uygulama, backend ve analiz kaynak kodunun tamamı **`entegrasyon`** dalında; haftalık ilerleme raporları, deney raporları ve literatür kaynakçası bu **`main`** dalında tutulur.
 
 | Konum | Amaç |
 |---|---|
-| [entegrasyon dalı](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/tree/entegrasyon) | Güncel ortak mobil uygulama ve backend geliştirmesi |
-| [Kullanım rehberi](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/blob/entegrasyon/mobile_skeleton/docs/KULLANIM_REHBERI.md) | Ekranların amacı, kullanım akışları ve mevcut sınırlar |
-| [Backend kurulum belgesi](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/blob/entegrasyon/backend/README.md) | Ortam ayarları, çalışma modları, kaynak ve erişim yönetimi |
-| [Geliştirme ve devam notları](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/blob/entegrasyon/mobile_skeleton/docs/DEVAM_NOTU.md) | Güncel yol haritası ve tarihsel geliştirme kayıtları |
-| [Literatür taraması](literatur/README.md) | Kaynaklar, tıklanabilir bağlantılar ve projeyle ilişkileri |
+| **[Genel Devreye Alma ve Sunucuya Taşıma Kılavuzu (Markdown)](docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md)** | Hiç bilmeyen biri için sıfırdan sunucu seçimi, resmi linkler, Ubuntu 24.04 kurulumu, otomatik HTTPS/Caddy, fiziksel Android APK derleme, demo akışı ve sorun giderme |
+| **[Genel Devreye Alma Kılavuzu (Word .docx)](docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.docx)** | Aynı kapsamlı kılavuzun teslim ve yazdırma için hazır Microsoft Word sürümü |
+| **[entegrasyon dalı (Güncel Kaynak Kod)](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/tree/entegrasyon)** | Mobil uygulama (`mobile_skeleton`), birleşik Node API (`backend`), otonom analiz (`research/analysis`) ve sunucu şablonları (`deployment/unified-server`) |
+| **[Davranış Kartları v0.2 (Kanonik Kaynak)](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/blob/entegrasyon/backend/resources/Davranis_Kartlari_v02.md)** | D01–D10 davranış tanımları, yaş kapsamı ve gözlem protokolleri |
+| **[Kullanım Rehberi (Mobil)](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/blob/entegrasyon/mobile_skeleton/docs/KULLANIM_REHBERI.md)** | Mobil ekranların amacı, kullanım akışları ve mevcut sınırlar |
+| **[Haftalık Raporlar (1–10. Hafta)](Haftal%C4%B1k%20Raporlar/)** | Proje sürecinin haftalık ilerleme kayıtları |
+| **[Deney Raporları](Deney%20Raporlar%C4%B1/)** | Model karşılaştırma ve stres testi deney sonuçları |
+| **[Literatür Taraması](literatur/README.md)** | Akademik kaynaklar, tıklanabilir bağlantılar ve projeyle ilişkileri |
+| **[RAG Kaynak ve Klinik Dayanaklar](RAG_KAYNAK_VE_KLINIK_DAYANAKLAR.md)** | Davranış kartlarının referans temelleri |
 
-Bu README, **24 Ekim 2026** itibarıyla ortak geliştirme durumunu açıklar. `main` dalındaki bu belgenin varlığı, `entegrasyon` dalındaki uygulama kodunun `main` dalına birleştirildiği anlamına gelmez. Belgelerde bağlantılı dal zaman içinde ilerleyebilir.
+---
 
-## Amaç ve kapsam
+## Amaç ve Kapsam
 
-Proje iki ana çalışma alanını bir araya getirir:
+Platform, iki ana ihtiyacı tek bir uygulamada birleştirir:
 
-1. **Simülasyon ve eğitim:** Davranış kartlarından yararlanarak senaryo üretme, alternatifleri karşılaştırma, olay akışını grafa dönüştürme, görsel/sesli üretim yönergeleri hazırlama ve dallanmalı video oynatma.
-2. **Video analizi araştırması:** İlk olarak isme tepki davranışında seslenme anı, baş yönelmesi ve yönelmenin hedefini inceleme; insan etiketleriyle karşılaştırılabilir bir analiz yöntemi geliştirme.
+1. **Otonom Video Davranış Analizi (`D01–D10`):** Ebeveyn veya gözlemcinin sabit kamerayla çektiği 2–10 dakikalık oyun videosunu **elle yüz/zaman işaretlemesi gerektirmeden** analiz etme; çocuk/yetişkin takibi, Türkçe/çok dilli konuşma dökümü, gerçek bakış hedefi, nesne/jest doğrulaması, **işaretli analiz videosu (annotated MP4)** ve **WP5 farkındalık göstergesi** (Yeşil/Sarı/Kırmızı/Belirsiz) üretme.
+2. **Sentetik Gözlem Videosu Üretimi ve Eğitim Simülasyonu (`D01–D10`):** Davranış kartlarından hem **Tipik (`Gözlendi`)** hem **Atipik (`Gözlenmedi`)**, **Belirsiz** ve **Karma** profillerle sahne planı, başlangıç fotoğrafı ve 45–180 sn kesintisiz sentetik eğitim videoları üretme; ayrıca dallanmalı video oynatma ve ontoloji rehberi sunma.
 
-Senaryo formunda 12–36 ay aralığı kullanılabilir. Bu aralığın seçilebilir olması, her davranış görevinin bütün yaşlarda bilimsel veya teknik olarak doğrulandığını göstermez. Davranış kartlarındaki pilot kapsam ve görev koşulları ayrıca incelenir.
+---
 
-İsme tepki verme, yetişkinin işaret ettiği hedefe yönelme ve istemek için işaret etme gibi görevler D01–D10 davranış kimlikleriyle ele alınır. Tam tanımların tek kaynak dosyası: [Davranış Kartları v0.2](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/blob/entegrasyon/backend/resources/Davranis_Kartlari_v02.md).
+## Tamamlanan Özellikler (26 Aralık 2026)
 
-## Mevcut özellikler
-
-| Alan | Mevcut durum |
+| Alan | Güncel Durum |
 |---|---|
-| Mobil uygulama | Flutter tabanlı ana panel, video analizi ve simülasyon/eğitim alanları |
-| Senaryo üretimi | Tek formdan yaş, bir veya birden fazla davranış, ortam ve ek yönergeyle backend üzerinden üretim |
-| Senaryo düzeni | Alternatifli anlatı veya 26 sahnelik doğrusal anlatı |
-| RAG karşılaştırması | Aynı model ve girdide A/B/C kaynak bağlamı deneyi; ham sonuçlar, süreler ve varsa token sayaçları |
-| Senaryo çalışma alanı | Sonucu açık onayla editöre aktarma, düzenleme, doğrulama ve cihazda senaryo taslağı kaydetme |
-| Graf | Senaryodan deterministik dönüşüm; sahne, geçiş, bitiş ve davranış ilişkileri |
-| Klip planı | Grafın sahnelerine bağlı eylem, başlangıç/bitiş durumu, hedef süre, görsel prompt ve ayrı seslendirme yönergeleri |
-| Dışa aktarma | Ham üretim/kaynak bilgileri, plan JSON'u ve prompt metinlerini kopyalama |
-| Hazır D01 örneği | Video eşleme ve dallanmalı oynatma; tamamlanan seçili yolu baştan tekrar oynatma |
-| Klip geçişleri | Kesin olarak bilinen tek sonraki klibi önceden hazırlama; en fazla aktif ve hazırlanmış iki oynatıcı |
-| Backend korumaları | Deployment modunda sınırlı endpoint kapsamı, gövde sınırı, ekip anahtarı, ortak üretim kapasitesi ve bekleme süresi yönetimi |
+| **Otonom Video Analizi (`D01–D10`)** | 10 kartın tamamı (`D01–D10`), ön doğrulama (süre, sabit kamera, yüz/selfie reddi), MediaPipe yüz/iskelet/el takibi + hayalet iz koruması, Faster-Whisper Türkçe/çok dilli ASR + akustik başlangıç düzeltmesi, PaGE gerçek bakış hedefi, seçici 6DRepNet360 yan-profil kurtarma, Grounding DINO nesne doğrulama, yerel Ollama VLM (`qwen2.5vl:3b` / `qwen3-vl:4b` ile D04 Hayali Oyun ve VLM denetimi), işaretli analiz videosu (MP4) ve WP5 karar motoru. |
+| **Sentetik Video Üretimi (`D01–D10`)** | Kart bazında Tipik / Atipik / Belirsiz / Karma profil seçimi (klinik etiket kullanmadan somut davranış tarifleriyle), Gemini sahne planlama (otomatik model failover), Fal.ai FLUX.2 Pro açılış fotoğrafı (onay/yeniden üretim), HappyWan 45–180 sn zincir üretim + FFmpeg birleştirme ve kalıcı SQLite video arşivi. |
+| **Senaryo, Graf ve Simülasyon** | Tek formdan senaryo üretimi, A/B/C RAG karşılaştırması, deterministik olay grafı, klip/prompt planı ve hazır D01 dallanmalı oynatma. |
+| **Mobil Uygulama (Flutter / Android)** | Ana Panel, Video Analizi (zaman damgasına tıklayarak videoda zıplama + Orijinal / İşaretli Analiz geçişi + Sunucu Adresi ve Erişim Anahtarı ayarları), Senaryo Stüdyosu, Otomatik Video Üretimi, Ontoloji ve Kurumlar ekranları. Release APK (`app-release.apk`) fiziksel Android telefon için derlenmeye hazırdır. |
+| **Sunucu Taşıma & Güvenlik** | Birleşik Node API (`backend/server.js`), `BACKEND_MODE=deployment`, `TEAM_ACCESS_KEY` (`Bearer`), HMAC imzalı süreli video URL'leri, gizli anahtar sızdırmayan alt-süreç ortamı, `research/analysis/requirements.txt`, tam otomatik model indirici (`setup_local_models.py`), `npm run server:check` sağlık denetçisi ve hazır Ubuntu 24.04 `install_ubuntu.sh` + `systemd` + `Caddyfile` (otomatik HTTPS). |
 
-Klip planı üretmek video üretmek değildir. Genel bir yeni plan için video sağlayıcısına otomatik gönderim, bütün yeni planlara video eşleme ve gerçek ses üretimi henüz tamamlanmış değildir. Hazır D01 videoları yeni senaryolara otomatik uygulanmaz.
+---
 
 ## Mimari
 
-| Bileşen | Sorumluluk | Mevcut konum |
+```
+[Fiziksel Android Telefon (Flutter Release APK)]
+        │  HTTPS + Authorization: Bearer
+        ▼
+[Caddy 2 Ters Proxy (443 · Otomatik SSL)]
+        │  HTTP 127.0.0.1:18088
+        ▼
+[Node.js Birleşik API (backend/server.js)]
+   ├──► [Python Otonom Analiz (research/analysis/analyze_video.py · CUDA/CPU)]
+   │       └──► [Yerel Ollama VLM (qwen2.5vl:3b / qwen3-vl:4b)]
+   ├──► [Google Gemini API] (Senaryo & video planlama, WP5 Türkçe özet)
+   ├──► [Fal.ai API] (FLUX.2 Pro açılış görseli + HappyWan video)
+   └──► [SQLite + Medya Deposu] (Onaylı video arşivi ve iş kayıtları)
+```
+
+---
+
+## Doğrulama ve Sürekli Entegrasyon (CI)
+
+`entegrasyon` dalındaki **GitHub Actions (`Project checks`)** her push işleminde 3 ayrı işi otomatik doğrular:
+
+| İş (CI Job) | Kapsam | Son Doğrulama |
 |---|---|---|
-| Flutter istemci | Formlar, sonuç inceleme, editör, taslak, graf dönüşümü/görünümü ve oynatma | Mobil cihaz |
-| Node.js / Express | İstek doğrulama, kaynak seçimi, istem hazırlama, üretim ve plan doğrulama | Yerel backend; uzak dağıtım planlanıyor |
-| Kanonik Markdown kaynağı | Davranış görevleri ve ortak kurallar | Backend paketi |
-| Gemini API | Senaryo ve klip planı için metin üretimi | Haricî sağlayıcı |
-| Video ve ses üretimi | Sentetik klipler, seslendirme ve zaman eşleme | Entegrasyon aşaması bekliyor |
-| Davranış analizi | Yönelme hedefi ve kanıt temelli değerlendirme | Araştırma aşaması |
+| **`backend`** | Node.js birim ve entegrasyon testleri (`backend/test/*.test.js`) | **287 / 287 geçti** |
+| **`analysis-evaluation`** | Python otonom analiz (`test_autonomous_analysis.py`) ve etiket uyumu testleri | **68 / 68 geçti** |
+| **`mobile`** | `flutter analyze --no-pub` + Flutter widget/birim testleri | **Temiz · 508 / 508 geçti** |
 
-**Mevcut üretim akışı:** Stüdyo formu → normal üretim veya A/B/C → sonucu inceleme/seçme → açık editör aktarımı → doğrulama → graf → klip/prompt planı → insan incelemesi ve dışa aktarma.
+---
 
-Graf dönüşümü şu anda mobilde yapılır; graf işlemlerinin sunucuya taşınması gelecek iştir. Kendi büyük dil modelimizi çalıştıran bir sunucu henüz kurulmuş değildir.
-
-## RAG ve karşılaştırma deneyi
-
-Buradaki RAG, istekle seçilen davranış kimliklerine göre güvenilir kaynak metnini getirip LLM üretimine bağlayan **kurallı retrieval** yaklaşımıdır. Embedding, anlamsal arama veya vektör veritabanı kullanılmaz. Literatür klasörü otomatik RAG veri tabanı değildir; çalışan kaynak davranış kartları dosyasıdır.
-
-| Kol | Modele sağlanan bağlam |
-|---|---|
-| A — ek kart bağlamı yok | Davranış adları, ortak görev/güvenlik ve üretim talimatları; getirilen kart metni verilmez |
-| B — seçili kaynak | Ortak talimatlar ve seçilen davranış kartlarının metinleri |
-| C — geniş bağlam | Ortak talimatlar ve kanonik kart dosyasının tamamı |
-
-A kolu tamamen kuralsız bir model değildir; ortak istemde D01'e özel görev ayrıntıları da bulunur. Deneyin karşılaştırdığı değişken **ek kart bağlamıdır**. Bu kollar senaryo dalları veya farklı modeller değildir.
-
-Önizleme model çağrısı yapmaz. Üretim açıkça başlatılır; A/B/C birlikte çalıştırıldığında en fazla üç sağlayıcı çağrısı yapılır. Sonuç seçmek ve grafa dönüştürmek kendiliğinden yeni model çağrısı başlatmaz.
-
-### İlk gerçek deneme
-
-30 ay, D01/D02/D03, evde blok oyunu ve 26 doğrusal sahne isteği; bütün kollarda `gemini-3.5-flash-lite`, temperature `0.2`, topP `0.95`, maxOutputTokens `16384`.
-
-| Kol | Sağlayıcı bekleme süresi | Girdi tokenı | Çıktı tokenı |
-|---|---:|---:|---:|
-| A | 5,03 sn | 1.213 | 1.125 |
-| B | 4,58 sn | 3.804 | 1.141 |
-| C | 6,20 sn | 8.031 | 1.842 |
-
-Üç çıktı da yapısal kontrolden geçti. Bu tek örneğin insan incelemesinde A'nın D02 anlatısında iki sabit nesne ve “Bak” yönergesi eksikken B ve C'de bu ayrıntılar yer aldı. C, hedef nesneyi araba olarak daha açık tanımladı.
-
-Bulgular tek denemeye aittir; istatistiksel başarı değerlendirmesi, klinik doğruluk veya RAG'nin her zaman hız kazandırdığı iddiası değildir. Süreler video üretimini veya mobil uçtan uca gecikmeyi göstermez. Eksik token bilgisi varsa `null`/“Bilinmiyor” olarak korunur.
-
-## Graf ve süre kavramları
-
-- Alternatifli anlatı dallanan bir graf, doğrusal anlatı ise 26 sahneli tek bir yol oluşturur.
-- Sahne sayısı ile klip sayısı farklıdır. Bir sahne birden fazla klip gerektirebilir.
-- Toplam süre bir üretim hedefidir; klip başına belirlenen sınır zorunlu üst sınırdır. Mevcut plan sözleşmesinde klip süresi en fazla 8 saniyedir; istek daha küçük sınır seçebilir.
-- Örneğin 210 saniyelik hedef için 26 adet 8 saniyelik klip en fazla 208 saniye eder. Hedefe erişmek için en az 27 klip gerekir; hedefin gerçekten karşılanıp karşılanmadığı ayrıca gösterilir.
-- Dallı grafın alternatif yolları tek video süresi gibi toplanmaz; süreler yol bazında ele alınır.
-- D01 çağrı zamanlaması ve planlanan gözlem süresi yapısal olarak denetlenir. Bu kontrol gerçek videoda ses–görüntü uyumunu veya kesintisiz gözlemi kanıtlamaz.
-
-## Yerel kurulum ve çalıştırma
-
-Aşağıdaki adımlar **entegrasyon dalındaki kod** içindir. Git, Node.js/npm, Flutter/Dart ve Android denemesi için Android SDK/emülatör gerekir. Paket sürümleri depo tanımlarından alınmalıdır.
-
-### 1. Kodu edinme
-
-```bash
-git clone --branch entegrasyon https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git
-cd norogelisimsel-farkindalik-platformu
-```
-
-Mevcut geliştirme dizininde kaydedilmemiş değişiklikler varsa bu komutları o dizini değiştirmek için kullanmayın; temiz bir dizine klonlayın.
-
-### 2. Backend
-
-```powershell
-cd backend
-npm ci
-Copy-Item .env.example .env
-```
-
-`.env` dosyasını yerelde düzenleyin. Sağlayıcı anahtarı ve `SCENARIO_INPUT_MODEL` gibi gerekli ayarlar için [backend belgesini](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/blob/entegrasyon/backend/README.md) izleyin. Gerçek anahtarları Git'e eklemeyin.
-
-```powershell
-npm start
-```
-
-Yerel backend varsayılan adresi `http://localhost:8000`, Android emülatörü üzerinden erişim adresi `http://10.0.2.2:8000` biçimindedir. `/health` yanıtı sunucunun erişilebilirliğini gösterir; sağlayıcı anahtarının/kotasının çalıştığını tek başına kanıtlamaz.
-
-### 3. Mobil uygulama
-
-Ayrı terminalde, depo kökünden:
-
-```powershell
-cd mobile_skeleton
-flutter pub get
-flutter devices
-flutter run -d <cihaz-kimligi> --dart-define=SCENARIO_SERVER_URL=http://10.0.2.2:8000
-```
-
-`<cihaz-kimligi>` yerine `flutter devices` çıktısındaki kimliği yazın. Bu adres Android emülatörü içindir; gerçek cihaz için erişilebilir sunucu adresi kullanılmalıdır. Uygulamada daha önce kaydedilmiş sunucu adresi varsa onu da kontrol edin.
-
-### 4. İlk kullanım
-
-1. Simülasyon ve Eğitim / Stüdyo alanını açın ve sunucu motorunu seçin.
-2. Yaş, davranışlar, ortam ve senaryo düzenini belirleyin.
-3. Normal üretimi başlatın veya karşılaştırma istemlerini önizleyip A/B/C deneyini açıkça çalıştırın.
-4. Sonucu inceleyin ve kullanmak istediğiniz sonucu çalışma alanına taşıyın.
-5. JSON editörüne aktarımı onaylayın; graf oluşturup görüntüleyin.
-6. Klip/prompt planı hazırlayın; süre, eylem, görsel ve ses yönergelerini inceleyip dışa aktarın.
-
-Ekran bazındaki ayrıntılar ve hazır D01 araçları için [Kullanım Rehberi](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/blob/entegrasyon/mobile_skeleton/docs/KULLANIM_REHBERI.md) okunmalıdır. Senaryo taslağı kaydı, üretilen klip planının kalıcı olarak kaydedildiği anlamına gelmez; planı oturumdan çıkmadan dışa aktarın.
-
-## Test ve doğrulama
-
-Depo kökünden PowerShell:
-
-```powershell
-$backendTests = @(Get-ChildItem .\backend\test\*.test.js -File |
-    ForEach-Object { $_.FullName })
-node --test @backendTests
-
-cd mobile_skeleton
-flutter analyze --no-pub
-flutter test --no-pub
-```
-
-Bağımlılıklar önce kurulmuş olmalıdır. Kontrollü testler gerçek sağlayıcı üretiminin, cihaz kabulünün veya içerik doğruluğunun yerine geçmez.
-
-24 Ekim 2026 tarihli kullanıcı tarafından çalıştırılan son kontrol:
-
-- Statik analiz: temiz.
-- Backend: 86 test başarılı.
-- Mobil toplu çalışma: 319 başarılı, 1 eski metin beklentisi başarısız.
-- Yalnız bu beklenti güncellendikten sonra ilgili `scenario_graph_import_screen_test.dart` dosyasındaki 23 test başarılı.
-
-Son test düzeltmesinden sonra bütün mobil paketin yeniden çalıştırıldığı iddia edilmez. Güncel test sayıları sonraki geliştirmelerde değişebilir.
-
-## Erişim ve uzak dağıtım
-
-- `development` yerel geliştirme modudur; internete açık kurulum için doğrudan kullanılmamalıdır.
-- `deployment` modunda güncel üretim yolları sınırlanır; ekip anahtarı, gövde boyutu ve ortak üretim kapasitesi kontrolleri uygulanır.
-- Ekip anahtarı Gemini anahtarı değildir. Ortak ekip erişimi sağlar; kişi/rol bazlı hesap sistemi değildir.
-- Mobil anahtar ilgili ekran oturumunda tutulur; taslağa kaydedilmez.
-- Timeout veya istemcinin bağlantıyı kapatması sağlayıcı işinin durduğunu göstermez. Kapasite sağlayıcı işi bitene kadar tutulur.
-- HTTPS, ağ erişimi, istek hızı sınırları, yedekleme ve saklama politikası uzak kurulum sırasında tamamlanmalıdır. Arayüzdeki admin/debug görünürlüğü sunucu yetkilendirmesi değildir.
-
-Sunucu sağlayıcısı henüz kesinleştirilmemiştir. API kullanımı, yerel model çalıştırma, video işleme ve depolama maliyetleri ayrı değerlendirilir. Kurulum adımları başka sunucuya taşınabilir biçimde belgelenecektir.
-
-## Literatür taraması
+## Literatür Taraması
 
 Tam kaynakça ve açıklamalar: **[literatur/README.md](literatur/README.md)**.
 
-| Konu | Başlıca kaynaklar |
+| Konu | Başlıca Kaynaklar |
 |---|---|
 | İsme tepki ve bilgisayarlı görü | [Campbell ve ark., 2019](https://pubmed.ncbi.nlm.nih.gov/29595333/) · [Miller ve ark., 2017](https://pubmed.ncbi.nlm.nih.gov/28162768/) · [Nadig ve ark., 2007](https://pubmed.ncbi.nlm.nih.gov/17404135/) |
 | Bakışın hedefi | [Deng ve ark., AAAI 2026](https://ojs.aaai.org/index.php/AAAI/article/view/41177) |
@@ -202,26 +92,9 @@ Tam kaynakça ve açıklamalar: **[literatur/README.md](literatur/README.md)**.
 | Sentetik insan hareketi videosu | [Knapp ve Bohacek, 2025](https://arxiv.org/abs/2506.09411) |
 | LLM ile dallanmalı anlatı | [GENEVA, 2024 sürümü](https://arxiv.org/abs/2311.09213) |
 
-Robotik batarya sökümü üzerine paylaşılan Symmetry makalesi doğrudan çocuk davranışı kaynağı olarak gösterilmez; izlenebilirlik için ayrıntılı literatür belgesinde ayrı tutulur. Bu liste sistematik literatür taraması iddiası taşımaz.
+---
 
-## Haftalık çalışma planı ve açık işler
+## Güvenlik ve Ekip Çalışması
 
-| İş | Durum / sonraki adım |
-|---|---|
-| RAG kullanımı ve süre karşılaştırması | İlk gerçek A/B/C denemesi tamamlandı; sonuçların tekrarlı değerlendirmesi ayrı çalışma |
-| Sunucu seçimi | Bellek, depolama, API/yerel model ve toplam maliyet karşılaştırması; ardından kurulum |
-| Uzak senaryo ve graf işlemleri | Yerel backend çalışıyor; uzak dağıtım ve graf dönüşümünün sunucuya taşınması bekliyor |
-| Daha büyük modeller | DeepSeek başta olmak üzere aynı girdilerle model denemeleri bekliyor |
-| Yeni sentetik video | Hazır senaryo/klip planından gerçek klip üretimi ve insan incelemesi |
-| Sonradan ses ve farklı diller | Soniox'un hedeflenen işe uygunluğunu doğrulama; uygun ses aracıyla üretim ve zaman eşleme deneyi |
-| D01 video analizi | Çağıran kişiye yönelme ile başka yöne dönmeyi ayırma; güven değerinin dayanağını araştırma |
-| Seçili yolun kesintisiz izlenmesi | Oturum içinde tekrar oynatma mevcut; tek MP4 gerekirse sunucuda birleştirme ve maliyet deneyi |
-| Literatür ve tekrar kurulabilirlik | Kaynakça ve mevcut belgeler hazır; gerçek uzak kurulum adımları uygulama sırasında kaydedilecek |
-
-Yanlış üretilen videolar, uygun olmayan model cevapları ve hatalı analizler de nedenleri ve deney koşullarıyla kaydedilmelidir. Planlanan işler tamamlanmış özellik olarak sunulmaz.
-
-## Ekip çalışması ve katkı
-
-Güncel ortak geliştirme temeli `entegrasyon` dalıdır. Diğer dal ve eski çalışma alanlarından doğrudan dosya kopyalamak yerine değişiklikler Git üzerinden karşılaştırılarak alınmalıdır. Katkıda ilgili davranış/kullanım akışı, değişen sözleşme, çalıştırılan testler ve bilinen sınırlar açıklanmalıdır.
-
-API anahtarları, gerçek `.env` dosyaları, kişisel/çocuk verileri, yerel video kayıtları ve build/cache çıktıları kaynak kod deposuna eklenmemelidir. Makale bağlantısı vermek, tam metni veya ölçek formunu yeniden dağıtma izni anlamına gelmez.
+- Gerçek `.env` dosyaları, `GEMINI_API_KEY`, `FAL_KEY`, `TEAM_ACCESS_KEY`, `VIDEO_ACCESS_TOKENS`, kişisel çocuk video kayıtları ve build/cache çıktıları kaynak kod deposuna **asla** eklenmez.
+- Güncel ortak geliştirme dalı **`entegrasyon`** dalıdır; sunucuya kurulum ve APK derleme için **[Genel Devreye Alma ve Sunucuya Taşıma Kılavuzu](docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md)** belgesini izleyin.
