@@ -12,7 +12,7 @@ Bu belge, projeyi uzak bir sunucuya kurup **fiziksel Android telefondan** tek u�
 
 | Katman | Test / Doğrulama | Durum |
 |---|---|---|
-| **Backend (`backend/`)** | `node --test --test-concurrency=4 test/*.test.js` | **286 / 286 geçti** |
+| **Backend (`backend/`)** | `node --test --test-concurrency=4 test/*.test.js` | **288 / 288 geçti** |
 | **Otonom Video Analizi (`research/analysis/`)** | `python -m unittest research.analysis.test_autonomous_analysis` | **68 / 68 geçti** |
 | **Mobil Uygulama (`mobile_skeleton/`)** | `flutter analyze --no-pub` + `flutter test` | **Temiz · 508 / 508 geçti** |
 | **Sentetik Video Üretimi (`D01–D10`)** | Tipik, Atipik, Belirsiz ve Karma canlı HappyWan 2×45 sn üretimleri | **Doğrulandı** (Kerem 90 sn Karma + Asya 90 sn Saf Atipik onaylı) |
@@ -33,7 +33,7 @@ Tek bir Express sunucusu (`node backend/server.js`, `0.0.0.0:$PORT`) tüm uç no
   - 90 sn video tam analiz süresi (RTX 4050 6 GB referans): ~2,5–3 dk (VLM açıkken).
   - Sunucuda GPU yoksa CPU ile de çalışır (`ANALYSIS_ASR_DEVICE=cpu`, `ANALYSIS_GAZE_DEVICE=cpu`, `ANALYSIS_OBJECT_DEVICE=cpu`, `ANALYSIS_VLM_BACKEND=off`), ancak süre belirgin uzar ve `D04` VLM devre dışı kalır.
 - **RAM / Disk:** En az **16 GB RAM**, **40+ GB boş disk** (Python modelleri + Ollama VLM + video arşivi).
-- **Ağ ve TLS (Zorunlu):** `GuidedVideoScreen` güvenlik kuralı gereği yerel dışı tüm sunucular için **HTTPS** zorunlu tutar. Sunucu önünde **Caddy** veya **Nginx + Let's Encrypt** ters vekili (`client_max_body_size 150M; proxy_read_timeout 300s;`) bulunmalıdır.
+- **Ağ ve TLS (Zorunlu):** `GuidedVideoScreen` güvenlik kuralı gereği yerel dışı tüm sunucular için **HTTPS** zorunlu tutar. Sunucu önünde **Caddy** (`deployment/unified-server/Caddyfile`) veya **Nginx + Let's Encrypt** ters vekili (`client_max_body_size 360M; proxy_read_timeout 300s;`) bulunmalıdır.
 
 ---
 
@@ -49,7 +49,7 @@ Tek bir Express sunucusu (`node backend/server.js`, `0.0.0.0:$PORT`) tüm uç no
    python3 -m venv .venv_analysis
    source .venv_analysis/bin/activate
    pip install -r research/analysis/requirements.txt   # veya mevcut venv paketleri
-   python research/analysis/setup_local_models.py --download
+   python research/analysis/setup_local_models.py --download all --models-dir /opt/norogelisim/models --print-env
    ```
 4. **Yerel VLM (D04 Hayali Oyun ve VLM doğrulaması için — önerilir):**
    ```bash
@@ -75,19 +75,24 @@ Tek bir Express sunucusu (`node backend/server.js`, `0.0.0.0:$PORT`) tüm uç no
    VIDEO_GUIDED_GEMINI_ENABLED=true
    VIDEO_GUIDED_LIVE=true
    VIDEO_EXTERNAL_NETWORK=true
+   VIDEO_PROMPT_PROVIDER=gemini
+   VIDEO_PROMPT_MODEL=gemini-3-flash-preview
+   VIDEO_PROMPT_FALLBACK_MODELS=gemini-2.5-flash
    VIDEO_IMAGE_PROVIDER=fal
    VIDEO_IMAGE_MODEL=fal-ai/flux-2-pro
+   VIDEO_MODEL=happywan
+   VIDEO_HAPPYWAN_RESOLUTION=480p
    VIDEO_SOURCE_TRANSPORT=inline
    VIDEO_FAL_ACCOUNT_ID=<hesap-etiketi>
-   VIDEO_FAL_MANIFEST=/mutlak/yol/manifest.json
-   VIDEO_PRODUCTION_DIR=/mutlak/yol/video-storage
+   VIDEO_FAL_MANIFEST=/opt/norogelisim/storage/video-fal-manifest.json
+   VIDEO_PRODUCTION_DIR=/opt/norogelisim/storage/video-production
    VIDEO_TOTAL_BUDGET_MINOR=9400
    VIDEO_FFMPEG=/usr/bin/ffmpeg
    VIDEO_FFPROBE=/usr/bin/ffprobe
-   VIDEO_ACCESS_TOKENS={"ekip":"<uzun-rastgele-video-anahtari>"}
+   VIDEO_ACCESS_TOKENS={"ekip":"<en-az-24-karakter-rastgele-video-anahtari>"}
    FAL_KEY=<fal-anahtari>
    ```
-   *(İpucu: Demo kolaylığı için `TEAM_ACCESS_KEY` ile `VIDEO_ACCESS_TOKENS` içindeki anahtarı aynı veya ayrı tanımlayabilirsiniz; aynı olursa telefonda tek anahtar hem analizi hem video üretimini açar.)*
+   *(İpucu: Demo kolaylığı için `TEAM_ACCESS_KEY` ile `VIDEO_ACCESS_TOKENS` içindeki anahtarı aynı ve en az 24 karakter (`openssl rand -hex 24`) tanımlayabilirsiniz; böylece telefonda tek anahtar hem analizi hem video üretimini açar. Canlı yeni video üretimi için 24 saatte bir `npm run video:prepare` ile manifesti yenileyin.)*
 
 ---
 

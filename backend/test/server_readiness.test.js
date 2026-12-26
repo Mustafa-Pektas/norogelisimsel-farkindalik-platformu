@@ -1,4 +1,7 @@
 'use strict';
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { runReadinessChecks, formatReport, isNonPlaceholderSecret } = require('../check_server_readiness');
@@ -34,4 +37,49 @@ test('check_server_readiness detects missing deployment secrets and never leaks 
   assert.doesNotMatch(text, /ULTRA_SECRET_TOKEN_NEVER_PRINT_9999/);
   assert.ok(configured.items.some(i => i.name === 'TEAM_ACCESS_KEY' && i.status === 'ok'));
   assert.ok(configured.items.some(i => i.name === 'VIDEO_ACCESS_TOKENS' && i.status === 'ok'));
+});
+
+test('check_server_readiness rejects short (<24 char) VIDEO_ACCESS_TOKENS and expired Fal manifests', async t => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'readiness-test-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const expiredPath = path.join(tmpDir, 'expired.json');
+  fs.writeFileSync(expiredPath, JSON.stringify({
+    generate: { endpoint: 'alibaba/happy-wan/image-to-video', price: { expiresAt: Date.now() - 60000 } },
+  }));
+
+  const freshPath = path.join(tmpDir, 'fresh.json');
+  fs.writeFileSync(freshPath, JSON.stringify({
+    generate: { endpoint: 'alibaba/happy-wan/image-to-video', price: { expiresAt: Date.now() + 3600000 } },
+  }));
+
+  const bad = await runReadinessChecks({
+    BACKEND_MODE: 'deployment',
+    TEAM_ACCESS_KEY: 'valid-team-key-1234567890',
+    AUTONOMOUS_ANALYSIS_ENABLED: 'false',
+    VIDEO_PRODUCTION_ENABLED: 'true',
+    VIDEO_PROVIDER: 'fal',
+    FAL_KEY: 'fal-valid-secret-key-123456',
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ ekip: 'too-short-16char' }),
+    VIDEO_FAL_MANIFEST: expiredPath,
+    VIDEO_FFMPEG: 'nonexistent-ffmpeg-binary-xyz',
+    VIDEO_FFPROBE: 'nonexistent-ffprobe-binary-xyz',
+  }, { checkNetwork: false });
+  assert.ok(bad.items.some(i => i.name === 'VIDEO_ACCESS_TOKENS' && i.status === 'fail' && i.detail.includes('24 karakter')));
+  assert.ok(bad.items.some(i => i.name === 'VIDEO_FAL_MANIFEST' && i.status === 'fail' && i.detail.includes('dolmuş')));
+
+  const good = await runReadinessChecks({
+    BACKEND_MODE: 'deployment',
+    TEAM_ACCESS_KEY: 'valid-team-key-1234567890',
+    AUTONOMOUS_ANALYSIS_ENABLED: 'false',
+    VIDEO_PRODUCTION_ENABLED: 'true',
+    VIDEO_PROVIDER: 'fal',
+    FAL_KEY: 'fal-valid-secret-key-123456',
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ ekip: 'a-very-long-valid-token-at-least-24-chars' }),
+    VIDEO_FAL_MANIFEST: freshPath,
+    VIDEO_FFMPEG: 'nonexistent-ffmpeg-binary-xyz',
+    VIDEO_FFPROBE: 'nonexistent-ffprobe-binary-xyz',
+  }, { checkNetwork: false });
+  assert.ok(good.items.some(i => i.name === 'VIDEO_ACCESS_TOKENS' && i.status === 'ok'));
+  assert.ok(good.items.some(i => i.name === 'VIDEO_FAL_MANIFEST' && i.status === 'ok'));
 });

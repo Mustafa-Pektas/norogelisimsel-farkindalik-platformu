@@ -52,12 +52,17 @@ def release_repnet_cuda(*, max_vram_gb: float = 8.5) -> None:
 
 def _default_weights_candidates() -> list[str]:
     repo_parent = Path(__file__).resolve().parents[3]
-    return [
+    models_env = os.environ.get("NOROGELISIM_MODELS", "").strip()
+    fname = "6DRepNet360_Full-Rotation_300W_LP+Panoptic.pth"
+    cands = [
         os.environ.get("REPNET360_WEIGHTS", ""),
-        str(repo_parent / "araclar" / "6DRepNet360_Full-Rotation_300W_LP+Panoptic.pth"),
-        str(repo_parent / "calisma" / "models" / "6DRepNet360_Full-Rotation_300W_LP+Panoptic.pth"),
-        "/opt/norogelisim/araclar/6DRepNet360_Full-Rotation_300W_LP+Panoptic.pth",
+        str(Path(models_env) / fname) if models_env else "",
+        str(repo_parent / "araclar" / fname),
+        str(repo_parent / "calisma" / "models" / fname),
+        f"/opt/norogelisim/models/{fname}",
+        f"/opt/norogelisim/araclar/{fname}",
     ]
+    return [c for c in cands if c]
 
 
 def find_repnet360_weights(weights_path: Optional[str | Path] = None) -> Optional[str]:

@@ -7,13 +7,19 @@ const { execFileSync } = require('node:child_process');
 const dotenv = require('dotenv');
 
 async function prepare({ fetchImpl = fetch, env = process.env } = {}) {
-  const config = { ...dotenv.parse(fs.readFileSync(path.join(__dirname, '.env'))), ...env };
+  const envFile = path.join(__dirname, '.env');
+  const fileConfig = fs.existsSync(envFile) ? dotenv.parse(fs.readFileSync(envFile)) : {};
+  const config = { ...fileConfig, ...env };
   if (!config.FAL_KEY) throw Error('fal_key_missing');
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const output = path.resolve(__dirname, '../outputs/video_live_setup_' + stamp);
   fs.mkdirSync(output, { recursive: true });
-  const tools = config.VIDEO_FFMPEG && config.VIDEO_FFPROBE ? { ffmpeg: config.VIDEO_FFMPEG, ffprobe: config.VIDEO_FFPROBE } :
-    JSON.parse(fs.readFileSync(path.resolve(__dirname, '../outputs/video_tools/paths.json'), 'utf8').replace(/^\uFEFF/, ''));
+  const toolsPathsFile = path.resolve(__dirname, '../outputs/video_tools/paths.json');
+  const tools = config.VIDEO_FFMPEG && config.VIDEO_FFPROBE
+    ? { ffmpeg: config.VIDEO_FFMPEG, ffprobe: config.VIDEO_FFPROBE }
+    : (fs.existsSync(toolsPathsFile)
+      ? JSON.parse(fs.readFileSync(toolsPathsFile, 'utf8').replace(/^\uFEFF/, ''))
+      : { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' });
   for (const key of ['ffmpeg', 'ffprobe']) {
     const version = execFileSync(tools[key], ['-version'], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/)[0];
     console.log(version);
@@ -122,7 +128,10 @@ async function prepare({ fetchImpl = fetch, env = process.env } = {}) {
     fs.writeFileSync(path.join(output, type + '.pricing.json'), JSON.stringify({ retrievedAt: now, ...pricing }, null, 2));
     fs.writeFileSync(path.join(output, type + '.llms.txt'), docs);
   }
-  const manifestPath = path.join(__dirname, 'video_fal_manifest.local.json');
+  const manifestPath = config.VIDEO_FAL_MANIFEST
+    ? path.resolve(__dirname, config.VIDEO_FAL_MANIFEST)
+    : path.join(__dirname, 'video_fal_manifest.local.json');
+  fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
   const localEnv = path.join(__dirname, '.env.video.local');
   // Do not replace an existing session identity, selected mode or local config.

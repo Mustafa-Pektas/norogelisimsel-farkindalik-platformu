@@ -544,13 +544,13 @@ function installGuidedVideo(app, service, env, route, fetchImpl = fetch) {
   const GEMINI_COOLDOWN_MS = 3 * 60 * 1000;
   const retryableGeminiError = err => {
     const code = err?.code || '';
-    return ['guided_gemini_http_429', 'guided_gemini_http_500', 'guided_gemini_http_502',
+    return ['guided_gemini_http_404', 'guided_gemini_http_429', 'guided_gemini_http_500', 'guided_gemini_http_502',
       'guided_gemini_http_503', 'guided_gemini_http_504', 'guided_gemini_incomplete',
       'guided_gemini_timeout'].includes(code) ||
       err?.name === 'AbortError' || err?.name === 'TimeoutError' ||
       err?.name === 'TypeError' || /fetch failed/i.test(err?.message || '');
   };
-  const shouldCooldownGemini = err => ['guided_gemini_timeout', 'guided_gemini_http_503', 'guided_gemini_http_504'].includes(err?.code || '') ||
+  const shouldCooldownGemini = err => ['guided_gemini_http_404', 'guided_gemini_timeout', 'guided_gemini_http_503', 'guided_gemini_http_504'].includes(err?.code || '') ||
     err?.name === 'TypeError' || /fetch failed/i.test(err?.message || '');
   const orderGeminiCandidates = models => {
     const now = Date.now();

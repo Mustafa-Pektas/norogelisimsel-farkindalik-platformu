@@ -30,9 +30,10 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 
-echo "=== [1/7] Sistem paketleri (git, curl, ffmpeg, python3, ufw) kuruluyor ==="
+echo "=== [1/7] Sistem paketleri (git, curl, ffmpeg, python3, OpenCV/MediaPipe lib, ufw) kuruluyor ==="
 apt-get update
-apt-get install -y ca-certificates curl git gnupg openssl ffmpeg python3 python3-venv python3-pip ufw
+apt-get install -y ca-certificates curl git gnupg openssl ffmpeg python3 python3-venv python3-pip ufw libgl1
+apt-get install -y libglib2.0-0t64 || apt-get install -y libglib2.0-0 || true
 
 echo "=== [2/7] Node.js 24 LTS kuruluyor ==="
 if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | cut -d. -f1 | tr -d v)" -lt 22 ]]; then
@@ -52,6 +53,7 @@ fi
 
 echo "=== [4/7] Uygulama kullanıcısı ve klasörler hazırlanıyor ($BASE_DIR) ==="
 id -u "$APP_USER" >/dev/null 2>&1 || useradd --system --create-home --shell /bin/bash "$APP_USER"
+usermod -aG video,render "$APP_USER" 2>/dev/null || true
 mkdir -p "$BASE_DIR"/{app,models,storage/video-production,tmp-analysis}
 chown -R "$APP_USER:$APP_USER" "$BASE_DIR"
 
@@ -83,8 +85,15 @@ if [[ "$MODE" == "gpu" ]]; then
   if ! command -v ollama >/dev/null 2>&1; then
     echo "-> Ollama kuruluyor (D04 Hayali Oyun VLM için)..."
     curl -fsSL https://ollama.com/install.sh | sh
-    systemctl enable --now ollama || true
   fi
+  systemctl enable --now ollama || true
+  echo "-> Ollama servisinin hazır olması bekleniyor..."
+  for _ in $(seq 1 15); do
+    if curl -sf http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+  done
   sudo -u "$APP_USER" "$BASE_DIR/venv/bin/python" "$BASE_DIR/app/research/analysis/setup_local_models.py" \
     --download all --models-dir "$BASE_DIR/models" --print-env
 else

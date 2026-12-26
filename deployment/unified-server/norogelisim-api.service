@@ -8,7 +8,8 @@ Type=simple
 User=norogelisim
 Group=norogelisim
 WorkingDirectory=/opt/norogelisim/app/backend
-EnvironmentFile=/opt/norogelisim/app/backend/.env
+# Ortam degiskenleri server.js icindeki dotenv.config() tarafindan .env dosyasindan
+# dogrudan okunur (systemd EnvironmentFile JSON tirnaklarini bozabildigi icin bilerek kullanilmaz).
 ExecStart=/usr/bin/node /opt/norogelisim/app/backend/server.js
 Restart=always
 RestartSec=5
