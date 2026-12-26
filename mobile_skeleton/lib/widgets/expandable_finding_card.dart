@@ -63,27 +63,41 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
   Widget build(BuildContext context) {
     final f = widget.finding;
 
+    final accentRailColor = switch (f.level) {
+      AwarenessLevel.green => const Color(0xFF10B981),
+      AwarenessLevel.yellow => const Color(0xFFD97706),
+      AwarenessLevel.red => const Color(0xFFDC2626),
+      AwarenessLevel.inconclusive => const Color(0xFF94A3B8),
+    };
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: _isExpanded ? _badgeTextColor.withValues(alpha: 0.3) : const Color(0xFFE2E8F0),
+          color: _isExpanded ? accentRailColor.withValues(alpha: 0.45) : const Color(0xFFE2E8F0),
         ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+            blurRadius: 5,
+            offset: const Offset(0, 1),
           ),
         ],
       ),
-      child: Column(
-        children: [
-          // KAPALI HAL / BAŞLIK SATIRI (Tek dokunuşla açılır)
-          InkWell(
-            borderRadius: BorderRadius.circular(16),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(color: accentRailColor, width: 3.5),
+          ),
+        ),
+        child: Column(
+          children: [
+            // KAPALI HAL / BAŞLIK SATIRI (Tek dokunuşla açılır)
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
             onTap: () {
               setState(() {
                 _isExpanded = !_isExpanded;
@@ -275,6 +289,7 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

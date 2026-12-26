@@ -469,7 +469,7 @@ void main() {
     expect(destination('Video Analizi'), findsOneWidget);
     expect(find.text('Gözlem videosunu yükleyin ve otomatik analiz edin.'), findsOneWidget);
     expect(dashboardEntry('Simülasyon ve Eğitim Stüdyosu'), findsOneWidget);
-    expect(find.text('Klinik senaryo ve sentetik video promptları üretin.'),
+    expect(find.text('Gözlem senaryosu ve sentetik video üretin.'),
         findsOneWidget);
     expect(find.textContaining('otomatik zaman damgalı kanıt analizi'), findsNothing);
     expect(find.textContaining('Klinik davranış akışı, seans kurgulama'), findsNothing);

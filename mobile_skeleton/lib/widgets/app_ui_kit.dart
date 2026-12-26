@@ -32,7 +32,8 @@ class AppStatusBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: foreground.withValues(alpha: 0.16)),
       ),
       child: icon == null
           ? textWidget
@@ -137,63 +138,78 @@ class AppGroupLabel extends StatelessWidget {
   }
 }
 
-/// Ana panel ve stüdyo üstü için sade, derin koyu-slate hero banner.
+/// Ana panel ve stüdyo üstü için sade, derin koyu-slate mimari başlık yüzeyi.
 class AppHeroBanner extends StatelessWidget {
   const AppHeroBanner({
     super.key,
     required this.title,
     required this.subtitle,
+    this.eyebrow,
     this.chips = const [],
   });
 
   final String title;
   final String subtitle;
+  final String? eyebrow;
   final List<Widget> chips;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF0F172A), Color(0xFF1E3A5F)],
+          colors: [Color(0xFF0B1220), Color(0xFF13263E)],
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
         boxShadow: [
           BoxShadow(
-            color: AppColors.ink.withValues(alpha: 0.10),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+            color: AppColors.ink.withValues(alpha: 0.08),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (eyebrow != null && eyebrow!.isNotEmpty) ...[
+            Text(
+              eyebrow!.toUpperCase(),
+              style: const TextStyle(
+                color: Color(0xFF5EEAD4),
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.0,
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
           Text(
             title,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 18,
+              fontSize: 19,
               fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
-              height: 1.2,
+              letterSpacing: -0.4,
+              height: 1.18,
             ),
           ),
           const SizedBox(height: 6),
           Text(
             subtitle,
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.80),
+              color: Colors.white.withValues(alpha: 0.78),
               fontSize: 12.5,
-              height: 1.4,
+              height: 1.45,
             ),
           ),
           if (chips.isNotEmpty) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             Wrap(spacing: 8, runSpacing: 6, children: chips),
           ],
         ],
@@ -202,7 +218,7 @@ class AppHeroBanner extends StatelessWidget {
   }
 }
 
-/// Koyu hero üzerinde cam efektli küçük özet rozeti.
+/// Koyu hero üzerinde sade yarı saydam özet etiketi.
 class AppHeroChip extends StatelessWidget {
   const AppHeroChip({super.key, required this.icon, required this.label});
 
@@ -212,16 +228,16 @@ class AppHeroChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+        color: Colors.white.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: const Color(0xFF99F6E4)),
+          Icon(icon, size: 13, color: const Color(0xFF5EEAD4)),
           const SizedBox(width: 5),
           Flexible(
             child: Text(
@@ -235,6 +251,97 @@ class AppHeroChip extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Sol kenar vurgulu, sakin bilgilendirme ve etik sorumluluk reddi şeridi.
+class AppNoticeBanner extends StatelessWidget {
+  const AppNoticeBanner({
+    super.key,
+    required this.text,
+    this.title,
+    this.icon = Icons.info_outline_rounded,
+    this.accentColor = AppColors.amber,
+    this.backgroundColor = AppColors.amberSoft,
+    this.borderColor = AppColors.amberBorder,
+  });
+
+  final String text;
+  final String? title;
+  final IconData icon;
+  final Color accentColor;
+  final Color backgroundColor;
+  final Color borderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: 3.5,
+              decoration: BoxDecoration(
+                color: accentColor,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(10),
+                  bottomLeft: Radius.circular(10),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(icon, color: accentColor, size: 17),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (title != null && title!.isNotEmpty) ...[
+                            Text(
+                              title!,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: accentColor,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                          ],
+                          Text(
+                            text,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: accentColor,
+                              fontWeight: FontWeight.w500,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

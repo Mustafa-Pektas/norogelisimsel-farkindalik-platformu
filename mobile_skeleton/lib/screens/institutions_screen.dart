@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_ui_kit.dart';
 
 class InstitutionsScreen extends StatelessWidget {
   const InstitutionsScreen({super.key});
@@ -38,82 +40,112 @@ class InstitutionsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.canvas,
       appBar: AppBar(
-        title: const Text('Kurum bilgileri', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-        backgroundColor: const Color(0xFF0F172A),
-        foregroundColor: Colors.white,
-        elevation: 0,
+        title: const Text('Kurum bilgileri'),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
-          // Etik ve Rehberlik Bilgilendirmesi
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.blue.shade50,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.blue.shade200),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          const AppNoticeBanner(
+            icon: Icons.info_outline_rounded,
+            accentColor: AppColors.primaryInk,
+            backgroundColor: AppColors.primarySoft,
+            borderColor: Color(0xFFBFDBFE),
+            text:
+                'Kurum bilgileri güncellik açısından doğrulanmadı. Başvurmadan önce kurumdan bilgi alın. '
+                'Bu ekran arama, harita veya randevu açmaz.',
+          ),
+          const SizedBox(height: 18),
+          const AppSectionHeader(
+            title: 'Referans Sağlık Kurumları',
+            subtitle: 'Üniversite hastanelerinin çocuk ruh sağlığı ve gelişimsel pediatri birimleri.',
+          ),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
               children: [
-                Icon(Icons.info_outline, color: Colors.blue.shade800),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Kurum bilgileri güncellik açısından doğrulanmadı. Başvurmadan önce kurumdan bilgi alın. '
-                    'Bu ekran arama, harita veya randevu açmaz.',
-                    style: TextStyle(fontSize: 13, color: Colors.blue.shade900, height: 1.3),
-                  ),
-                ),
+                for (var i = 0; i < _institutions.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+                  _buildInstitutionTile(_institutions[i]),
+                ],
               ],
             ),
           ),
-          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
 
-          ..._institutions.map((c) {
-            return Card(
-              elevation: 2,
-              margin: const EdgeInsets.only(bottom: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      c.name,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      c.department,
-                      style: TextStyle(color: Colors.teal.shade800, fontWeight: FontWeight.w600, fontSize: 13),
-                    ),
-                    const Divider(height: 18),
-                    Row(
-                      children: [
-                        const Icon(Icons.location_on_outlined, size: 18, color: Colors.grey),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(c.address, style: const TextStyle(fontSize: 12.5, color: Colors.black87)),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(Icons.phone_outlined, size: 18, color: Colors.grey),
-                        const SizedBox(width: 6),
-                        Text(c.phone, style: const TextStyle(fontSize: 12.5, color: Colors.black87)),
-                      ],
-                    ),
-                  ],
+  Widget _buildInstitutionTile(HealthCenter c) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  c.name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14.5,
+                    color: AppColors.ink,
+                    height: 1.3,
+                  ),
                 ),
               ),
-            );
-          }),
+              const SizedBox(width: 8),
+              AppStatusBadge(
+                label: c.city,
+                background: AppColors.surfaceMuted,
+                foreground: AppColors.inkSecondary,
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            c.department,
+            style: const TextStyle(
+              color: AppColors.teal,
+              fontWeight: FontWeight.w600,
+              fontSize: 12.5,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(Icons.location_on_outlined, size: 15, color: AppColors.inkMuted),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  c.address,
+                  style: const TextStyle(fontSize: 12.5, color: AppColors.inkSecondary, height: 1.35),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Icon(Icons.phone_outlined, size: 15, color: AppColors.inkMuted),
+              const SizedBox(width: 6),
+              Text(
+                c.phone,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.ink,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );

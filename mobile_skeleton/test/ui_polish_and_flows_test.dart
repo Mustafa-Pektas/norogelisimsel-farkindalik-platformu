@@ -1,0 +1,150 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:neuro_awareness_app/main.dart';
+import 'package:neuro_awareness_app/models/models.dart';
+import 'package:neuro_awareness_app/screens/institutions_screen.dart';
+import 'package:neuro_awareness_app/screens/ontology_detail_screen.dart';
+import 'package:neuro_awareness_app/theme/app_theme.dart';
+import 'package:neuro_awareness_app/widgets/expandable_finding_card.dart';
+
+void main() {
+  testWidgets('Ana Panel güncel D01–D10 metinlerini gösterir ve eski D01 GPU / Klinik senaryo metinlerini taşımaz', (tester) async {
+    await tester.pumpWidget(const NeuroAwarenessApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('D01–D10 Otonom Analiz'), findsOneWidget);
+    expect(find.text('D01–D10 Analiz'), findsOneWidget);
+    expect(find.text('Gözlem senaryosu ve sentetik video üretin.'), findsOneWidget);
+    expect(find.text('D01 GPU'), findsNothing);
+    expect(find.text('D01 GPU Analizi'), findsNothing);
+    expect(find.textContaining('Klinik senaryo'), findsNothing);
+    expect(find.byKey(const ValueKey('home-open-video-archive')), findsOneWidget);
+  });
+
+  for (final viewport in [
+    const Size(320, 640),
+    const Size(390, 844),
+    const Size(430, 932),
+  ]) {
+    testWidgets('Dar/standart/geniş ekranda (${viewport.width.toInt()}px) Ana Panel, Detay, Kurum ve Stüdyo taşma olmadan çizilir', (tester) async {
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(const NeuroAwarenessApp());
+      await tester.pumpAndSettle();
+
+      // D01 detay ekranına geçiş ve geri dönüş
+      final d01Tile = find.byKey(const ValueKey('behavior-card:D01'));
+      await tester.ensureVisible(d01Tile);
+      await tester.tap(d01Tile);
+      await tester.pumpAndSettle();
+      expect(find.byType(OntologyDetailScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('behavior-purpose')), findsOneWidget);
+      expect(find.byKey(const ValueKey('behavior-preparation')), findsOneWidget);
+      expect(find.byKey(const ValueKey('behavior-instruction')), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Kurum bilgileri ekranına geçiş ve geri dönüş
+      final instBtn = find.widgetWithText(OutlinedButton, 'Kurum bilgileri');
+      await tester.ensureVisible(instBtn);
+      await tester.tap(instBtn);
+      await tester.pumpAndSettle();
+      expect(find.byType(InstitutionsScreen), findsOneWidget);
+      expect(find.text('Referans Sağlık Kurumları'), findsOneWidget);
+      expect(find.text('Ankara'), findsNWidgets(2));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Simülasyon ve Eğitim sekmesi
+      await tester.tap(find.text('Simülasyon ve Eğitim'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('studio-guided-video')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('ExpandableFindingCard tüm farkındalık seviyelerini çizer, açılır ve oynatma geri çağrısını tetikler', (tester) async {
+    var played = false;
+    final items = [
+      BehaviorFinding(
+        code: 'D01',
+        name: 'İsme Tepki Verme',
+        detected: false,
+        latencySec: null,
+        startSeconds: 12.0,
+        endSeconds: 22.0,
+        evidenceTimeframe: '00:12 – 00:22',
+        level: AwarenessLevel.red,
+        explanation: 'Seslenmeyi izleyen pencerede baş yönelimi gözlenmedi.',
+        metrics: const {'peak_yaw_delta_deg': 4.2},
+      ),
+      BehaviorFinding(
+        code: 'D02',
+        name: 'İşaret Edilen Hedefe Yönelme',
+        detected: true,
+        latencySec: 1.4,
+        startSeconds: 30.0,
+        endSeconds: 36.0,
+        evidenceTimeframe: '00:30 – 00:36',
+        level: AwarenessLevel.green,
+        explanation: 'İşaret doğrultusuna bakış yönelimi gözlendi.',
+      ),
+      BehaviorFinding(
+        code: 'D04',
+        name: 'Hayali Oyun',
+        detected: false,
+        latencySec: null,
+        startSeconds: 45.0,
+        endSeconds: 55.0,
+        evidenceTimeframe: '00:45 – 00:55',
+        level: AwarenessLevel.yellow,
+        explanation: 'Kısmi etkileşim gözlendi; sonuç belirsiz.',
+      ),
+      BehaviorFinding(
+        code: 'D08',
+        name: 'Sözel Yönerge',
+        detected: false,
+        latencySec: null,
+        startSeconds: null,
+        endSeconds: null,
+        evidenceTimeframe: 'Zaman bilgisi yok',
+        level: AwarenessLevel.inconclusive,
+        explanation: 'Yeterli gözlem koşulu oluşmadığı için değerlendirilemedi.',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              ExpandableFindingCard(
+                finding: items[0],
+                onPlayEvidence: () => played = true,
+              ),
+              ExpandableFindingCard(finding: items[1]),
+              ExpandableFindingCard(finding: items[2]),
+              ExpandableFindingCard(finding: items[3]),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Kırmızı kartı aç ve Oynat düğmesine bas
+    await tester.tap(find.text('İsme Tepki Verme'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('baş yönelimi gözlenmedi'), findsOneWidget);
+    await tester.tap(find.textContaining('Oynat (00:12)'));
+    await tester.pumpAndSettle();
+    expect(played, isTrue);
+  });
+}

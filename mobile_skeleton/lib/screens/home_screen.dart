@@ -160,26 +160,27 @@ class _HomeScreenState extends State<HomeScreen> {
               }),
             ),
             child: NavigationBar(
+              height: 66,
               selectedIndex: _currentTabIndex,
               onDestinationSelected: _selectTab,
               backgroundColor: Colors.white,
-              indicatorColor: const Color(0xFF0F172A).withValues(alpha: 0.08),
+              indicatorColor: AppColors.primarySoft,
               elevation: 0,
               labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
               destinations: const [
                 NavigationDestination(
-                  icon: Icon(Icons.dashboard_outlined),
-                  selectedIcon: Icon(Icons.dashboard_rounded, color: Color(0xFF0F172A)),
+                  icon: Icon(Icons.dashboard_outlined, color: AppColors.inkMuted),
+                  selectedIcon: Icon(Icons.dashboard_rounded, color: AppColors.primaryInk),
                   label: 'Ana\u00A0Panel',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.analytics_outlined),
-                  selectedIcon: Icon(Icons.analytics_rounded, color: Color(0xFF0F172A)),
+                  icon: Icon(Icons.analytics_outlined, color: AppColors.inkMuted),
+                  selectedIcon: Icon(Icons.analytics_rounded, color: AppColors.primaryInk),
                   label: 'Video Analizi',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.movie_creation_outlined),
-                  selectedIcon: Icon(Icons.movie_creation_rounded, color: Color(0xFF0F172A)),
+                  icon: Icon(Icons.movie_creation_outlined, color: AppColors.inkMuted),
+                  selectedIcon: Icon(Icons.movie_creation_rounded, color: AppColors.primaryInk),
                   label: 'Simülasyon ve Eğitim',
                 ),
               ],
@@ -199,49 +200,30 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const AppHeroBanner(
+            eyebrow: '12–36 Ay · D01–D10 Çerçevesi',
             title: 'Erken Gelişim Gözlem & Eğitim',
             subtitle:
-                '12–36 ay nörogelişimsel davranış kartları, dallı video simülasyonları ve yerel GPU destekli D01 baş hareketi analizi.',
+                'D01–D10 otonom video davranış analizi, sentetik gözlem videosu üretimi ve etkileşimli eğitim kartları.',
             chips: [
               AppHeroChip(icon: Icons.menu_book_outlined, label: '10 Davranış Kartı'),
-              AppHeroChip(icon: Icons.play_circle_outline, label: 'D01 & D02 Videolu'),
-              AppHeroChip(icon: Icons.memory_rounded, label: 'D01 GPU Analizi'),
+              AppHeroChip(icon: Icons.analytics_outlined, label: 'D01–D10 Otonom Analiz'),
+              AppHeroChip(icon: Icons.movie_creation_outlined, label: 'Sentetik Video Stüdyosu'),
             ],
           ),
           const SizedBox(height: 12),
 
-          // KLİNİK SORUMLULUK REDDİ
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: AppColors.amberSoft,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.amberBorder),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.shield_outlined, color: AppColors.amber, size: 19),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Bu platform tıbbi tanı koymaz; gelişimsel takip ve bilgilendirme amaçlıdır.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.amber,
-                      fontWeight: FontWeight.w500,
-                      height: 1.35,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          // BİLİMSEL VE ETİK SORUMLULUK REDDİ
+          const AppNoticeBanner(
+            icon: Icons.shield_outlined,
+            text:
+                'Bu platform tıbbi tanı koymaz; gelişimsel takip ve bilgilendirme amaçlıdır.',
           ),
           const SizedBox(height: 22),
 
           // PLATFORM MODLARI VE HIZLI ERİŞİM
           const AppSectionHeader(
             title: 'Temel Çalışma Modları',
-            subtitle: 'Analiz veya interaktif eğitim akışına doğrudan geçin.',
+            subtitle: 'Analiz veya eğitim/üretim akışına doğrudan geçin.',
           ),
 
           _buildModeCard(
@@ -250,14 +232,14 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Icons.analytics_outlined,
             accentColor: AppColors.teal,
             accentSoft: AppColors.tealSoft,
-            badgeLabel: 'D01 GPU',
+            badgeLabel: 'D01–D10 Analiz',
             onTap: () => _selectTab(1),
           ),
           const SizedBox(height: 10),
 
           _buildModeCard(
             title: 'Simülasyon ve Eğitim Stüdyosu',
-            subtitle: 'Klinik senaryo ve sentetik video promptları üretin.',
+            subtitle: 'Gözlem senaryosu ve sentetik video üretin.',
             icon: Icons.movie_creation_outlined,
             accentColor: AppColors.primary,
             accentSoft: AppColors.primarySoft,
@@ -266,10 +248,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 24),
 
-          // DAVRANIŞ KATALOĞU (D01–D10)
+          // DAVRANIŞ KATALOĞU (D01–D10 — tek birleşik liste yüzeyi, kart kalabalığı yok)
           const AppSectionHeader(
             title: 'Davranış Kataloğu (D01–D10)',
-            subtitle: '12–36 ay erken işaret referans kartları.',
+            subtitle: '12–36 ay erken sosyal iletişim referans kartları.',
             badge: AppStatusBadge(
               label: '10 Kart',
               background: AppColors.surfaceMuted,
@@ -277,68 +259,30 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          ...BehaviorCards.all.map((card) {
-            final hasVideo = videoReadyCards.contains(card.id);
-            return Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                dense: true,
-                key: ValueKey('behavior-card:${card.id}'),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                leading: Container(
-                  width: 44,
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: hasVideo ? AppColors.tealSoft : AppColors.primarySoft,
-                    borderRadius: BorderRadius.circular(10),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var i = 0; i < BehaviorCards.all.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, indent: 68, endIndent: 14),
+                  _buildCatalogRow(
+                    context,
+                    BehaviorCards.all[i],
+                    hasVideo: videoReadyCards.contains(BehaviorCards.all[i].id),
                   ),
-                  child: Text(
-                    card.id,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: hasVideo ? AppColors.teal : AppColors.primary,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-                title: Text(
-                  card.title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13.5,
-                    color: AppColors.ink,
-                  ),
-                ),
-                subtitle: hasVideo
-                    ? const Padding(
-                        padding: EdgeInsets.only(top: 4),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: AppStatusBadge(
-                            label: 'Videolu örnek hazır',
-                            background: AppColors.emeraldSoft,
-                            foreground: AppColors.emerald,
-                          ),
-                        ),
-                      )
-                    : null,
-                trailing: const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.inkMuted),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => OntologyDetailScreen(card: card),
-                )),
-              ),
-            );
-          }),
-          const SizedBox(height: 16),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
 
-          // YETKİLİ SAĞLIK MERKEZLERİ BUTONU
+          // SAĞLIK KURUMLARI BİLGİ LİSTESİ BUTONU
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(double.infinity, 48),
               backgroundColor: AppColors.surface,
               side: const BorderSide(color: AppColors.borderStrong),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () {
               Navigator.push(
@@ -346,13 +290,80 @@ class _HomeScreenState extends State<HomeScreen> {
                 MaterialPageRoute(builder: (context) => const InstitutionsScreen()),
               );
             },
-            icon: const Icon(Icons.local_hospital_outlined, color: AppColors.ink),
+            icon: const Icon(Icons.local_hospital_outlined, color: AppColors.ink, size: 19),
             label: const Text(
               'Kurum bilgileri',
-              style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.bold),
+              style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildCatalogRow(
+    BuildContext context,
+    BehaviorCard card, {
+    required bool hasVideo,
+  }) {
+    return ListTile(
+      dense: true,
+      key: ValueKey('behavior-card:${card.id}'),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      leading: Container(
+        width: 44,
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: hasVideo ? AppColors.tealSoft : AppColors.surfaceMuted,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: hasVideo
+                ? AppColors.teal.withValues(alpha: 0.22)
+                : AppColors.border,
+          ),
+        ),
+        child: Text(
+          card.id,
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: hasVideo ? AppColors.teal : AppColors.ink,
+            fontSize: 12,
+            letterSpacing: -0.2,
+          ),
+        ),
+      ),
+      title: Text(
+        card.title,
+        style: const TextStyle(
+          fontWeight: FontWeight.w600,
+          fontSize: 13.5,
+          color: AppColors.ink,
+        ),
+      ),
+      subtitle: hasVideo
+          ? const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: AppStatusBadge(
+                  label: 'Videolu örnek hazır',
+                  background: AppColors.emeraldSoft,
+                  foreground: AppColors.emerald,
+                  icon: Icons.play_arrow_rounded,
+                ),
+              ),
+            )
+          : null,
+      trailing: const Icon(
+        Icons.chevron_right_rounded,
+        size: 18,
+        color: AppColors.inkMuted,
+      ),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => OntologyDetailScreen(card: card),
+        ),
       ),
     );
   }

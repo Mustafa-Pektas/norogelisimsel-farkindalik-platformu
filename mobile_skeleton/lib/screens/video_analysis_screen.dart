@@ -1448,37 +1448,17 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
             ],
 
             if (!_isCustomVideo && !widget.experimentalD01)
-              Container(
-                key: const ValueKey('video-analysis-example-notice'),
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceMuted,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.info_outline_rounded, size: 16, color: AppColors.inkSecondary),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Örnek video — analiz edilmedi.',
-                            style: TextStyle(fontSize: 12.5, color: AppColors.inkSecondary, fontWeight: FontWeight.w600),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Analiz başlatmak için aşağıdan "Video seç" ile bir gözlem videosu yükleyin.',
-                            style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+              const Padding(
+                key: ValueKey('video-analysis-example-notice'),
+                padding: EdgeInsets.only(bottom: 12),
+                child: AppNoticeBanner(
+                  icon: Icons.info_outline_rounded,
+                  accentColor: AppColors.inkSecondary,
+                  backgroundColor: AppColors.surfaceMuted,
+                  borderColor: AppColors.border,
+                  title: 'Örnek video — analiz edilmedi.',
+                  text:
+                      'Analiz başlatmak için aşağıdan "Video seç" ile bir gözlem videosu yükleyin.',
                 ),
               ),
 
@@ -1486,17 +1466,20 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
             Container(
               key: _previewKey,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppColors.ink.withValues(alpha: 0.12),
+                ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
                   ),
                 ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(13),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: _toggleControls,
