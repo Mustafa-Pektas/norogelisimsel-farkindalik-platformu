@@ -3,6 +3,7 @@ import 'dart:io';
 import '../services/graph_playback_controller.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import '../services/clip_video_store.dart';
@@ -94,6 +95,8 @@ class SyntheticVideoStudioScreen extends StatefulWidget {
   final ScenarioGenerationService? generationService;
   final ScenarioDraftStore? scenarioDraftStore;
   final ClipPlanGenerationService? clipPlanService;
+  /// `null` iken yalnızca debug/test derlemelerinde (`kDebugMode`) geliştirici/araştırma araçlarını gösterir.
+  final bool? showDeveloperTools;
 
   const SyntheticVideoStudioScreen({
     super.key,
@@ -106,6 +109,7 @@ class SyntheticVideoStudioScreen extends StatefulWidget {
     this.scenarioDraftStore,
     this.clipPlanService,
     this.pickClipVideo,
+    this.showDeveloperTools,
   });
 
   @override
@@ -1034,6 +1038,8 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
     );
   }
 
+  bool get _showDeveloperTools => widget.showDeveloperTools ?? kDebugMode;
+
   @override
   Widget build(BuildContext context) {
     final screen = Scaffold(
@@ -1043,7 +1049,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         title: GestureDetector(
           key: const ValueKey('studio-admin-title'),
           behavior: HitTestBehavior.opaque,
-          onTap: _handleEasterEggTap,
+          onTap: _showDeveloperTools ? _handleEasterEggTap : null,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1080,6 +1086,22 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
             tooltip: 'Üretilen Videolarım',
             icon: const Icon(Icons.video_library_outlined, size: 20),
             onPressed: _openVideoArchive,
+          ),
+          IconButton(
+            key: const ValueKey('studio-appbar-server-settings'),
+            tooltip: 'Sunucu Bağlantı Ayarları',
+            icon: const Icon(Icons.dns_outlined, size: 20),
+            onPressed: () async {
+              final saved = await ServerSettingsDialog.show(
+                context,
+                showArmSelector: _showDeveloperTools,
+              );
+              if (!mounted) return;
+              if (saved) {
+                _teamAccessKeyController.text = ServerApiService.accessKey;
+              }
+              setState(() {});
+            },
           ),
           if (_selectedEngine == 'server')
             IconButton(icon: const Icon(Icons.copy_all_outlined, size: 20), tooltip: 'Sunucu ham cevabını kopyala',
@@ -1158,18 +1180,19 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                     label: const Text('Hazır Videolar'),
                     onPressed: () => _scrollToSection(_readyVideosSectionKey),
                   ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('studio-jump-video-production'),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: AppColors.primarySoft.withValues(alpha: 0.55),
-                      foregroundColor: AppColors.primary,
-                      side: BorderSide(color: AppColors.primary.withValues(alpha: 0.25)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  if (_showDeveloperTools)
+                    OutlinedButton.icon(
+                      key: const ValueKey('studio-jump-video-production'),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: AppColors.primarySoft.withValues(alpha: 0.55),
+                        foregroundColor: AppColors.primary,
+                        side: BorderSide(color: AppColors.primary.withValues(alpha: 0.25)),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      ),
+                      icon: const Icon(Icons.movie_creation_outlined, size: 16),
+                      label: const Text('Video Üretimi'),
+                      onPressed: () => _scrollToSection(_videoProductionSectionKey),
                     ),
-                    icon: const Icon(Icons.movie_creation_outlined, size: 16),
-                    label: const Text('Video Üretimi'),
-                    onPressed: () => _scrollToSection(_videoProductionSectionKey),
-                  ),
                   OutlinedButton.icon(
                     key: const ValueKey('studio-jump-builder'),
                     style: OutlinedButton.styleFrom(
@@ -1357,66 +1380,68 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                     trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                     onTap: _openingD01Playback ? null : () => _openBundledExample(d02PointingDirectionExample),
                   ),
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-                  ListTile(
-                    key: const ValueKey('open-d01-playback'),
-                    enabled: !_openingD01Playback,
-                    dense: true,
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: AppColors.primarySoft,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: const Icon(Icons.play_circle_outline_rounded, color: AppColors.primary, size: 19),
-                    ),
-                    title: const Text('Hazır D01 örneği: videolu dallı oynatma', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-                    onTap: _openingD01Playback ? null : _openD01Playback,
-                  ),
-                  KeyedSubtree(
-                    key: _videoProductionSectionKey,
-                    child: const AppGroupLabel(
-                      label: 'AKTİF VİDEO ÜRETİMİ (FAL.AI)',
-                      accentColor: AppColors.primary,
-                    ),
-                  ),
-                  ListTile(
-                    key: const ValueKey('open-codex-rag-en8-plan'),
-                    leading: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: AppColors.primarySoft,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.movie_creation_outlined, color: AppColors.primary, size: 20),
-                    ),
-                    title: const Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'RAG kaynaklı İngilizce plan · 8 saniyelik klipler',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink),
+                  if (_showDeveloperTools) ...[
+                    const Divider(height: 1, indent: 16, endIndent: 16),
+                    ListTile(
+                      key: const ValueKey('open-d01-playback'),
+                      enabled: !_openingD01Playback,
+                      dense: true,
+                      leading: Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(9),
                         ),
-                        AppStatusBadge(
-                          label: 'Aktif · 8×8 sn',
-                          background: AppColors.primarySoft,
-                          foreground: AppColors.primary,
-                        ),
-                      ],
+                        child: const Icon(Icons.play_circle_outline_rounded, color: AppColors.primary, size: 19),
+                      ),
+                      title: const Text('Hazır D01 örneği: videolu dallı oynatma', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                      onTap: _openingD01Playback ? null : _openD01Playback,
                     ),
-                    subtitle: const Text('Codex tarafından yazıldı · 8 × 8 sn · Gemini çağrısı yok', style: TextStyle(fontSize: 12)),
-                    trailing: const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.primary),
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ClipProductionPlanScreen(
-                      graphAssetPath: 'assets/scenarios/d01_codex_rag_en8_graph.json',
-                      planAssetPath: 'assets/scenarios/d01_codex_rag_en8_plan.json',
-                      sourceContext: {'source': 'codex_rag_authored', 'author': 'Codex', 'geminiUsed': false,
-                        'retrievalSourceAsset': 'assets/scenarios/d01_codex_rag_en8_source.json',
-                        'clipSeconds': 8, 'totalSeconds': 64},
-                    ))),
-                  ),
+                    KeyedSubtree(
+                      key: _videoProductionSectionKey,
+                      child: const AppGroupLabel(
+                        label: 'AKTİF VİDEO ÜRETİMİ (FAL.AI)',
+                        accentColor: AppColors.primary,
+                      ),
+                    ),
+                    ListTile(
+                      key: const ValueKey('open-codex-rag-en8-plan'),
+                      leading: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(Icons.movie_creation_outlined, color: AppColors.primary, size: 20),
+                      ),
+                      title: const Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'RAG kaynaklı İngilizce plan · 8 saniyelik klipler',
+                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.ink),
+                          ),
+                          AppStatusBadge(
+                            label: 'Aktif · 8×8 sn',
+                            background: AppColors.primarySoft,
+                            foreground: AppColors.primary,
+                          ),
+                        ],
+                      ),
+                      subtitle: const Text('Codex tarafından yazıldı · 8 × 8 sn · Gemini çağrısı yok', style: TextStyle(fontSize: 12)),
+                      trailing: const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.primary),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ClipProductionPlanScreen(
+                        graphAssetPath: 'assets/scenarios/d01_codex_rag_en8_graph.json',
+                        planAssetPath: 'assets/scenarios/d01_codex_rag_en8_plan.json',
+                        sourceContext: {'source': 'codex_rag_authored', 'author': 'Codex', 'geminiUsed': false,
+                          'retrievalSourceAsset': 'assets/scenarios/d01_codex_rag_en8_source.json',
+                          'clipSeconds': 8, 'totalSeconds': 64},
+                      ))),
+                    ),
+                  ],
                   const AppGroupLabel(
                     label: 'SENARYO VE PLAN ARAÇLARI',
                     accentColor: AppColors.inkSecondary,
@@ -1437,42 +1462,44 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                     trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                     onTap: () => _openWorkspace(),
                   ),
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-                  ListTile(
-                    key: const ValueKey('open-clip-production-plan'),
-                    dense: true,
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceMuted,
-                        borderRadius: BorderRadius.circular(9),
+                  if (_showDeveloperTools) ...[
+                    const Divider(height: 1, indent: 16, endIndent: 16),
+                    ListTile(
+                      key: const ValueKey('open-clip-production-plan'),
+                      dense: true,
+                      leading: Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceMuted,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: const Icon(Icons.video_library_outlined, color: AppColors.ink, size: 19),
                       ),
-                      child: const Icon(Icons.video_library_outlined, color: AppColors.ink, size: 19),
-                    ),
-                    title: const Text('Hazır D01 klip planı ve video eşleme', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const ClipProductionPlanScreen()),
-                    ),
-                  ),
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-                  ListTile(
-                    key: const ValueKey('open-scenario-graph'),
-                    dense: true,
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceMuted,
-                        borderRadius: BorderRadius.circular(9),
+                      title: const Text('Hazır D01 klip planı ve video eşleme', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const ClipProductionPlanScreen()),
                       ),
-                      child: const Icon(Icons.account_tree_outlined, color: AppColors.inkMuted, size: 19),
                     ),
-                    title: const Text('Hazır D01 grafını görüntüle', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const ScenarioGraphScreen()),
+                    const Divider(height: 1, indent: 16, endIndent: 16),
+                    ListTile(
+                      key: const ValueKey('open-scenario-graph'),
+                      dense: true,
+                      leading: Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceMuted,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: const Icon(Icons.account_tree_outlined, color: AppColors.inkMuted, size: 19),
+                      ),
+                      title: const Text('Hazır D01 grafını görüntüle', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const ScenarioGraphScreen()),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -1498,9 +1525,11 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
             _normalResultView(),
             const SizedBox(height: 14),
 
-            // GELİŞMİŞ & ARAŞTIRMA ARAÇLARI (KAPALI ÇEKMECE)
-            _buildEngineSelectorCard(),
-            const SizedBox(height: 14),
+            // GELİŞMİŞ & ARAŞTIRMA ARAÇLARI (Release APK'da gizli, debug/testte kapalı çekmece)
+            if (_showDeveloperTools) ...[
+              _buildEngineSelectorCard(),
+              const SizedBox(height: 14),
+            ],
 
 
 

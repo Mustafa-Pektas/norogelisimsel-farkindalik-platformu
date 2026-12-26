@@ -1,5 +1,13 @@
 ﻿# Güncel durum — 26 Aralık 2026
 
+## Seviye 1 mobil temizlik (ölü dosyalar ve Release UI sadeleştirmesi) — 26 Aralık
+
+- Uygulamadan hiçbir akışla ulaşılamayan 8 ölü Dart dosyası (~2.830 satır) kaldırıldı (`simulation_mode_screen.dart`, `interactive_player_screen.dart`, `age_slider_card.dart`, `scenario_picker_sheet.dart`, `floating_decision_sheet.dart`, `api_key_dialog.dart`, `models/video_analysis.dart`, `services/video_analysis_service.dart`); `SimulationState` enum'u `fullscreen_video_screen.dart` içine taşındı.
+- `VideoAnalysisScreen` ve `SyntheticVideoStudioScreen` için `showDeveloperTools` (varsayılan `kDebugMode`) eklendi: Release APK'da `Geliştirici Aracı · Yalnız D01 Baş Hareketi Pilotu`, `Codex tarafından yazıldı` İngilizce planı, mükerrer hazır D01 araç satırları, gizli Admin modu ve `Gelişmiş ve Araştırma Ayarları` çekmecesi gizlenirken; Stüdyo üst çubuğuna doğrudan `ServerSettingsDialog` düğmesi eklendi. Debug/test koşularında mevcut ekip testleri korunur.
+- Doğrulama (yalnız birim/widget ve statik analiz; fiziksel cihaz Release APK kontrolü ayrıdır): `flutter analyze --no-pub` 0 sorun, `flutter test --no-pub` **522/522 geçti** (yeni `showDeveloperTools: false` Release UI kontrolü dahil). Push veya canlı dağıtım yapılmadı.
+
+---
+
 ## Kurum bilgileri ekranı (81 il, konum izinsiz harita/MHRS/Alo 182) — 26 Aralık
 
 - `mobile_skeleton/lib/data/health_centers_data.dart` ve `lib/screens/institutions_screen.dart` yenilendi: eski 4 sabit kayıt (Ankara Üni yanlış Tandoğan Rektörlük adresi dahil) yerine Türkiye'nin 7 bölgesinden resmi `.edu.tr`/`.gov.tr` kaynaklarıyla doğrulanmış **19 kamu/üniversite çocuk ruh sağlığı birimi** ve **81 il seçici + Türkçe-normalize arama** eklendi.

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -34,6 +35,8 @@ class VideoAnalysisScreen extends StatefulWidget {
   final bool experimentalD01;
   final D01PilotApi? pilotApi;
   final String initialPilotAccessKey;
+  /// `null` iken yalnızca debug/test derlemelerinde (`kDebugMode`) geliştirici araçlarını gösterir.
+  final bool? showDeveloperTools;
 
   const VideoAnalysisScreen({
     super.key,
@@ -45,6 +48,7 @@ class VideoAnalysisScreen extends StatefulWidget {
     this.experimentalD01 = false,
     this.pilotApi,
     this.initialPilotAccessKey = '',
+    this.showDeveloperTools,
   });
 
   @override
@@ -1637,42 +1641,44 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              // GELİŞTİRİCİ / EKİP ARACI: Yalnız D01 pilotu (ana otonom analizden ayrı)
-              Card(
-                elevation: 0,
-                color: AppColors.surfaceMuted,
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: const BorderSide(color: AppColors.border),
-                ),
-                child: ListTile(
-                  key: const ValueKey('open-d01-pilot-analysis'),
-                  dense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                  leading: const Icon(Icons.science_outlined, color: AppColors.inkMuted, size: 20),
-                  title: const Text(
-                    'Geliştirici Aracı · Yalnız D01 Baş Hareketi Pilotu',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: AppColors.inkSecondary),
+              if (widget.showDeveloperTools ?? kDebugMode) ...[
+                const SizedBox(height: 16),
+                // GELİŞTİRİCİ / EKİP ARACI: Yalnız D01 pilotu (Release APK'da gizli, debug/testte açık)
+                Card(
+                  elevation: 0,
+                  color: AppColors.surfaceMuted,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: AppColors.border),
                   ),
-                  subtitle: const Text(
-                    'Elle hedef/çağrı işaretlemeli eski deney aracı',
-                    style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.inkMuted, size: 18),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => VideoAnalysisScreen(
-                        experimentalD01: true,
-                        pilotApi: widget.pilotApi,
-                        pickVideo: widget.pickVideo,
-                        initialPilotAccessKey: widget.initialPilotAccessKey,
+                  child: ListTile(
+                    key: const ValueKey('open-d01-pilot-analysis'),
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                    leading: const Icon(Icons.science_outlined, color: AppColors.inkMuted, size: 20),
+                    title: const Text(
+                      'Geliştirici Aracı · Yalnız D01 Baş Hareketi Pilotu',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: AppColors.inkSecondary),
+                    ),
+                    subtitle: const Text(
+                      'Elle hedef/çağrı işaretlemeli eski deney aracı',
+                      style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.inkMuted, size: 18),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => VideoAnalysisScreen(
+                          experimentalD01: true,
+                          pilotApi: widget.pilotApi,
+                          pickVideo: widget.pickVideo,
+                          initialPilotAccessKey: widget.initialPilotAccessKey,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
           ],
         ),

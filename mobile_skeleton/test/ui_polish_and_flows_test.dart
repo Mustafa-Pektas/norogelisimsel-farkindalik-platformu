@@ -5,6 +5,8 @@ import 'package:neuro_awareness_app/main.dart';
 import 'package:neuro_awareness_app/models/models.dart';
 import 'package:neuro_awareness_app/screens/institutions_screen.dart';
 import 'package:neuro_awareness_app/screens/ontology_detail_screen.dart';
+import 'package:neuro_awareness_app/screens/synthetic_video_studio_screen.dart';
+import 'package:neuro_awareness_app/screens/video_analysis_screen.dart';
 import 'package:neuro_awareness_app/theme/app_theme.dart';
 import 'package:neuro_awareness_app/widgets/expandable_finding_card.dart';
 import 'package:neuro_awareness_app/widgets/server_settings_dialog.dart';
@@ -186,5 +188,36 @@ void main() {
     expect(find.text('Örnek yerel adres'), findsNothing);
     await tester.tap(find.text('Kapat'));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('Release modunda (showDeveloperTools=false) geliştirici ve deney araçları gizlenir', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SyntheticVideoStudioScreen(showDeveloperTools: false),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('open-catalog-scenario')), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-d01-name-turning-playback')), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-d02-pointing-playback')), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-scenario-content')), findsOneWidget);
+    expect(find.byKey(const ValueKey('studio-guided-video')), findsOneWidget);
+    expect(find.byKey(const ValueKey('studio-appbar-server-settings')), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-codex-rag-en8-plan')), findsNothing);
+    expect(find.textContaining('Codex tarafından yazıldı'), findsNothing);
+    expect(find.byKey(const ValueKey('open-d01-playback')), findsNothing);
+    expect(find.byKey(const ValueKey('open-clip-production-plan')), findsNothing);
+    expect(find.byKey(const ValueKey('open-scenario-graph')), findsNothing);
+    expect(find.byKey(const ValueKey('studio-advanced-research-card')), findsNothing);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: VideoAnalysisScreen(showDeveloperTools: false),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('open-d01-pilot-analysis')), findsNothing);
+    expect(find.textContaining('Geliştirici Aracı'), findsNothing);
   });
 }

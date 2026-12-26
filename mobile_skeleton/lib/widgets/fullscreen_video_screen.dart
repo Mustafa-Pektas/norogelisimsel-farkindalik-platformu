@@ -4,9 +4,16 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import '../models/models.dart';
 import '../models/scenarios_data.dart';
-import '../screens/interactive_player_screen.dart' show SimulationState;
 import 'floating_video_controls.dart';
 import 'finding_notification_pill.dart';
+
+enum SimulationState {
+  idle,
+  playingRoot,
+  waitingDecision,
+  playingBranch,
+  finished,
+}
 
 class FullscreenVideoScreen extends StatefulWidget {
   final VideoPlayerController controller;

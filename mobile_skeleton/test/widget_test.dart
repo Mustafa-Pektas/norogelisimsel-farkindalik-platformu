@@ -13,7 +13,6 @@ import 'package:neuro_awareness_app/screens/scenario_graph_import_screen.dart';
 import 'package:neuro_awareness_app/screens/synthetic_video_studio_screen.dart';
 import 'package:neuro_awareness_app/screens/video_analysis_screen.dart';
 import 'package:neuro_awareness_app/widgets/floating_video_controls.dart';
-import 'package:neuro_awareness_app/widgets/age_slider_card.dart';
 // Mevcut testlerdeki platform sınırları; gerçek dosya/model/video motoru yok.
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -209,7 +208,6 @@ void main() {
     expect(find.textContaining('Beklenen:'), findsNothing);
     expect(find.textContaining('ONT-'), findsNothing);
     expect(find.text('Şablon yaşı'), findsNothing);
-    expect(find.byType(AgeSliderCard), findsNothing);
     expect(find.textContaining('Yaş seçimi yalnız Şablon örnekleri içindir'), findsNothing);
     expect(dashboardEntry('Video Analizi'), findsOneWidget);
     expect(dashboardEntry('Simülasyon ve Eğitim Stüdyosu'), findsOneWidget);
