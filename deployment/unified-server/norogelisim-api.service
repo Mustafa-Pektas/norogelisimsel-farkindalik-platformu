@@ -1,0 +1,24 @@
+[Unit]
+Description=Norogelisimsel Farkindalik Platformu Birlesik API Sunucusu
+After=network-online.target ollama.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=norogelisim
+Group=norogelisim
+WorkingDirectory=/opt/norogelisim/app/backend
+EnvironmentFile=/opt/norogelisim/app/backend/.env
+ExecStart=/usr/bin/node /opt/norogelisim/app/backend/server.js
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# Loglar `sudo journalctl -u norogelisim-api -f` ile canli izlenebilir.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=norogelisim-api
+
+[Install]
+WantedBy=multi-user.target

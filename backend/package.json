@@ -5,6 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "server:check": "node check_server_readiness.js",
     "video:prepare": "node prepare_video_live.js",
     "video:check": "node check_video_live.js",
     "video:trial": "node prepare_video_trial.js",

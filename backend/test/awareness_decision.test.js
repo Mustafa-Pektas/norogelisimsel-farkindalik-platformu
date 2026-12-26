@@ -325,20 +325,36 @@ test('buildSafeChildEnv strips API secrets while preserving analysis and CUDA en
   const { buildSafeChildEnv } = require('../autonomous_analysis_jobs');
   const safe = buildSafeChildEnv({
     PATH: '/usr/bin',
+    LD_LIBRARY_PATH: '/usr/local/cuda/lib64',
     CUDA_VISIBLE_DEVICES: '0',
+    GROUNDING_DINO_DIR: '/opt/norogelisim/models/gdino',
+    REPNET360_WEIGHTS: '/opt/norogelisim/models/6DRepNet360.pth',
+    PAGE_MODEL: 'Octopus1/page-vitb',
+    TORCH_HOME: '/opt/norogelisim/cache/torch',
+    XDG_CACHE_HOME: '/opt/norogelisim/cache',
     ANALYSIS_OLLAMA_URL: 'http://127.0.0.1:11434',
     ANALYSIS_ASR_LANGUAGE: 'auto',
     GEMINI_API_KEY: 'secret-gemini-key',
     FAL_KEY: 'secret-fal-key',
+    OPENAI_API_KEY: 'secret-openai-key',
+    VIDEO_ACCESS_TOKENS: '{"ekip":"secret"}',
     TEAM_ACCESS_KEY: 'secret-team-key',
     PILOT_D01_WORKER_KEY: 'secret-worker-key',
   });
   assert.equal(safe.PATH, '/usr/bin');
+  assert.equal(safe.LD_LIBRARY_PATH, '/usr/local/cuda/lib64');
   assert.equal(safe.CUDA_VISIBLE_DEVICES, '0');
+  assert.equal(safe.GROUNDING_DINO_DIR, '/opt/norogelisim/models/gdino');
+  assert.equal(safe.REPNET360_WEIGHTS, '/opt/norogelisim/models/6DRepNet360.pth');
+  assert.equal(safe.PAGE_MODEL, 'Octopus1/page-vitb');
+  assert.equal(safe.TORCH_HOME, '/opt/norogelisim/cache/torch');
+  assert.equal(safe.XDG_CACHE_HOME, '/opt/norogelisim/cache');
   assert.equal(safe.ANALYSIS_OLLAMA_URL, 'http://127.0.0.1:11434');
   assert.equal(safe.ANALYSIS_ASR_LANGUAGE, 'auto');
   assert.equal(safe.GEMINI_API_KEY, undefined);
   assert.equal(safe.FAL_KEY, undefined);
+  assert.equal(safe.OPENAI_API_KEY, undefined);
+  assert.equal(safe.VIDEO_ACCESS_TOKENS, undefined);
   assert.equal(safe.TEAM_ACCESS_KEY, undefined);
   assert.equal(safe.PILOT_D01_WORKER_KEY, undefined);
 });

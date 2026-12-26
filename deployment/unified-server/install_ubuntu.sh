@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Nörogelişimsel Farkındalık Platformu — Ubuntu 24.04 Tek Akış Kurulum Yardımcısı
+# ==============================================================================
+# Kullanım (Ubuntu 24.04 sunucuda):
+#   chmod +x install_ubuntu.sh
+#   sudo ./install_ubuntu.sh --gpu     # NVIDIA GPU'lu sunucu (önerilen)
+#   sudo ./install_ubuntu.sh --cpu     # Yalnız CPU sunucu
+#
+# Not: Bu betik API anahtarlarını (.env) ve DNS alan adını SİZE bırakır;
+# hiçbir gizli anahtarı tahmin etmez veya internete göndermez.
+set -euo pipefail
+
+MODE="gpu"
+APP_USER="norogelisim"
+BASE_DIR="/opt/norogelisim"
+REPO_URL="https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git"
+BRANCH="entegrasyon"
+
+for arg in "$@"; do
+  case "$arg" in
+    --gpu) MODE="gpu" ;;
+    --cpu) MODE="cpu" ;;
+    *) echo "Bilinmeyen parametre: $arg (kullanım: --gpu veya --cpu)"; exit 1 ;;
+  esac
+done
+
+if [[ $EUID -ne 0 ]]; then
+  echo "[HATA] Lütfen sudo ile çalıştırın: sudo ./install_ubuntu.sh --$MODE"
+  exit 1
+fi
+
+echo "=== [1/7] Sistem paketleri (git, curl, ffmpeg, python3, ufw) kuruluyor ==="
+apt-get update
+apt-get install -y ca-certificates curl git gnupg openssl ffmpeg python3 python3-venv python3-pip ufw
+
+echo "=== [2/7] Node.js 24 LTS kuruluyor ==="
+if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | cut -d. -f1 | tr -d v)" -lt 22 ]]; then
+  curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
+  apt-get install -y nodejs
+fi
+node -v
+
+echo "=== [3/7] Caddy (otomatik HTTPS ters proxy) kuruluyor ==="
+if ! command -v caddy >/dev/null 2>&1; then
+  apt-get install -y debian-keyring debian-archive-keyring apt-transport-https
+  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
+  apt-get update
+  apt-get install -y caddy
+fi
+
+echo "=== [4/7] Uygulama kullanıcısı ve klasörler hazırlanıyor ($BASE_DIR) ==="
+id -u "$APP_USER" >/dev/null 2>&1 || useradd --system --create-home --shell /bin/bash "$APP_USER"
+mkdir -p "$BASE_DIR"/{app,models,storage/video-production,tmp-analysis}
+chown -R "$APP_USER:$APP_USER" "$BASE_DIR"
+
+if [[ ! -d "$BASE_DIR/app/.git" ]]; then
+  sudo -u "$APP_USER" git clone --branch "$BRANCH" "$REPO_URL" "$BASE_DIR/app"
+else
+  sudo -u "$APP_USER" git -C "$BASE_DIR/app" fetch origin "$BRANCH"
+  sudo -u "$APP_USER" git -C "$BASE_DIR/app" checkout "$BRANCH"
+  sudo -u "$APP_USER" git -C "$BASE_DIR/app" pull --ff-only origin "$BRANCH"
+fi
+
+echo "=== [5/7] Backend Node bağımlılıkları kuruluyor ==="
+sudo -u "$APP_USER" bash -lc "cd '$BASE_DIR/app/backend' && npm ci --omit=dev"
+
+echo "=== [6/7] Python analiz sanal ortamı ve yapay zekâ paketleri kuruluyor ($MODE) ==="
+if [[ ! -x "$BASE_DIR/venv/bin/python" ]]; then
+  sudo -u "$APP_USER" python3 -m venv "$BASE_DIR/venv"
+fi
+sudo -u "$APP_USER" "$BASE_DIR/venv/bin/pip" install --upgrade pip
+if [[ "$MODE" == "gpu" ]]; then
+  sudo -u "$APP_USER" "$BASE_DIR/venv/bin/pip" install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+else
+  sudo -u "$APP_USER" "$BASE_DIR/venv/bin/pip" install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+fi
+sudo -u "$APP_USER" "$BASE_DIR/venv/bin/pip" install -r "$BASE_DIR/app/research/analysis/requirements.txt"
+
+echo "=== [7/7] Yerel analiz modelleri indiriliyor ($BASE_DIR/models) ==="
+if [[ "$MODE" == "gpu" ]]; then
+  if ! command -v ollama >/dev/null 2>&1; then
+    echo "-> Ollama kuruluyor (D04 Hayali Oyun VLM için)..."
+    curl -fsSL https://ollama.com/install.sh | sh
+    systemctl enable --now ollama || true
+  fi
+  sudo -u "$APP_USER" "$BASE_DIR/venv/bin/python" "$BASE_DIR/app/research/analysis/setup_local_models.py" \
+    --download all --models-dir "$BASE_DIR/models" --print-env
+else
+  sudo -u "$APP_USER" "$BASE_DIR/venv/bin/python" "$BASE_DIR/app/research/analysis/setup_local_models.py" \
+    --download core --models-dir "$BASE_DIR/models" --print-env
+fi
+
+if [[ ! -f "$BASE_DIR/app/backend/.env" ]]; then
+  sudo -u "$APP_USER" cp "$BASE_DIR/app/backend/.env.example" "$BASE_DIR/app/backend/.env"
+  chmod 600 "$BASE_DIR/app/backend/.env"
+fi
+
+cp "$BASE_DIR/app/deployment/unified-server/norogelisim-api.service" /etc/systemd/system/norogelisim-api.service
+systemctl daemon-reload
+
+echo ""
+echo "========================================================================="
+echo " KURULUM TABANI TAMAMLANDI! ŞİMDİ SON 4 ADIMI YAPIN:"
+echo "========================================================================="
+echo " 1) Gizli anahtarları girin:  sudo -u $APP_USER nano $BASE_DIR/app/backend/.env"
+echo "    (TEAM_ACCESS_KEY, GEMINI_API_KEY, FAL_KEY, VIDEO_ACCESS_TOKENS)"
+echo " 2) Fal manifestini hazırlayın (video üretimi açıksa):"
+echo "    sudo -u $APP_USER bash -lc 'cd $BASE_DIR/app/backend && npm run video:prepare'"
+echo " 3) Sağlık denetimini çalıştırın:"
+echo "    sudo -u $APP_USER bash -lc 'cd $BASE_DIR/app/backend && npm run server:check'"
+echo " 4) Servisi ve HTTPS Caddy'yi başlatın:"
+echo "    sudo cp $BASE_DIR/app/deployment/unified-server/Caddyfile /etc/caddy/Caddyfile"
+echo "    sudo nano /etc/caddy/Caddyfile   # api.alanadiniz.com yerine alan adınızı yazın"
+echo "    sudo ufw allow 22/tcp && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw --force enable"
+echo "    sudo systemctl enable --now norogelisim-api && sudo systemctl reload caddy"
+echo "========================================================================="

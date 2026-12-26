@@ -1,0 +1,28 @@
+# Otomatik HTTPS ters proxy (Caddy 2)
+# Kurulum:
+#   1. Bu dosyayi /etc/caddy/Caddyfile konumuna kopyalayin.
+#   2. `api.alanadiniz.com` yerine kendi DNS A kaydi yonlendirilmis alan adinizi yazin.
+#   3. `sudo systemctl reload caddy` calistirin — Let's Encrypt SSL sertifikasi otomatik alinir.
+
+api.alanadiniz.com {
+	encode zstd gzip
+
+	# 2-10 dakikalik telefon MP4 yuklemeleri icin 360 MB siniri
+	request_body {
+		max_size 360MB
+	}
+
+	reverse_proxy 127.0.0.1:18088 {
+		transport http {
+			dial_timeout 5s
+			# Buyuk video yukleme ve yavas AI plan/gorsel yanitlari icin 300 sn pay
+			response_header_timeout 300s
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+}

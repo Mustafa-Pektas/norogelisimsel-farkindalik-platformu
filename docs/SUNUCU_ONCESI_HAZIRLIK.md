@@ -1,6 +1,8 @@
 # Sunucu Öncesi Hazırlık ve Fiziksel Android Dağıtım Kılavuzu
 
-Son doğrulama: **21 Aralık 2026** · Dal: `entegrasyon`
+> **Kapsamlı Adım Adım Kılavuz:** Sıfırdan sunucu seçimi, resmi linkler, Ubuntu 24.04 kurulumu, otomatik HTTPS/Caddy, fiziksel Android APK derleme, demo akışı ve sorun giderme için ana rehber: **[GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md](GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md)** ([Word .docx](GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.docx)).
+
+Son doğrulama: **26 Aralık 2026** · Dal: `entegrasyon`
 
 Bu belge, projeyi uzak bir sunucuya kurup **fiziksel Android telefondan** tek uçtan uca demo yapmadan önce doğrulanmış sistem durumunu, sunucu gereksinimlerini ve tek komutluk APK derleme adımlarını özetler.
 

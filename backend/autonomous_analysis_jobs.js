@@ -32,29 +32,41 @@ function resolveFirstExisting(candidates) {
 
 function defaultRuntimeConfig(env = process.env) {
   const repoParent = path.resolve(__dirname, '..', '..');
+  const modelsRoot = env.NOROGELISIM_MODELS || path.join(repoParent, 'calisma', 'models');
   const pythonExe = resolveFirstExisting([
     env.ANALYSIS_PYTHON,
     path.join(repoParent, 'calisma', 'venv_gpu_analysis', 'Scripts', 'python.exe'),
+    path.join(repoParent, 'venv_analysis', 'bin', 'python'),
+    path.join(repoParent, '.venv', 'bin', 'python'),
+    '/opt/norogelisim/venv/bin/python',
     env.PILOT_D01_FAST_PYTHON,
     path.join(repoParent, 'calisma', 'venv_d01_audio_20261108_01', 'Scripts', 'python.exe'),
   ]);
   const faceModel = resolveFirstExisting([
     env.ANALYSIS_FACE_MODEL,
     env.PILOT_D01_FACE_MODEL,
+    path.join(modelsRoot, 'face_landmarker.task'),
     path.join(repoParent, 'calisma', 'Video Analizinin Feasibility Testi', 'face_landmarker.task'),
+    '/opt/norogelisim/models/face_landmarker.task',
   ]);
   const whisperModel = resolveFirstExisting([
     env.ANALYSIS_WHISPER_MODEL,
     env.PILOT_D01_AUDIO_MODEL,
+    path.join(modelsRoot, 'd01_faster_whisper_small'),
     path.join(repoParent, 'calisma', 'models', 'd01_faster_whisper_small'),
+    '/opt/norogelisim/models/d01_faster_whisper_small',
   ]);
   const poseModel = resolveFirstExisting([
     env.ANALYSIS_POSE_MODEL,
+    path.join(modelsRoot, 'pose_landmarker_lite.task'),
     path.join(repoParent, 'calisma', 'models', 'pose_landmarker_lite.task'),
+    '/opt/norogelisim/models/pose_landmarker_lite.task',
   ]);
   const handModel = resolveFirstExisting([
     env.ANALYSIS_HAND_MODEL,
+    path.join(modelsRoot, 'hand_landmarker.task'),
     path.join(repoParent, 'calisma', 'models', 'hand_landmarker.task'),
+    '/opt/norogelisim/models/hand_landmarker.task',
   ]);
   return {
     pythonExe,
@@ -70,6 +82,11 @@ function defaultRuntimeConfig(env = process.env) {
     annotatedVideoEnabled:
       env.ANALYSIS_ANNOTATED_VIDEO !== '0' && env.ANALYSIS_ANNOTATED_VIDEO !== 'false',
     maxRetainedJobs: Math.max(1, Number(env.ANALYSIS_MAX_RETAINED_JOBS) || 3),
+    asrDevice: ['auto', 'cpu', 'cuda'].includes(env.ANALYSIS_ASR_DEVICE) ? env.ANALYSIS_ASR_DEVICE : null,
+    gazeDevice: ['auto', 'cuda', 'cpu', 'off'].includes(env.ANALYSIS_GAZE_DEVICE) ? env.ANALYSIS_GAZE_DEVICE : null,
+    objectDevice: ['auto', 'cuda', 'cpu', 'off'].includes(env.ANALYSIS_OBJECT_DEVICE) ? env.ANALYSIS_OBJECT_DEVICE : null,
+    vlmBackend: ['auto', 'ollama', 'off'].includes(env.ANALYSIS_VLM_BACKEND) ? env.ANALYSIS_VLM_BACKEND : null,
+    poseBackend: ['auto', 'mediapipe', 'rtmw'].includes(env.ANALYSIS_POSE_BACKEND) ? env.ANALYSIS_POSE_BACKEND : null,
   };
 }
 
@@ -88,6 +105,9 @@ const SAFE_CHILD_ENV_KEYS = [
   'HOME',
   'LANG',
   'LC_ALL',
+  'LD_LIBRARY_PATH',
+  'XDG_CACHE_HOME',
+  'TORCH_HOME',
   'CUDA_VISIBLE_DEVICES',
   'CUDA_PATH',
   'HF_HOME',
@@ -95,6 +115,9 @@ const SAFE_CHILD_ENV_KEYS = [
   'HF_HUB_OFFLINE',
   'TRANSFORMERS_OFFLINE',
   'NOROGELISIM_MODELS',
+  'GROUNDING_DINO_DIR',
+  'REPNET360_WEIGHTS',
+  'PAGE_MODEL',
   'OLLAMA_HOST',
   'RTMW_DET_MODEL',
   'RTMW_POSE_MODEL',
@@ -196,6 +219,21 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
       }
       if (cfg.annotatedVideoEnabled && job.annotatedVideoPath) {
         args.push('--annotated-video', job.annotatedVideoPath);
+      }
+      if (cfg.asrDevice) {
+        args.push('--asr-device', cfg.asrDevice);
+      }
+      if (cfg.gazeDevice) {
+        args.push('--gaze-device', cfg.gazeDevice);
+      }
+      if (cfg.objectDevice) {
+        args.push('--object-device', cfg.objectDevice);
+      }
+      if (cfg.vlmBackend) {
+        args.push('--vlm-backend', cfg.vlmBackend);
+      }
+      if (cfg.poseBackend) {
+        args.push('--pose-backend', cfg.poseBackend);
       }
 
       const child = spawn(cfg.pythonExe, args, {
