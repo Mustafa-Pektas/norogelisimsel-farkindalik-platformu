@@ -1,7 +1,12 @@
+# Kapsam: Bu imaj yalnızca Node.js senaryo/API katmanını çalıştırır; içinde
+# Python, FFmpeg ve research/analysis/ otonom video analiz hattı bulunmaz.
+# Otonom D01-D10 video analizi + GPU sunucu kurulumu için
+# deployment/unified-server/install_ubuntu.sh kullanılır.
 FROM node:24.21.0-bookworm-slim
 
 ENV NODE_ENV=production \
     BACKEND_MODE=deployment \
+    AUTONOMOUS_ANALYSIS_ENABLED=false \
     PORT=8000
 
 WORKDIR /app

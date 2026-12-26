@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
 
 const { evaluateAwarenessDecision } = require('../awareness_decision');
 const {
@@ -9,6 +12,16 @@ const {
   isSafeExplanation,
 } = require('../awareness_explainer');
 const { createApp } = require('../server');
+
+function makeTempWorkRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ng-analysis-test-'));
+}
+
+function removeTempWorkRoot(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch { /* ignore */ }
+}
 
 test('WP5 decision: all observed -> green', () => {
   const decision = evaluateAwarenessDecision({
@@ -118,12 +131,14 @@ test('WP5 explainer rejects diagnostic claims and falls back safely', async () =
 });
 
 test('deployment mode /api/auth/verify enforces TEAM_ACCESS_KEY without side effects', async () => {
+  const workRoot = makeTempWorkRoot();
   const app = createApp({
     env: {
       BACKEND_MODE: 'deployment',
       TEAM_ACCESS_KEY: 'verify-secret-key-2026-abcdef',
       AUTONOMOUS_ANALYSIS_ENABLED: 'true',
       VIDEO_PRODUCTION_ENABLED: 'false',
+      ANALYSIS_WORK_ROOT: workRoot,
     },
   });
   const server = http.createServer(app);
@@ -145,7 +160,9 @@ test('deployment mode /api/auth/verify enforces TEAM_ACCESS_KEY without side eff
     assert.equal(body.ok, true);
     assert.equal(body.mode, 'deployment');
   } finally {
+    app.locals.autonomousAnalysis?.shutdown?.();
     await new Promise((resolve) => server.close(resolve));
+    removeTempWorkRoot(workRoot);
   }
 });
 
@@ -166,8 +183,9 @@ test('WP5 decision: degraded speech/objects never produces false green and expos
 });
 
 test('Autonomous /api/analysis/jobs purges evicted jobs from memory and supports DELETE on completed jobs', async () => {
+  const workRoot = makeTempWorkRoot();
   const app = createApp({
-    env: { BACKEND_MODE: 'development', ANALYSIS_MAX_RETAINED_JOBS: '1' },
+    env: { BACKEND_MODE: 'development', ANALYSIS_MAX_RETAINED_JOBS: '1', ANALYSIS_WORK_ROOT: workRoot },
     autonomousAnalysis: {
       runner: async ({ childName }) => ({
         schema_version: 'video-analysis-1.0',
@@ -213,12 +231,14 @@ test('Autonomous /api/analysis/jobs purges evicted jobs from memory and supports
   } finally {
     app.locals.autonomousAnalysis?.shutdown?.();
     await new Promise((resolve) => server.close(resolve));
+    removeTempWorkRoot(workRoot);
   }
 });
 
 test('Autonomous /api/analysis/jobs runs end-to-end without manual ROI', async () => {
+  const workRoot = makeTempWorkRoot();
   const app = createApp({
-    env: { BACKEND_MODE: 'development' },
+    env: { BACKEND_MODE: 'development', ANALYSIS_WORK_ROOT: workRoot },
     autonomousAnalysis: {
       runner: async () => ({
         schema_version: 'video-analysis-1.0',
@@ -265,15 +285,18 @@ test('Autonomous /api/analysis/jobs runs end-to-end without manual ROI', async (
     assert.equal(body.findings[0].code, 'D01');
     assert.ok(body.summary.length > 30);
   } finally {
+    app.locals.autonomousAnalysis?.shutdown?.();
     await new Promise((resolve) => server.close(resolve));
+    removeTempWorkRoot(workRoot);
   }
 });
 
 test('Autonomous /api/analysis/jobs rejects >600s MP4 immediately with HTTP 422', async () => {
   const { mp4 } = require('./mp4_fixture');
+  const workRoot = makeTempWorkRoot();
   let runnerCalled = false;
   const app = createApp({
-    env: { BACKEND_MODE: 'development' },
+    env: { BACKEND_MODE: 'development', ANALYSIS_WORK_ROOT: workRoot },
     autonomousAnalysis: {
       runner: async () => {
         runnerCalled = true;
@@ -296,14 +319,18 @@ test('Autonomous /api/analysis/jobs rejects >600s MP4 immediately with HTTP 422'
     const body = await res.json();
     assert.equal(body.code, 'video_too_long');
     assert.equal(runnerCalled, false);
+    assert.deepEqual(fs.readdirSync(workRoot), []);
   } finally {
+    app.locals.autonomousAnalysis?.shutdown?.();
     await new Promise((resolve) => server.close(resolve));
+    removeTempWorkRoot(workRoot);
   }
 });
 
 test('Autonomous /api/analysis/jobs fails cleanly with Turkish warning for random non-observation video', async () => {
+  const workRoot = makeTempWorkRoot();
   const app = createApp({
-    env: { BACKEND_MODE: 'development' },
+    env: { BACKEND_MODE: 'development', ANALYSIS_WORK_ROOT: workRoot },
     autonomousAnalysis: {
       runner: async () => ({
         schema_version: 'video-analysis-1.0',
@@ -339,15 +366,17 @@ test('Autonomous /api/analysis/jobs fails cleanly with Turkish warning for rando
     assert.equal(statusBody.code, 'no_face_detected');
     assert.match(statusBody.error, /yüzü tespit edilemedi/i);
   } finally {
+    app.locals.autonomousAnalysis?.shutdown?.();
     await new Promise((resolve) => server.close(resolve));
+    removeTempWorkRoot(workRoot);
   }
 });
 
 test('Autonomous /api/analysis/jobs/:id/annotated-video streams 200, 206 Range, HEAD, and 416/404', async () => {
-  const fs = require('node:fs');
+  const workRoot = makeTempWorkRoot();
   const sampleBytes = Buffer.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ');
   const app = createApp({
-    env: { BACKEND_MODE: 'development' },
+    env: { BACKEND_MODE: 'development', ANALYSIS_WORK_ROOT: workRoot },
     autonomousAnalysis: {
       runner: async ({ annotatedVideoPath }) => {
         fs.writeFileSync(annotatedVideoPath, sampleBytes);
@@ -443,7 +472,9 @@ test('Autonomous /api/analysis/jobs/:id/annotated-video streams 200, 206 Range, 
     const notFoundRes = await fetch(`${baseUrl}/api/analysis/jobs/00000000-0000-0000-0000-000000000000/annotated-video`);
     assert.equal(notFoundRes.status, 404);
   } finally {
+    app.locals.autonomousAnalysis?.shutdown?.();
     await new Promise((resolve) => server.close(resolve));
+    removeTempWorkRoot(workRoot);
   }
 });
 
@@ -486,7 +517,7 @@ test('buildSafeChildEnv strips API secrets while preserving analysis and CUDA en
 });
 
 test('deployment mode signs annotated-video URL with HMAC and rejects tampered signatures', async () => {
-  const fs = require('node:fs');
+  const workRoot = makeTempWorkRoot();
   const sampleBytes = Buffer.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ');
   const app = createApp({
     env: {
@@ -494,6 +525,7 @@ test('deployment mode signs annotated-video URL with HMAC and rejects tampered s
       TEAM_ACCESS_KEY: 'unit-test-secret-key',
       AUTONOMOUS_ANALYSIS_ENABLED: 'true',
       PILOT_D01_ENABLED: 'false',
+      ANALYSIS_WORK_ROOT: workRoot,
     },
     autonomousAnalysis: {
       runner: async ({ annotatedVideoPath }) => {
@@ -555,6 +587,8 @@ test('deployment mode signs annotated-video URL with HMAC and rejects tampered s
     const tamperedRes = await fetch(`${baseUrl}${tamperedUrl}`);
     assert.equal(tamperedRes.status, 401);
   } finally {
+    app.locals.autonomousAnalysis?.shutdown?.();
     await new Promise((resolve) => server.close(resolve));
+    removeTempWorkRoot(workRoot);
   }
 });

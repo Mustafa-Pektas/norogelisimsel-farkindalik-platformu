@@ -147,18 +147,36 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
   const cfg = defaultRuntimeConfig(env);
   fs.mkdirSync(cfg.workRoot, { recursive: true });
 
-  // Sunucu başlangıcında önceki oturumdan kalmış sahipsiz UUID analiz klasörlerini temizle (KVKK / disk)
-  try {
-    for (const entry of fs.readdirSync(cfg.workRoot, { withFileTypes: true })) {
-      if (entry.isDirectory() && JOB_ID_RE.test(entry.name)) {
-        fs.rmSync(path.join(cfg.workRoot, entry.name), { recursive: true, force: true });
+  // Sunucu başlangıcında önceki oturumdan kalmış sahipsiz UUID analiz klasörlerini temizle (KVKK / disk).
+  // Paralel node --test süreçlerinin ortak varsayılan workRoot'u birbirinin altından silmesini önlemek için
+  // test koşucusunda yalnızca açıkça ANALYSIS_SWEEP_ON_START=true verildiğinde çalışır.
+  const isTestRunner = Boolean(env.NODE_TEST_CONTEXT || process.env.NODE_TEST_CONTEXT);
+  const shouldSweepOnStart =
+    env.ANALYSIS_SWEEP_ON_START === 'true' ||
+    (env.ANALYSIS_SWEEP_ON_START !== 'false' && !isTestRunner);
+  if (shouldSweepOnStart) {
+    try {
+      for (const entry of fs.readdirSync(cfg.workRoot, { withFileTypes: true })) {
+        if (entry.isDirectory() && JOB_ID_RE.test(entry.name)) {
+          fs.rmSync(path.join(cfg.workRoot, entry.name), { recursive: true, force: true });
+        }
       }
-    }
-  } catch { /* ignore */ }
+    } catch { /* ignore */ }
+  }
 
   const jobs = new Map();
   const retainedCompletedIds = [];
   let activeJobId = null;
+
+  function cleanupPendingJobDir(jobId) {
+    if (!jobId || !JOB_ID_RE.test(jobId)) return;
+    try {
+      const dir = path.join(cfg.workRoot, jobId);
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch { /* ignore */ }
+  }
 
   function cleanupJobDir(job) {
     try {
@@ -444,8 +462,9 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
         req.analysisJobId = randomUUID();
         activeJobId = req.analysisJobId;
         req.on('aborted', () => {
-          if (!res.headersSent && activeJobId === req.analysisJobId) {
-            activeJobId = null;
+          if (!res.headersSent && !jobs.has(req.analysisJobId)) {
+            if (activeJobId === req.analysisJobId) activeJobId = null;
+            cleanupPendingJobDir(req.analysisJobId);
           }
         });
         next();
@@ -454,6 +473,7 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
         upload.single('video')(req, res, (err) => {
           if (err) {
             if (activeJobId === req.analysisJobId) activeJobId = null;
+            cleanupPendingJobDir(req.analysisJobId);
             const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
             return res.status(status).json({
               code: err.code === 'LIMIT_FILE_SIZE' ? 'video_too_large' : 'upload_failed',
@@ -468,6 +488,7 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
       (req, res) => {
         if (!req.file) {
           if (activeJobId === req.analysisJobId) activeJobId = null;
+          cleanupPendingJobDir(req.analysisJobId);
           return res.status(400).json({ code: 'video_required', error: 'Analiz için video dosyası gerekli.' });
         }
         const sizeMb = (req.file.size / (1024 * 1024)).toFixed(2);
@@ -476,7 +497,7 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
         // Hızlı MP4 başlık süre kontrolü (Python/model başlatmadan önce uzun videoyu reddet)
         const probedDuration = mp4DurationSeconds(req.file.path);
         if (probedDuration !== null && probedDuration > cfg.maxVideoSeconds) {
-          try { fs.unlinkSync(req.file.path); } catch { /* ignore */ }
+          cleanupPendingJobDir(req.analysisJobId);
           if (activeJobId === req.analysisJobId) activeJobId = null;
           const maxMin = (cfg.maxVideoSeconds / 60).toFixed(1).replace('.0', '');
           return res.status(422).json({
@@ -487,7 +508,7 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
           });
         }
         if (probedDuration !== null && probedDuration < cfg.minVideoSeconds) {
-          try { fs.unlinkSync(req.file.path); } catch { /* ignore */ }
+          cleanupPendingJobDir(req.analysisJobId);
           if (activeJobId === req.analysisJobId) activeJobId = null;
           return res.status(422).json({
             code: 'video_too_short',
