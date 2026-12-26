@@ -296,15 +296,16 @@ VIDEO_EXTERNAL_NETWORK=true
 VIDEO_SOURCE_TRANSPORT=inline
 VIDEO_GUIDED_GEMINI_ENABLED=true
 VIDEO_GUIDED_LIVE=true
-VIDEO_ACCESS_TOKENS={"ekip":"BURAYA_OPENSSL_ILE_URETTIGINIZ_ANAHTAR"}
+VIDEO_ACCESS_TOKENS={"ekip":"BURAYA_OPENSSL_ILE_URETTIGINIZ_EN_AZ_24_KARAKTER_ANAHTAR"}
 VIDEO_PROMPT_PROVIDER=gemini
-VIDEO_PROMPT_MODEL=gemini-3.8-flash
-VIDEO_PROMPT_FALLBACK_MODELS=gemini-3-flash-preview,gemini-2.5-flash
+VIDEO_PROMPT_MODEL=gemini-3-flash-preview
+VIDEO_PROMPT_FALLBACK_MODELS=gemini-2.5-flash
 VIDEO_IMAGE_PROVIDER=fal
 VIDEO_IMAGE_MODEL=fal-ai/flux-2-pro
 FAL_KEY=BURAYA_FAL_AI_ANAHTARINIZ
 VIDEO_MODEL=happywan
-VIDEO_HAPPYWAN_RESOLUTION=720p
+# 480p = $0.05/sn (90 sn ~$4.50, önerilen) | 720p = $0.10/sn (90 sn ~$9.00)
+VIDEO_HAPPYWAN_RESOLUTION=480p
 VIDEO_FAL_ACCOUNT_ID=norogelisim-prod
 VIDEO_FAL_MANIFEST=/opt/norogelisim/storage/video-fal-manifest.json
 VIDEO_PRODUCTION_DIR=/opt/norogelisim/storage/video-production
@@ -317,7 +318,7 @@ VIDEO_ASR_MODEL=/opt/norogelisim/models/d01_faster_whisper_small
 PILOT_D01_ENABLED=false
 ```
 
-*(CPU-only sunucuda yukarıdaki `ANALYSIS_*_DEVICE` satırlarını `cpu`, `ANALYSIS_VLM_BACKEND=off` yapın.)*  
+*(Önemli: `VIDEO_ACCESS_TOKENS` içindeki anahtar güvenlik gereği **en az 24 karakter** olmalıdır; `openssl rand -hex 24` komutu 48 karakterli güvenli anahtar üretir. CPU-only sunucuda yukarıdaki `ANALYSIS_*_DEVICE` satırlarını `cpu`, `ANALYSIS_VLM_BACKEND=off` yapın.)*  
 `nano` içinde kaydetmek için **`Ctrl + O` → Enter**, çıkmak için **`Ctrl + X`** tuşlarına basın.
 
 ---
@@ -325,14 +326,16 @@ PILOT_D01_ENABLED=false
 ### Adım 4.5 — Fal.ai Manifestini Hazırlayın ve Sunucuyu Tek Komutla Denetleyin
 
 ```bash
-# 1) Fal.ai HappyWan model manifestini oluşturun (ücret harcamaz, sadece şema/fiyat doğrular)
-sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && set -a && source .env && set +a && npm run video:prepare"
+# 1) Fal.ai HappyWan model manifestini oluşturun (ücret harcamaz, .env dosyasını doğrudan okur)
+sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm run video:prepare"
 
 # 2) Tüm bileşenleri tek komutla denetleyin (gizli anahtar yazdırmaz!)
 sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm run server:check"
 ```
 
 Ekranda **`SONUÇ: Kritik tüm bileşenler HAZIR.`** mesajını gördüğünüzde sunucu yazılımı eksiksiz demektir!
+
+> **Önemli (24 Saatlik Fiyat Manifesti Kuralı):** `npm run video:prepare` ile alınan Fal.ai fiyat manifesti güvenlik gereği **24 saat** geçerlidir (`price_expired`). Sunucuyu teslimden birkaç gün önce kurduysanız, **sunum sabahı canlı yeni sentetik video üretecekseniz** bu komutu yeniden çalıştırıp `sudo systemctl restart norogelisim-api` yapın (3 saniye sürer, \$0 ücret harcar). Kayıtlı videoları izlemek veya Otonom Video Analizi çalıştırmak için yenileme gerekmez.
 
 ---
 
@@ -373,21 +376,16 @@ Bu JSON'ı görüyorsanız **uzak HTTPS sunucunuz canlı ve çalışır durumdad
 
 ---
 
-### Adım 4.7 — (Önerilen) Hazır Onaylı Demo Videolarını Sunucuya Kopyalama
+### Adım 4.7 — (Önerilen) Hazır Onaylı Demo Videolarını Hazırlama
 
-Sunum sırasında 20 dk HappyWan beklemeden **Tipik + Kerem (90 sn Karma) + Asya (90 sn Saf Atipik)** videolarını uygulamanın **`Üretilen Videolarım`** arşivinden anında açmak için Windows'tan sunucuya kopyalayabilirsiniz:
+Sunum sırasında 20 dk HappyWan beklemeden **Tipik + Kerem (90 sn Karma) + Asya (90 sn Saf Atipik)** videolarını hemen göstermek için en güvenilir ve sıfır riskli yöntem, onaylı `.mp4` dosyalarını doğrudan **fiziksel Android telefonun galerisine** (veya USB/Google Drive ile `Download`/`Movies` klasörüne) kopyalamaktır:
 
-```powershell
-# Windows PowerShell'de:
-scp -r "C:\Projeler\Norogelisim\mobil_rag_223bc7d\outputs\video-production-happywan-pilot-20261213\*" root@203.0.113.45:/opt/norogelisim/storage/video-production/
-```
+- Windows'taki onaylı demo videolarının konumu:
+  `C:\Projeler\Norogelisim\mobil_rag_223bc7d\outputs\video-production-happywan-pilot-20261213\media\`
+- Bu klasördeki birleşik (`*-stitched.mp4`) dosyaları telefona aktardığınızda **Video Analizi** ekranından tek dokunuşla seçip uzak sunucuya göndererek canlı otonom analizi hemen gösterebilirsiniz.
 
-Ardından sunucuda dosya sahipliğini düzeltin ve servisi yeniden başlatın:
-```bash
-sudo chown -R norogelisim:norogelisim /opt/norogelisim/storage/video-production
-sudo systemctl restart norogelisim-api
-```
-*(Not: SQLite veritabanındaki eski Windows dosya yolları yerine sunucudaki yeni videoları temiz arşivde kullanmak için, yalnız `.mp4` dosyalarını telefonun galerisine kopyalayıp Video Analizi demosunda doğrudan kullanmak da çok pratiktir.)*
+> **Neden Windows'taki `production.sqlite` dosyasını doğrudan Linux sunucuya kopyalamamalısınız?**  
+> Windows'ta oluşan `production.sqlite` kayıtları içindeki video yolları `C:\Projeler\...` biçimindedir; Linux sunucu bu Windows yollarını okuyamaz ve oynatmada `404` hatası verir. Uzak sunucudaki **`Üretilen Videolarım`** arşivini de dolu göstermek isterseniz, sunucu kurulumu bittikten sonra uygulama içinden 1–2 temiz demo üretimi çalıştırmanız yeterlidir (Linux yollarıyla kalıcı olarak `/opt/norogelisim/storage/video-production` altına kaydedilir).
 
 ---
 
@@ -516,7 +514,7 @@ Sunumdan önce telefonun galerisine **2 hazır test videosu** (1 **Tipik** refer
 4. **Dallanmalı Eğitim Simülasyonu ve Kalite Doğrulaması (1 dk):**
    - Kayıtlı D01 dallanmalı oynatma akışını gösterin ve **GitHub Actions CI (3/3 yeşil: backend + analysis-evaluation + mobile)** test güvencesini paylaşın.
 
-> **Altın Sunum İpucu:** Canlı sunumdan önce telefon ekran kaydı ile 2–3 dakikalık bir yedek video alın. Salon Wi-Fi'si koparsa sunumunuz aksamadan devam eder.
+> **Altın Sunum İpucu:** Sunum sabahı canlı yeni sentetik video üretecekseniz sunucuda `sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm run video:prepare && npm run server:check"` ve `sudo systemctl restart norogelisim-api` çalıştırarak 24 saatlik Fal.ai manifestini tazeleyin. Ayrıca telefon ekran kaydı ile 2–3 dakikalık bir yedek video alın — salon Wi-Fi'si koparsa sunumunuz aksamadan devam eder.
 
 ---
 
@@ -533,7 +531,7 @@ Sunumdan önce telefonun galerisine **2 hazır test videosu** (1 **Tipik** refer
 | **HTTP 504 (`Sunucu geçici olarak yanıt veremedi`)** | Proxy yanıt zaman aşımı kısa. | `Caddyfile` içinde `response_header_timeout 300s` olduğunu doğrulayın. |
 | **Analiz çok yavaş veya `Ollama erişilemiyor`** | GPU sürücüsü eksik veya Ollama servisi çalışmıyor. | Sunucuda `nvidia-smi` ve `sudo systemctl status ollama` kontrol edin; başlatmak için `sudo systemctl enable --now ollama`. |
 | **Analiz `CUDA out of memory` hatası** | 6–8 GB VRAM'li GPU'da aynı anda başka bir ağır işlem çalışıyor. | `ollama ps` ile gereksiz modelleri kontrol edin; sunucuda yalnızca tek analiz işi (sistem bunu otomatik kilitler) çalıştığından emin olun. |
-| **Video üretiminde `reliable_price_required` veya manifest hatası** | Fal.ai manifesti henüz oluşturulmamış veya süresi dolmuş. | Sunucuda `cd /opt/norogelisim/app/backend && set -a && source .env && set +a && npm run video:prepare` çalıştırıp `sudo systemctl restart norogelisim-api` yapın. |
+| **Video üretiminde `reliable_price_required` veya `price_expired` hatası** | Fal.ai manifesti henüz oluşturulmamış veya 24 saatlik fiyat geçerlilik süresi dolmuş. | Sunucuda `sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm run video:prepare"` çalıştırıp `sudo systemctl restart norogelisim-api` yapın. |
 | **APK telefona yüklenmiyor (`Uygulama yüklenmedi`)** | Telefonda farklı imzalı eski bir sürüm kurulu. | Telefondaki eski `neuro_awareness_app` uygulamasını kaldırıp yeni `app-release.apk` dosyasını tekrar kurun. |
 | **HuggingFace model indirme çok yavaş / hata veriyor** | XET aktarım katmanı veya geçici ağ kesintisi. | `setup_local_models.py` otomatik `HF_HUB_DISABLE_XET=1` uygular; komutu tekrar çalıştırırsanız inen dosyaları atlayıp kaldığı yerden devam eder. |
 
