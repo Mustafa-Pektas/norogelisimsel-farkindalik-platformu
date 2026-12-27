@@ -10,7 +10,7 @@
 
 ## Güncel Kod, Kurulum Kılavuzu ve Belgeler
 
-Bu `README.md`, **26 Aralık 2026** itibarıyla platformun tamamlanmış teslim-öncesi durumunu özetler. Uygulama, backend ve analiz kaynak kodunun tamamı **`entegrasyon`** dalında; haftalık ilerleme raporları, deney raporları ve literatür kaynakçası bu **`main`** dalında tutulur.
+Bu `README.md`, **27 Aralık 2026** itibarıyla platformun tamamlanmış teslim-öncesi durumunu özetler. Uygulama, backend ve analiz kaynak kodunun tamamı **`entegrasyon`** dalında; haftalık ilerleme raporları, deney raporları ve literatür kaynakçası bu **`main`** dalında tutulur.
 
 | Konum | Amaç |
 |---|---|
@@ -35,7 +35,7 @@ Platform, iki ana ihtiyacı tek bir uygulamada birleştirir:
 
 ---
 
-## Tamamlanan Özellikler (26 Aralık 2026)
+## Tamamlanan Özellikler (27 Aralık 2026)
 
 | Alan | Güncel Durum |
 |---|---|
@@ -73,10 +73,10 @@ Platform, iki ana ihtiyacı tek bir uygulamada birleştirir:
 | İş (CI Job) | Kapsam | Son Doğrulama |
 |---|---|---|
 | **`backend`** | Node.js birim ve entegrasyon testleri (`backend/test/*.test.js`) | **294 / 294 geçti** |
-| **`analysis-evaluation`** | `research/d01` (54), `headpose_benchmark` (11) ve Python otonom analiz (`test_autonomous_analysis.py`, 71) | **136 / 136 geçti** |
-| **`mobile`** | `flutter analyze --no-pub` + Flutter widget/birim testleri | **Temiz · 535 / 535 geçti** |
+| **`analysis-evaluation`** | `research/d01` (54), `headpose_benchmark` (11) ve Python otonom analiz (`test_autonomous_analysis.py`, 75) | **140 / 140 geçti** |
+| **`mobile`** | `flutter analyze --no-pub` + Flutter widget/birim testleri | **Temiz · 537 / 537 geçti** |
 
-Üç CI işinde toplam **965 / 965** otomatik test her push işleminde doğrulanır.
+Üç CI işinde toplam **971 / 971** otomatik test her push işleminde doğrulanır.
 
 ---
 

@@ -497,15 +497,15 @@ npm start
 ### Tüm Otomatik Testleri Çalıştırma Komutları
 
 ```powershell
-# Backend test paketi (287+ test)
+# Backend test paketi (294 test)
 cd backend
 node --test --test-concurrency=4 test/*.test.js
 
-# Python otonom analiz test paketi (68 test)
+# Python otonom analiz test paketi (75 test)
 cd ..
 .\.venv_analysis\Scripts\python.exe -m unittest research.analysis.test_autonomous_analysis
 
-# Flutter statik analiz + mobil test paketi (508 test)
+# Flutter statik analiz + mobil test paketi (537 test)
 cd mobile_skeleton
 flutter analyze --no-pub
 flutter test
