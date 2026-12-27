@@ -142,6 +142,7 @@ Aşağıdaki modellerin tamamı sunucuda tek bir komutla (`setup_local_models.py
 - **Nasıl çalışır?** Senaryo B'deki VDS uygulamanın tek adresi olur. Caddy yalnızca video analizi isteklerini (`/api/analysis/*`) Lightning AI üzerindeki T4 GPU'ya iletir; kalan her şey VDS'te çalışır.
 - **Sınırı:** Lightning Studio kapalıyken video analizi yapılamaz, diğer özellikler çalışır. İki sunucuda `TEAM_ACCESS_KEY` aynı olmalıdır.
 - **Durum:** Lightning'e telefondan doğrudan bağlanarak analiz 27 Aralık 2026'da denendi. VDS üzerinden iletim hazırlandı, gerçek bir VDS'te henüz denenmedi.
+- **VDS yoksa:** Video üretimi de Lightning'de açılabilir (`uretim.sh`); analiz ve üretim aynı adresten çalışır. Studio kapalıyken ikisi de durur.
 - **Kurulum:** VDS için Bölüm 4'ü `--cpu` ile uygulayın, GPU tarafı için [deployment/lightning/README.md](../deployment/lightning/README.md) belgesini izleyin.
 
 ---
@@ -430,7 +431,7 @@ cd norogelisimsel-farkindalik-platformu\mobile_skeleton
 
 ### Adım 5.2 — Sunucu Adresi Gömülü Release APK Derleyin (Anahtar Gömmeden · ÖNERİLEN)
 
-Aşağıdaki komutu `mobile_skeleton` klasörü içinde **kendi gerçek HTTPS alan adınızla** çalıştırın. Güvenlik gereği kalıcı erişim anahtarı APK dosyasına gömülmez; uygulama telefona kurulduktan sonra **Adım 5.4**'te cihazın güvenli depolamasına (`FlutterSecureStorage`) bir kez girilir *(Release APK'da dış alan adları için açık metin HTTP Android güvenlik yapılandırmasıyla otomatik kapalıdır)*:
+Aşağıdaki komutu `mobile_skeleton` klasörü içinde **kendi gerçek HTTPS alan adınızla** çalıştırın. Güvenlik gereği kalıcı erişim anahtarı APK dosyasına gömülmez; uygulama telefona kurulduktan sonra **Adım 5.4**'te uygulama ayarlarına bir kez girilir *(Release APK'da dış alan adları için açık metin HTTP Android güvenlik yapılandırmasıyla otomatik kapalıdır)*:
 
 ```powershell
 flutter pub get
@@ -465,7 +466,7 @@ flutter build apk --release `
 
 1. Telefonu **mobil veriye** (veya bilgisayarınızdan farklı bir Wi-Fi ağına) alın — böylece gerçekten uzak sunucuya bağlandığınızdan emin olun.
 2. Uygulamayı açın → **Video Analizi** sekmesine girin → sağ üstteki **Sunucu (DNS)** simgesine dokunun.
-3. **Sunucu Adresi** kutusunda `https://api.alanadiniz.com` adresinin geldiğini görün; **Ekip Erişim Anahtarı** kutusuna Adım 4.4'te ürettiğiniz `TEAM_ACCESS_KEY` değerini yapıştırın *(bir kez kaydedildiğinde Android güvenli depolamasında şifreli saklanır)*.
+3. **Sunucu Adresi** kutusunda `https://api.alanadiniz.com` adresinin geldiğini görün; **Ekip Erişim Anahtarı** kutusuna Adım 4.4'te ürettiğiniz `TEAM_ACCESS_KEY` değerini yapıştırın *(uygulama ayarlarında saklanır, şu an şifrelenmez)*.
 4. **Test Et** düğmesine dokunun → yeşil **`Bağlantı ve erişim anahtarı doğrulandı`** mesajını görün *(bu düğme hem sunucuyu hem de Ekip Erişim Anahtarınızı gerçekten test eder)* → **Kaydet**.
 
 ---

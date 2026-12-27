@@ -8,7 +8,7 @@ Video analizinin 10 davranış kartının tamamını (`D01–D10`) değerlendire
 |---|---|---|
 | Uygulamaya girilen adres | ngrok adresi | VDS'in alan adı |
 | VDS'in görevi | Yok | Senaryo, video üretimi, arşiv; analizi Lightning'e iletir |
-| Lightning'in görevi | Backend ve video analizi | Yalnızca video analizi |
+| Lightning'in görevi | Backend, video analizi ve istenirse video üretimi | Yalnızca video analizi |
 | Durum | **27 Aralık 2026'da telefondan denendi** | **Hazırlandı, gerçek VDS'te henüz denenmedi** |
 
 ```
@@ -45,6 +45,24 @@ bash ~/ac.sh kur                # ngrok token'ını ve sabit adresi sorar
 
 GPU'yu ilk kez denerken `bash ~/lightning_kur.sh gpu-test` çalıştırın. Modeller 8/9 hazır görünmelidir; eksik olan RTMW-x isteğe bağlıdır.
 
+### Video üretimini de burada çalıştırmak
+
+Kurulumda video üretimi kapalıdır. Açmak için bir kez:
+
+```bash
+cp ~/norogelisim/app/deployment/lightning/uretim.sh ~/
+bash ~/uretim.sh ac        # Fal ve Gemini anahtarlarını, harcama tavanını sorar
+```
+
+Betik anahtarları ücretsiz bir sorguyla dener, üretimi açıp sunucuyu yeniden başlatır. Açılamazsa önceki ayarlara döner. Analiz ve üretim aynı adresi ve aynı ekip anahtarını kullanır.
+
+- `bash ~/uretim.sh yenile`: Fal fiyat bilgisini yeniler. Bilgi 24 saat geçerlidir, süresi dolunca yeni üretim başlatılamaz.
+- `bash ~/uretim.sh kapat`: üretimden önceki ayarlara döner, üretilen videoları silmez.
+- Videoyu Fal.ai ürettiği için üretimde CPU makinesi yeterlidir. On kartlık analiz için T4 gerekir.
+- Üretim sürerken Studio'yu kapatmayın ve makine değiştirmeyin; sonuç ancak sunucu yeniden açılınca alınır.
+- Ekip anahtarını bilen herkes tavana kadar harcama yapabilir. Tavanı düşük tutun, anahtarı paylaşmayın.
+- Gemini anahtarı girilmezse hazır şablon ve elle yüklenen başlangıç görseli kullanılır.
+
 ## 3. VDS bağlantısı
 
 1. VDS'i ana kılavuzdaki gibi kurun: `install_ubuntu.sh --cpu` ([kılavuz, Bölüm 4](../../docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md)).
@@ -61,6 +79,8 @@ Lightning kapalıyken video analizi çalışmaz, uygulamanın kalanı VDS üzeri
 | `TÜNEL AÇILMADI` | `pkill -x ngrok; sleep 2; bash ~/ac.sh` |
 | `SUNUCU AÇILMADI` veya analiz hatası | `tail -20 ~/sunucu.log` |
 | `libGLESv2.so.2: cannot open shared object file` | `sudo apt-get install -y libgles2 libegl1` |
+| `uretim.sh` anahtarı kabul etmiyor | Anahtarı yeniden kopyalayın, Ctrl+V yerine Ctrl+Shift+V veya sağ tık ile yapıştırın |
+| Üretimde `price_expired` | `bash ~/uretim.sh yenile` |
 | Tarayıcıda `ERR_NGROK_3200` | Studio veya ngrok kapalı ya da adres yanlış yazılmış |
 | D04 ve bazı davranışlar çıkmıyor | T4'te olduğunuzu ve `vlm` adımını yaptığınızı kontrol edin; CPU'da bakış, nesne ve Ollama modelleri kapalıdır |
 | Kurum ağından bağlanılamıyor | Ağ ngrok'u engelliyor olabilir; mobil veriyle deneyin |

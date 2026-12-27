@@ -10,7 +10,7 @@ Uygulama alt gezinme çubuğunda **3 ana ekran** üzerinden kullanılır:
    - **D01–D10 Davranış Kartları:** Her kartın gözlem sorusunu, hazırlık koşullarını ve farkındalık sınırlarını inceleyin.
    - **81 İl Sağlık Kurumları Rehberi:** Türkiye'deki 81 ilin tamamı seçilebilir (15 ilde 19 sabit hastane/ÇERS kaydı, diğer 66 ilde genel başvuru yönlendirmesi); konum izni istemeden Google Haritalar, Telefon, Alo 182 ve MHRS web bağlantıları sunar.
 2. **Video Analizi (Otonom D01–D10 Analizi):**
-   - Sağ üstteki **Sunucu** simgesinden uzak HTTPS sunucu adresinizi ve `TEAM_ACCESS_KEY` erişim anahtarınızı girip **Test Et → Kaydet** yapın *(cihazın güvenli depolamasında saklanır; sunucu adresi değiştirildiğinde eski anahtar yeni adrese taşınmaz)*.
+   - Sağ üstteki **Sunucu** simgesinden uzak HTTPS sunucu adresinizi ve `TEAM_ACCESS_KEY` erişim anahtarınızı girip **Test Et → Kaydet** yapın *(uygulama ayarlarında saklanır, şu an şifrelenmez; sunucu adresi değiştirildiğinde eski anahtar yeni adrese taşınmaz)*.
    - Galeriden en fazla **10 dakika / 350 MiB** boyutunda sabit kameralı bir MP4 video seçip **Analizi Başlat**'a dokunun.
    - Sonuç geldiğinde:
      - **Genel Farkındalık Göstergesi** (Yeşil / Sarı / Kırmızı / Değerlendirilemedi; tanısal ifade içermeyen Türkçe özet),

@@ -144,7 +144,7 @@ Alan adı, HTTPS, güvenlik duvarı ve servis ayarları dahil bütün adımlar [
 
 Sunucuda GPU yoksa betik `--cpu` ile çalıştırılıyor. Bu durumda D04, bakış ve nesne kontrolü kapalı kalıyor. On kartın tamamı için analiz Lightning AI'daki GPU'ya yönlendirilebiliyor; adımlar ve betikler [`deployment/lightning/`](deployment/lightning/README.md) klasöründe.
 
-Telefondan doğrudan Lightning'e bağlanarak analiz yapmayı 27 Aralık 2026'da denedik ve çalıştı. İsteklerin VDS üzerinden Lightning'e gitmesi için gereken ayarı hazırladık ama henüz gerçek bir VDS'te denemedik.
+Telefondan doğrudan Lightning'e bağlanarak analiz yapmayı 27 Aralık 2026'da denedik ve çalıştı. Aynı gün video üretimini de oradaki sunucuda açtık; ikisi aynı adres ve aynı erişim anahtarıyla kullanılıyor. Videoyu Fal.ai ürettiği için üretim sırasında GPU gerekmiyor. İsteklerin VDS üzerinden Lightning'e gitmesi için gereken ayarı hazırladık ama henüz gerçek bir VDS'te denemedik.
 
 ### Windows'ta geliştirme
 
@@ -182,7 +182,7 @@ flutter run
 flutter build apk --release --dart-define=SCENARIO_SERVER_URL=https://api.alanadiniz.com
 ```
 
-APK `mobile_skeleton/build/app/outputs/flutter-apk/app-release.apk` konumunda oluşuyor. Sunucu adresi ve erişim anahtarı uygulamanın içinden giriliyor ve telefonun güvenli alanında saklanıyor. Anahtarı APK'ya gömmeyin.
+APK `mobile_skeleton/build/app/outputs/flutter-apk/app-release.apk` konumunda oluşuyor. Sunucu adresi ve erişim anahtarı uygulamanın içinden giriliyor ve uygulamanın ayarlarında, şimdilik şifrelenmeden saklanıyor. Anahtarı APK'ya gömmeyin, başkasının telefonuna girdiyseniz işiniz bitince silin.
 
 ## Backend API
 
