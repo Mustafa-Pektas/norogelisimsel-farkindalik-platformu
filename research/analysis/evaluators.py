@@ -249,6 +249,7 @@ def _evaluate_single_d01_trial(
     min_hold_s: float = 0.35,
     min_coverage: float = 0.30,
     delayed_latency_s: float = 5.0,
+    required_window_s: float = 10.0,
 ) -> CardFinding:
     """Tek bir D01 çağrı penceresini [call.start_s, w_end] aralığında değerlendirir."""
     w_start = call.start_s
@@ -483,6 +484,28 @@ def _evaluate_single_d01_trial(
                 ),
                 metrics=metrics,
             )
+        # K2: İki veya daha fazla yetişkin varken konuşmacı yönü ayrıştırılamadıysa (expected_sign=None)
+        # ve PaGE yetişkin yüzüne bakış da doğrulanmadıysa herhangi bir yöne dönüşü kesin olumlu sayma.
+        if (
+            len(tracking.adult_tracks) >= 2
+            and expected_sign is None
+            and not (gaze_check and gaze_check.get("gaze_confirmed"))
+        ):
+            return CardFinding(
+                code="D01",
+                name="İsme Tepki Verme",
+                status=STATUS_UNCERTAIN,
+                start_s=w_start,
+                end_s=min(w_end, call.start_s + best_latency + max(2.0, best_hold + 1.0)),
+                latency_s=best_latency,
+                confidence=0.48,
+                explanation=(
+                    f"'{call.text}' seslenmesinden {best_latency:.2f} sn sonra baş hareketi gözlendi "
+                    f"({peak_delta:.1f}°), ancak sahnede birden fazla yetişkin bulunduğu ve "
+                    "konuşmacı/bakış hedefi kesin ayrıştırılamadığı için sonuç belirsiz bırakıldı."
+                ),
+                metrics=metrics,
+            )
         gaze_note = (
             f" Yetişkin yüzüne bakış PaGE ile doğrulandı (ilk bakış {gaze_check['first_hit_s']:.2f} sn)."
             if gaze_check and gaze_check.get("gaze_confirmed")
@@ -520,11 +543,12 @@ def _evaluate_single_d01_trial(
             metrics=metrics,
         )
 
-    # Yalnız video kaydı seslenmeden hemen sonra bittiyse (kesilmiş kayıt) olumsuz karar verme;
-    # aynı kayıtta ebeveynin 3-4 sn sonra tekrar seslenmesiyle kısalan deneme normal kaçırılmış denemedir.
+    # K1: Video kaydı çağrı bitiminden itibaren tam gözlem penceresini (varsayılan 10 sn)
+    # tamamlamadan bitiyorsa erken olumsuz (Kırmızı) karar verme -> not_assessable.
     remaining_video_after_call = max(0.0, tracking.duration_s - call.end_s)
     metrics["remaining_video_s"] = round(remaining_video_after_call, 2)
-    if remaining_video_after_call < 5.0:
+    metrics["required_window_s"] = round(required_window_s, 2)
+    if remaining_video_after_call < max(1.0, required_window_s - 0.1):
         return CardFinding(
             code="D01",
             name="İsme Tepki Verme",
@@ -534,7 +558,7 @@ def _evaluate_single_d01_trial(
             confidence=0.30,
             explanation=(
                 f"'{call.text}' seslenmesinden sonra kalan kayıt süresi ({remaining_video_after_call:.1f} sn) "
-                "yeterli gözlem penceresini tamamlamadığı için olumsuz karar verilmedi."
+                f"gerekli {required_window_s:.0f} sn gözlem penceresini tamamlamadığı için olumsuz karar verilmedi."
             ),
             metrics=metrics,
         )
@@ -610,6 +634,7 @@ def evaluate_d01(
             min_hold_s=min_hold_s,
             min_coverage=min_coverage,
             delayed_latency_s=delayed_latency_s,
+            required_window_s=window_s,
         )
         trial_findings.append(tf)
         trial_records.append(
@@ -1050,6 +1075,24 @@ def evaluate_d02(
                 f" PaGE bakış modeli çocuğun işaret doğrultusundaki hedefe baktığını doğruladı "
                 f"(ilk hedef bakışı {gaze_d02['hedefe_ilk_bakis_s']:.2f} sn).{cyc}"
             )
+        elif pointing_det is None:
+            # K2 (D02): Yetişkinin fiziksel işaret yönü ve hedef bakışı doğrulanmadan
+            # yalnızca sözel "bak" sonrası herhangi bir yöne baş dönüşünü kesin olumlu sayma.
+            return CardFinding(
+                code="D02",
+                name="İşaret Edilen Hedefe Yönelme",
+                status=STATUS_UNCERTAIN,
+                start_s=w_start,
+                end_s=min(w_end, w_start + best_latency + 2.5),
+                latency_s=best_latency,
+                confidence=0.48,
+                explanation=(
+                    f"'{cue_text}' sözel uyaranından {best_latency:.2f} sn sonra baş hareketi gözlendi "
+                    f"({peak_delta:.1f}°), ancak yetişkinin fiziksel işaret yönü veya hedef bakış "
+                    "kanıtı doğrulanamadığı için sonuç belirsiz bırakıldı."
+                ),
+                metrics=metrics,
+            )
         else:
             gaze_suffix = " Not: kesin hedef nesne doğrulaması bakış modeliyle desteklenmelidir."
         if recovery_meta:
@@ -1117,7 +1160,8 @@ def evaluate_d02(
 
     remaining_video_d02_s = max(0.0, tracking.duration_s - w_start)
     metrics["remaining_video_s"] = round(remaining_video_d02_s, 2)
-    if remaining_video_d02_s < 5.0:
+    metrics["required_window_s"] = round(window_s, 2)
+    if remaining_video_d02_s < max(1.0, window_s - 0.1):
         return CardFinding(
             code="D02",
             name="İşaret Edilen Hedefe Yönelme",
@@ -1127,7 +1171,7 @@ def evaluate_d02(
             confidence=0.30,
             explanation=(
                 f"'{cue_text}' uyaranı sonrası kalan kayıt süresi ({remaining_video_d02_s:.1f} sn) "
-                "yeterli gözlem penceresini tamamlamadığı için olumsuz karar verilmedi."
+                f"gerekli {window_s:.0f} sn gözlem penceresini tamamlamadığı için olumsuz karar verilmedi."
             ),
             metrics=metrics,
         )

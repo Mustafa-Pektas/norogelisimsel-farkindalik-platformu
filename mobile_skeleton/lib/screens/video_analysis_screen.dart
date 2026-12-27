@@ -728,6 +728,18 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     if (_switchingVideoSource) {
       return;
     }
+    // İşaretli analiz videosu açıkken yeniden analiz istenirse, önce oynatıcıyı orijinal
+    // videoya döndür ki eski işaretli dosya yeni bulgularla ekranda kalmasın.
+    if (_showAnnotatedVideo) {
+      await _switchVideoMode(false);
+      if (!mounted || _showAnnotatedVideo || _customVideoFile?.path != file.path) {
+        return;
+      }
+    }
+    final activeController = _controller;
+    if (activeController?.value.isInitialized != true) {
+      return;
+    }
     final request = ++_analysisRequest;
     _cancelActiveServerJob();
     setState(() {
@@ -777,7 +789,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       }
       if (!mounted ||
           request != _analysisRequest ||
-          !identical(controller, _controller) ||
+          !identical(activeController, _controller) ||
           _customVideoFile?.path != file.path) {
         return;
       }
@@ -893,7 +905,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       }
       if (!mounted ||
           request != _analysisRequest ||
-          !identical(controller, _controller)) {
+          !identical(activeController, _controller)) {
         return;
       }
       setState(() {
@@ -1063,21 +1075,17 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
         : 'Örnek video analiz edilmedi.';
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppColors.canvas,
       appBar: AppBar(
         title: Text(
           widget.experimentalD01 ? 'D01 pilot' : 'Video Analizi',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
         ),
-        backgroundColor: const Color(0xFF0F172A),
-        foregroundColor: Colors.white,
-        elevation: 0,
         actions: [
           if (!widget.experimentalD01)
             IconButton(
               key: const ValueKey('video-analysis-server-settings'),
               tooltip: 'Sunucu Bağlantı Ayarları',
-              icon: const Icon(Icons.dns_outlined, size: 20),
+              icon: const Icon(Icons.dns_outlined, size: 21),
               onPressed: _showServerSettingsDialog,
             ),
         ],
@@ -1093,30 +1101,6 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 title: 'Otonom Davranış Analizi',
                 subtitle:
                     'Gözlem videosu seçin (en fazla 10 dk). Sistem çocuğu ve davranış anlarını otomatik tarar; Yeşil, Sarı veya Kırmızı farkındalık göstergesi üretir.',
-              ),
-              const Padding(
-                padding: EdgeInsets.only(bottom: 12),
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    AppStatusBadge(
-                      label: 'Otomatik Çocuk Tespiti',
-                      background: AppColors.tealSoft,
-                      foreground: AppColors.teal,
-                    ),
-                    AppStatusBadge(
-                      label: 'Çoklu Davranış (D01–D10)',
-                      background: Color(0xFFE0F2FE),
-                      foreground: Color(0xFF0369A1),
-                    ),
-                    AppStatusBadge(
-                      label: 'Yeşil · Sarı · Kırmızı',
-                      background: Color(0xFFFEF3C7),
-                      foreground: Color(0xFFB45309),
-                    ),
-                  ],
-                ),
               ),
             ],
 
@@ -1184,7 +1168,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                                       },
                                     )
                                   : ColoredBox(
-                                      color: const Color(0xFF0F172A),
+                                      color: const Color(0xFF121916),
                                       child: Center(
                                         child: AspectRatio(
                                           aspectRatio:
@@ -1196,7 +1180,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                                       ),
                                     )
                             : Container(
-                                color: const Color(0xFF0F172A),
+                                color: const Color(0xFF121916),
                                 child: Center(
                                   child:
                                       widget.experimentalD01 &&
@@ -1288,13 +1272,13 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                   child: OutlinedButton.icon(
                     key: const ValueKey('video-source-button'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF0F172A),
-                      backgroundColor: Colors.white,
-                      side: const BorderSide(color: Color(0xFFCBD5E1)),
+                      foregroundColor: AppColors.ink,
+                      backgroundColor: AppColors.surface,
+                      side: const BorderSide(color: AppColors.borderStrong),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
                     onPressed: _showVideoSourceSheet,
                     icon: Icon(
@@ -1302,13 +1286,13 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                           ? Icons.sync_rounded
                           : Icons.upload_file_outlined,
                       size: 18,
-                      color: const Color(0xFF0F172A),
+                      color: AppColors.primary,
                     ),
                     label: Text(
                       _isCustomVideo ? 'Video Değiştir' : 'Video seç',
                       style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
                       ),
                     ),
                   ),
@@ -1335,15 +1319,15 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                   horizontal: 14,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: Row(
                   children: [
                     const Icon(
                       Icons.video_file_outlined,
-                      color: Color(0xFF0F172A),
+                      color: AppColors.primary,
                       size: 20,
                     ),
                     const SizedBox(width: 8),
@@ -1353,7 +1337,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                         style: const TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 13,
-                          color: Color(0xFF0F172A),
+                          color: AppColors.ink,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1365,11 +1349,11 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
             ] else if (bookmarks.isNotEmpty) ...[
               // BÖLÜMLENDİRİLMİŞ ZAMAN ÇİZELGESİ (Bölüm İmleri / Bookmarks)
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.surface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1510,9 +1494,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
             ] else ...[
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0F172A),
+                  backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
-                  minimumSize: const Size(double.infinity, 46),
+                  minimumSize: const Size(double.infinity, 48),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -1592,9 +1576,10 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 const Text(
                   'Tespit Edilen Davranış Bulguları',
                   style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                    color: Color(0xFF0F172A),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15.5,
+                    color: AppColors.ink,
+                    letterSpacing: -0.25,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1616,7 +1601,8 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(double.infinity, 48),
-                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  backgroundColor: AppColors.surface,
+                  side: const BorderSide(color: AppColors.borderStrong),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -1631,13 +1617,13 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 },
                 icon: const Icon(
                   Icons.local_hospital_outlined,
-                  color: Color(0xFF0F172A),
+                  color: AppColors.primary,
                 ),
                 label: const Text(
                   'Kurum bilgileri',
                   style: TextStyle(
-                    color: Color(0xFF0F172A),
-                    fontWeight: FontWeight.bold,
+                    color: AppColors.ink,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -1740,16 +1726,16 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
           Text(
             summary,
             style: const TextStyle(
-              color: Color(0xFF334155),
+              color: AppColors.inkSecondary,
               fontSize: 13,
-              height: 1.45,
+              height: 1.48,
             ),
           ),
           const SizedBox(height: 8),
           const Text(
             'Not: Bu farkındalık göstergesi tıbbi veya klinik bir tanı değildir.',
             style: TextStyle(
-              color: Color(0xFF64748B),
+              color: AppColors.inkMuted,
               fontSize: 11.5,
               fontStyle: FontStyle.italic,
             ),
@@ -1765,9 +1751,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       key: const ValueKey('video-mode-switcher'),
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1830,7 +1816,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     required VoidCallback? onTap,
   }) {
     return Material(
-      color: selected ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+      color: selected ? AppColors.primary : AppColors.surfaceMuted,
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         key: key,
@@ -1844,7 +1830,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
               Icon(
                 icon,
                 size: 16,
-                color: selected ? Colors.white : const Color(0xFF334155),
+                color: selected ? Colors.white : AppColors.inkSecondary,
               ),
               const SizedBox(width: 6),
               Flexible(
@@ -1854,8 +1840,8 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
-                    fontWeight: FontWeight.bold,
-                    color: selected ? Colors.white : const Color(0xFF334155),
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : AppColors.inkSecondary,
                   ),
                 ),
               ),
@@ -1879,26 +1865,26 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     return Container(
       key: const ValueKey('speech-stimuli-card'),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         children: [
           InkWell(
             key: const ValueKey('speech-stimuli-toggle'),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
             onTap: () => setState(
               () => _speechSectionExpanded = !_speechSectionExpanded,
             ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Row(
                 children: [
                   const Icon(
                     Icons.graphic_eq_rounded,
                     size: 18,
-                    color: Color(0xFF0369A1),
+                    color: AppColors.teal,
                   ),
                   const SizedBox(width: 8),
                   const Expanded(
@@ -1906,8 +1892,8 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                       'Algılanan Ses ve Konuşma Zamanları',
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF0F172A),
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
                       ),
                     ),
                   ),
@@ -1917,15 +1903,15 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE0F2FE),
+                      color: AppColors.tealSoft,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
                       '${_customSpeechStimuli.length}',
                       style: const TextStyle(
                         fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF0369A1),
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.teal,
                       ),
                     ),
                   ),
@@ -1934,7 +1920,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                     _speechSectionExpanded
                         ? Icons.keyboard_arrow_up_rounded
                         : Icons.keyboard_arrow_down_rounded,
-                    color: const Color(0xFF94A3B8),
+                    color: AppColors.inkMuted,
                     size: 20,
                   ),
                 ],

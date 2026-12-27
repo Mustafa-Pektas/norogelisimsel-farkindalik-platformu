@@ -23,17 +23,17 @@ class AppStatusBadge extends StatelessWidget {
       softWrap: true,
       style: TextStyle(
         fontSize: 11,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w600,
         color: foreground,
         letterSpacing: -0.1,
       ),
     );
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+      padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 3.5),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: foreground.withValues(alpha: 0.16)),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: foreground.withValues(alpha: 0.14)),
       ),
       child: icon == null
           ? textWidget
@@ -80,20 +80,20 @@ class AppSectionHeader extends StatelessWidget {
                   fontSize: 16.5,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
-                  letterSpacing: -0.25,
+                  letterSpacing: -0.35,
                 ),
               ),
               ?badge,
             ],
           ),
           if (subtitle != null) ...[
-            const SizedBox(height: 2),
+            const SizedBox(height: 3),
             Text(
               subtitle!,
               style: const TextStyle(
-                fontSize: 12,
+                fontSize: 12.5,
                 color: AppColors.inkMuted,
-                height: 1.35,
+                height: 1.4,
               ),
             ),
           ],
@@ -129,16 +129,16 @@ class AppGroupLabel extends StatelessWidget {
         label,
         style: TextStyle(
           fontSize: 10.5,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           color: accentColor,
-          letterSpacing: 0.7,
+          letterSpacing: 0.75,
         ),
       ),
     );
   }
 }
 
-/// Ana panel ve stüdyo üstü için sade, derin koyu-slate mimari başlık yüzeyi.
+/// Ana panel ve stüdyo üstü için sakin, editoryal adaçayı-keten başlık yüzeyi.
 class AppHeroBanner extends StatelessWidget {
   const AppHeroBanner({
     super.key,
@@ -162,17 +162,10 @@ class AppHeroBanner extends StatelessWidget {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF0B1220), Color(0xFF13263E)],
+          colors: [Color(0xFFF0F5F1), Color(0xFFE5EFE9)],
         ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.ink.withValues(alpha: 0.08),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFD0DFD6)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -181,10 +174,10 @@ class AppHeroBanner extends StatelessWidget {
             Text(
               eyebrow!.toUpperCase(),
               style: const TextStyle(
-                color: Color(0xFF5EEAD4),
+                color: AppColors.amber,
                 fontSize: 10.5,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.0,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.05,
               ),
             ),
             const SizedBox(height: 6),
@@ -192,20 +185,20 @@ class AppHeroBanner extends StatelessWidget {
           Text(
             title,
             style: const TextStyle(
-              color: Colors.white,
-              fontSize: 19,
+              color: AppColors.ink,
+              fontSize: 20.5,
               fontWeight: FontWeight.w800,
-              letterSpacing: -0.4,
+              letterSpacing: -0.55,
               height: 1.18,
             ),
           ),
           const SizedBox(height: 6),
           Text(
             subtitle,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.78),
-              fontSize: 12.5,
-              height: 1.45,
+            style: const TextStyle(
+              color: AppColors.inkSecondary,
+              fontSize: 12.8,
+              height: 1.48,
             ),
           ),
           if (chips.isNotEmpty) ...[
@@ -218,7 +211,7 @@ class AppHeroBanner extends StatelessWidget {
   }
 }
 
-/// Koyu hero üzerinde sade yarı saydam özet etiketi.
+/// Editoryal başlık yüzeyi üzerinde sade, temiz özet etiketi.
 class AppHeroChip extends StatelessWidget {
   const AppHeroChip({super.key, required this.icon, required this.label});
 
@@ -228,25 +221,26 @@ class AppHeroChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.09),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        color: AppColors.surface.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: const Color(0xFFD2DFD7)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: const Color(0xFF5EEAD4)),
-          const SizedBox(width: 5),
+          Icon(icon, size: 13.5, color: AppColors.primary),
+          const SizedBox(width: 5.5),
           Flexible(
             child: Text(
               label,
               softWrap: true,
               style: const TextStyle(
-                color: Colors.white,
+                color: AppColors.ink,
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
+                letterSpacing: -0.1,
               ),
             ),
           ),
@@ -281,7 +275,7 @@ class AppNoticeBanner extends StatelessWidget {
       width: double.infinity,
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: borderColor),
       ),
       child: IntrinsicHeight(
@@ -289,12 +283,12 @@ class AppNoticeBanner extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              width: 3.5,
+              width: 3,
               decoration: BoxDecoration(
                 color: accentColor,
                 borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(10),
-                  bottomLeft: Radius.circular(10),
+                  topLeft: Radius.circular(12),
+                  bottomLeft: Radius.circular(12),
                 ),
               ),
             ),
@@ -306,7 +300,7 @@ class AppNoticeBanner extends StatelessWidget {
                   children: [
                     Padding(
                       padding: const EdgeInsets.only(top: 1),
-                      child: Icon(icon, color: accentColor, size: 17),
+                      child: Icon(icon, color: accentColor, size: 16.5),
                     ),
                     const SizedBox(width: 9),
                     Expanded(
@@ -330,7 +324,7 @@ class AppNoticeBanner extends StatelessWidget {
                               fontSize: 12,
                               color: accentColor,
                               fontWeight: FontWeight.w500,
-                              height: 1.4,
+                              height: 1.42,
                             ),
                           ),
                         ],

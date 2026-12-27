@@ -1020,8 +1020,18 @@ class TestSelectiveHeadposeRecovery(unittest.TestCase):
         tr = SceneTrackingResult("ok", "test", 854, 480, 24.0, 12.0, 4.0, 48, child, [], [child])
         stims = [SpeechStimulus("D02", 2.0, 2.5, "Bak!", 0.95)]
 
+        # Yetişkinin 2.0-4.0 sn aralığında sağa (+x) işaret ettiği fiziksel poz takibi
+        fps_p, n_p = 6.0, 6 * 12
+        child_p = np.stack([_synth_person_k133(300.0, 1.0, raise_torso=0.3) for _ in range(n_p)])
+        adult_p = np.stack([_synth_person_k133(650.0, 1.0, raise_torso=0.3) for _ in range(n_p)])
+        for i in range(12, 24):
+            adult_p[i, 5] = [600.0, 200.0]
+            adult_p[i, 7] = [660.0, 200.0]
+            adult_p[i, 9] = [720.0, 200.0]
+        pt_right = PoseTrackResult(fps=24.0, sample_fps=fps_p, frame_count=n_p, child=child_p, adults=[adult_p], adult_anchors_x=[0.76])
+
         # 1) video_path verilmezse güvenli not_assessable
-        f_no_rec = evaluate_d02(tr, stims)
+        f_no_rec = evaluate_d02(tr, stims, pose_tracks=pt_right)
         self.assertEqual(f_no_rec.status, "not_assessable")
 
         # 2) video_path verilir ve seçici 6DRepNet360 saf yörünge döndürürse (no_rotation_fusion=True) -> observed!
@@ -1038,7 +1048,7 @@ class TestSelectiveHeadposeRecovery(unittest.TestCase):
             "observations": rec_obs,
         }
         with patch("research.analysis.evaluators.recover_child_headpose_window", return_value=fake_rec):
-            f_rec = evaluate_d02(tr, stims, video_path="dummy.mp4")
+            f_rec = evaluate_d02(tr, stims, pose_tracks=pt_right, video_path="dummy.mp4")
         self.assertEqual(f_rec.status, "observed")
         self.assertIsNotNone(f_rec.metrics.get("headpose_recovery"))
         self.assertEqual(f_rec.metrics["headpose_recovery"]["backend"], "6DRepNet360")
@@ -1997,6 +2007,87 @@ class TestAnalyzeVideoCliValidation(unittest.TestCase):
         self.assertIsNotNone(dup)
         self.assertEqual(dup["status"], "uncertain")
         self.assertEqual(len(dup["metrics"]["evidence_frames_s"]), 1)
+
+    def test_k1_d01_5_1s_remaining_window_never_returns_red(self):
+        # K1: 10 sn gözlem penceresi gerekirken 5.1 sn kalan kayıtta kesin not_observed (Kırmızı) verilemez.
+        n = 34  # 8.5 sn @ 4 FPS; çağrı 3.0-3.4 -> kalan 5.1 sn < 10.0 sn
+        obs = [
+            FaceObservation(i * 6, i * 0.25, (0.35, 0.40, 0.45, 0.52), 55.0, yaw_deg=0.0, pitch_deg=0.0)
+            for i in range(n)
+        ]
+        adult_obs = [
+            FaceObservation(i * 6, i * 0.25, (0.70, 0.35, 0.80, 0.48), 55.0, yaw_deg=0.0, pitch_deg=0.0)
+            for i in range(n)
+        ]
+        child = PersonTrack("child", "child", (0.35, 0.40, 0.45, 0.52), obs, n)
+        adult = PersonTrack("adult_1", "adult", (0.70, 0.35, 0.80, 0.48), adult_obs, n)
+        tr = SceneTrackingResult("ok", "test", 854, 480, 24.0, 8.5, 4.0, n, child, [adult], [child, adult])
+        finding = evaluate_d01(tr, [SpeechStimulus("D01", 3.0, 3.4, "Deniz", 0.94)])
+        self.assertIsNotNone(finding)
+        self.assertEqual(finding.status, STATUS_NOT_ASSESSABLE)
+
+    def test_k2_two_adults_unknown_speaker_and_d02_without_pointing_return_uncertain(self):
+        # K2 (D01): İki yetişkin zıt taraflarda, konuşmacı belirsiz -> hem -35° hem +35° dönüş uncertain olmalı.
+        for turn_yaw in (-35.0, 35.0):
+            obs = [
+                FaceObservation(
+                    i * 6,
+                    i * 0.25,
+                    (0.45, 0.40, 0.55, 0.52),
+                    55.0,
+                    yaw_deg=(turn_yaw if 3.5 <= i * 0.25 <= 6.5 else 0.0),
+                    rotation_matrix=_rot_y(turn_yaw if 3.5 <= i * 0.25 <= 6.5 else 0.0),
+                )
+                for i in range(60)
+            ]
+            ad_l = PersonTrack("adult_l", "adult", (0.12, 0.30, 0.22, 0.45), [FaceObservation(0, 0.0, (0.12, 0.30, 0.22, 0.45), 55.0)], 60)
+            ad_r = PersonTrack("adult_r", "adult", (0.78, 0.30, 0.88, 0.45), [FaceObservation(0, 0.0, (0.78, 0.30, 0.88, 0.45), 55.0)], 60)
+            child = PersonTrack("child", "child", (0.45, 0.40, 0.55, 0.52), obs, 60)
+            tr = SceneTrackingResult("ok", "test", 854, 480, 24.0, 15.0, 4.0, 60, child, [ad_l, ad_r], [child, ad_l, ad_r])
+            f_d01 = evaluate_d01(tr, [SpeechStimulus("D01", 2.0, 2.4, "Deniz", 0.95)])
+            self.assertEqual(f_d01.status, STATUS_UNCERTAIN)
+            # K2 (D02): İşaret kolu ve PaGE hedef bakışı yokken yalnız "Bak" sözü + dönüş uncertain olmalı.
+            f_d02 = evaluate_d02(tr, [SpeechStimulus("D02", 2.0, 2.4, "Bak", 0.95)])
+            self.assertEqual(f_d02.status, STATUS_UNCERTAIN)
+
+    def test_d04_rejects_out_of_window_evidence_frame_times(self):
+        from research.analysis.d04_vlm import interpret_d04_vlm_response
+
+        res = interpret_d04_vlm_response(
+            {
+                "visible_objects": ["baby doll", "toy cup"],
+                "held_object": "toy cup",
+                "interaction_type": "pretend_feeding",
+                "target": "doll_mouth",
+                "confidence": 0.92,
+                "evidence_frames_s": [1.0, 99.0],
+                "reason_tr": "Pencere dışı kare zamanları.",
+            },
+            frame_times_s=[10.0, 11.0, 12.0, 13.0],
+            window_start_s=10.0,
+            window_end_s=14.0,
+            trigger="focused_play_motion",
+            vlm_model="qwen2.5vl:3b",
+        )
+        self.assertIsNotNone(res)
+        self.assertEqual(res["status"], "uncertain")
+        self.assertEqual(res["metrics"]["evidence_frames_s"], [])
+
+    def test_asr_model_load_failure_reports_error_not_no_audio(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from research.analysis.audio_events import extract_speech_events
+
+        with tempfile.TemporaryDirectory() as td:
+            model_dir = Path(td) / "whisper"
+            model_dir.mkdir()
+            (model_dir / "model.bin").write_bytes(b"fake")
+            vid = Path(td) / "dummy.mp4"
+            vid.write_bytes(b"fake")
+            with patch("faster_whisper.WhisperModel", side_effect=RuntimeError("corrupt model weights")):
+                res = extract_speech_events(vid, model_dir, duration_s=10.0, device="cpu", refine_onsets=False)
+            self.assertEqual(res["status"], "error")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
+import '../theme/app_theme.dart';
 
 class ExpandableFindingCard extends StatefulWidget {
   final BehaviorFinding finding;
@@ -74,18 +75,11 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
       margin: const EdgeInsets.only(bottom: 10),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: _isExpanded ? accentRailColor.withValues(alpha: 0.45) : const Color(0xFFE2E8F0),
+          color: _isExpanded ? accentRailColor.withValues(alpha: 0.45) : AppColors.border,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 5,
-            offset: const Offset(0, 1),
-          ),
-        ],
       ),
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -97,7 +91,7 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
           children: [
             // KAPALI HAL / BAŞLIK SATIRI (Tek dokunuşla açılır)
             InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
             onTap: () {
               setState(() {
                 _isExpanded = !_isExpanded;
@@ -111,10 +105,10 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
+                      color: AppColors.surfaceMuted,
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Icon(_iconData, size: 20, color: const Color(0xFF334155)),
+                    child: Icon(_iconData, size: 20, color: AppColors.primary),
                   ),
                   const SizedBox(width: 12),
 
@@ -131,15 +125,15 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
+                                color: AppColors.surfaceMuted,
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
                                 f.code,
                                 style: const TextStyle(
                                   fontSize: 10.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF475569),
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.inkSecondary,
                                 ),
                               ),
                             ),
@@ -147,16 +141,16 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFF8FAFC),
+                                  color: AppColors.surfaceSubtle,
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                                  border: Border.all(color: AppColors.border),
                                 ),
                                 child: Text(
                                   '${f.latencySec} sn',
                                   style: const TextStyle(
                                     fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF334155),
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.inkSecondary,
                                   ),
                                 ),
                               ),
@@ -166,9 +160,9 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                         Text(
                           f.name,
                           style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF0F172A),
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -230,15 +224,15 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Divider(color: Color(0xFFF1F5F9), height: 16),
+                  const Divider(color: AppColors.border, height: 16),
 
                   // Açıklama Metni
                   Text(
                     f.explanation,
                     style: const TextStyle(
                       fontSize: 12.5,
-                      color: Color(0xFF334155),
-                      height: 1.45,
+                      color: AppColors.inkSecondary,
+                      height: 1.48,
                     ),
                   ),
 
@@ -252,14 +246,14 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.timer_outlined, size: 15, color: Color(0xFF64748B)),
+                          const Icon(Icons.timer_outlined, size: 15, color: AppColors.inkMuted),
                           const SizedBox(width: 4),
                           Text(
                             'Zaman Aralığı: ${f.evidenceTimeframe}',
                             style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFF64748B),
+                              color: AppColors.inkMuted,
                             ),
                           ),
                         ],
@@ -268,7 +262,7 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                       if (widget.onPlayEvidence != null)
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0F172A),
+                            backgroundColor: AppColors.primary,
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             minimumSize: Size.zero,
@@ -279,7 +273,7 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                           icon: const Icon(Icons.play_circle_outline_rounded, size: 14),
                           label: Text(
                             'Oynat (${f.evidenceTimeframe.split('–').first.trim()})',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                           ),
                         ),
                     ],
@@ -305,23 +299,23 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
         width: double.infinity,
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: const Color(0xFFF8FAFC),
+          color: AppColors.surfaceSubtle,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
+          border: Border.all(color: AppColors.border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Row(
               children: [
-                Icon(Icons.analytics_outlined, size: 14, color: Color(0xFF475569)),
+                Icon(Icons.analytics_outlined, size: 14, color: AppColors.inkSecondary),
                 SizedBox(width: 5),
                 Text(
                   'Teknik Kanıt ve Ölçümler',
                   style: TextStyle(
                     fontSize: 11.5,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF334155),
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkSecondary,
                   ),
                 ),
               ],
@@ -334,26 +328,26 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                 return Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    border: Border.all(color: AppColors.border),
                   ),
                   child: RichText(
                     text: TextSpan(
-                      style: const TextStyle(fontSize: 11, color: Color(0xFF334155)),
+                      style: const TextStyle(fontSize: 11, color: AppColors.inkSecondary),
                       children: [
                         TextSpan(
                           text: '${entry.$1}: ',
                           style: const TextStyle(
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF64748B),
+                            color: AppColors.inkMuted,
                           ),
                         ),
                         TextSpan(
                           text: entry.$2,
                           style: const TextStyle(
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF0F172A),
+                            color: AppColors.ink,
                           ),
                         ),
                       ],

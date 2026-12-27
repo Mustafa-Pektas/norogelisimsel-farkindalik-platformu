@@ -95,10 +95,38 @@ async function runReadinessChecks(env = process.env, { checkNetwork = true } = {
         { encoding: 'utf8', timeout: 60000, windowsHide: true },
       );
       const ok = probe.status === 0 && (probe.stdout || '').includes('OK ');
+      const cudaAvailable = ok && (probe.stdout || '').includes('cuda=True');
       const detail = ok
         ? probe.stdout.trim()
         : `paket eksiği: ${(probe.stderr || probe.error?.message || '').trim().split(/\r?\n/).at(-1) || 'import hatası'}`;
       add('Analiz (D01-D10)', 'Python kütüphaneleri & CUDA', ok ? 'ok' : 'fail', detail);
+      if (ok) {
+        const cudaRequested =
+          [env.ANALYSIS_ASR_DEVICE, env.ANALYSIS_GAZE_DEVICE, env.ANALYSIS_OBJECT_DEVICE, env.ANALYSIS_POSE_BACKEND]
+            .some((v) => String(v || '').trim().toLowerCase() === 'cuda') ||
+          env.ANALYSIS_REQUIRE_CUDA === 'true';
+        const cpuExplicit =
+          String(env.ANALYSIS_ASR_DEVICE || '').trim().toLowerCase() === 'cpu' &&
+          String(env.ANALYSIS_GAZE_DEVICE || '').trim().toLowerCase() === 'cpu';
+        if (cudaRequested && !cudaAvailable) {
+          add(
+            'Analiz (D01-D10)',
+            'CUDA GPU erişimi',
+            'fail',
+            'CUDA istendi ancak torch.cuda.is_available()=False — GPU sürücüsünü / CUDA PyTorch kurulumunu kontrol edin veya CPU profiline geçin',
+          );
+        } else if (!cudaAvailable && !cpuExplicit) {
+          add(
+            'Analiz (D01-D10)',
+            'CUDA GPU erişimi',
+            'warn',
+            'CUDA erişilemiyor (cuda=False); analiz CPU üzerinde yavaş çalışır ve GPU gerektiren modeller devre dışı kalabilir',
+            false,
+          );
+        } else if (cudaAvailable) {
+          add('Analiz (D01-D10)', 'CUDA GPU erişimi', 'ok', 'CUDA aktif (torch.cuda.is_available()=True)');
+        }
+      }
     }
     add('Analiz (D01-D10)', 'FaceLandmarker modeli', cfg.faceModel ? 'ok' : 'fail', cfg.faceModel || 'eksik (setup_local_models.py --download core)');
     add('Analiz (D01-D10)', 'PoseLandmarker modeli', cfg.poseModel ? 'ok' : 'warn', cfg.poseModel || 'eksik (D02/D03/D05/D06/D08/D09 için önerilir)', false);
@@ -144,7 +172,42 @@ async function runReadinessChecks(env = process.env, { checkNetwork = true } = {
       const budgetOk = /^\d+$/.test(String(env.VIDEO_TOTAL_BUDGET_MINOR)) && Number.isSafeInteger(Number(env.VIDEO_TOTAL_BUDGET_MINOR));
       add('Video Üretimi', 'VIDEO_TOTAL_BUDGET_MINOR', budgetOk ? 'ok' : 'fail', budgetOk ? `${env.VIDEO_TOTAL_BUDGET_MINOR} sent` : 'yalnızca pozitif tam sayı (sent) olmalıdır');
     }
-    if (env.VIDEO_PROVIDER === 'fal') {
+    const videoProvider = String(env.VIDEO_PROVIDER || 'fake').trim();
+    const providerKnown = videoProvider === 'fal' || videoProvider === 'fake';
+    add(
+      'Video Üretimi',
+      'VIDEO_PROVIDER',
+      providerKnown ? 'ok' : 'fail',
+      providerKnown ? videoProvider : `geçersiz sağlayıcı (${videoProvider}) — yalnızca 'fal' veya 'fake' desteklenir`,
+    );
+    if (videoProvider === 'fal') {
+      const extNetOk = env.VIDEO_EXTERNAL_NETWORK === 'true';
+      add(
+        'Video Üretimi',
+        'VIDEO_EXTERNAL_NETWORK',
+        extNetOk ? 'ok' : 'fail',
+        extNetOk ? 'true' : 'VIDEO_PROVIDER=fal için VIDEO_EXTERNAL_NETWORK=true zorunludur (aksi halde fal_network_disabled)',
+      );
+      if (env.VIDEO_SOURCE_TRANSPORT !== 'inline') {
+        let publicBaseOk = false;
+        try {
+          const u = new URL(String(env.VIDEO_PUBLIC_BASE_URL || ''));
+          publicBaseOk = u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash;
+        } catch (_) { /* invalid URL */ }
+        add(
+          'Video Üretimi',
+          'VIDEO_PUBLIC_BASE_URL',
+          publicBaseOk ? 'ok' : 'fail',
+          publicBaseOk ? env.VIDEO_PUBLIC_BASE_URL : 'inline dışı aktarım için sade HTTPS VIDEO_PUBLIC_BASE_URL zorunlu (https_media_origin_required)',
+        );
+        const signingOk = String(env.VIDEO_MEDIA_SIGNING_KEY || '').length >= 32 && isNonPlaceholderSecret(env.VIDEO_MEDIA_SIGNING_KEY);
+        add(
+          'Video Üretimi',
+          'VIDEO_MEDIA_SIGNING_KEY',
+          signingOk ? 'ok' : 'fail',
+          signingOk ? 'tanımlı (>=32 karakter, gizli)' : 'inline dışı aktarım için en az 32 karakterlik VIDEO_MEDIA_SIGNING_KEY zorunlu',
+        );
+      }
       const falOk = isNonPlaceholderSecret(env.FAL_KEY);
       add('Video Üretimi', 'FAL_KEY', falOk ? 'ok' : 'fail', falOk ? 'tanımlı (gizli)' : 'VIDEO_PROVIDER=fal için zorunlu');
       const manifestPath = env.VIDEO_FAL_MANIFEST ? path.resolve(__dirname, env.VIDEO_FAL_MANIFEST) : '';
@@ -155,6 +218,11 @@ async function runReadinessChecks(env = process.env, { checkNetwork = true } = {
           const parsedManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
           const gen = parsedManifest?.generate;
           const validEndpoint = /^[a-zA-Z0-9_-]+\/[a-zA-Z0-9_/-]+$/.test(gen?.endpoint || '');
+          const estUnit = Number(gen?.price?.estimateMinorPerUnit);
+          const ceilUnit = Number(gen?.price?.ceilingMinorPerUnit);
+          const validPricing = Number.isFinite(estUnit) && estUnit > 0 && Number.isFinite(ceilUnit) && ceilUnit >= estUnit;
+          const validFields = typeof gen?.durationParameter === 'string' && gen.durationParameter.trim().length > 0 &&
+            typeof gen?.resultPath === 'string' && gen.resultPath.trim().length > 0;
           const validContract = Boolean(
             gen &&
             validEndpoint &&
@@ -162,7 +230,9 @@ async function runReadinessChecks(env = process.env, { checkNetwork = true } = {
             gen.schema?.type &&
             gen.price?.currency === 'USD' &&
             ['addedSeconds', 'outputSeconds', 'request'].includes(gen.price?.basis) &&
-            gen.price?.bounded === true,
+            gen.price?.bounded === true &&
+            validPricing &&
+            validFields,
           );
           if (!validContract) {
             manifestDetail = `${manifestPath} eksik veya doğrulanmamış şema/sözleşme (unverified_manifest) — \`npm run video:prepare\` çalıştırın`;

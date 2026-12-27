@@ -7,6 +7,7 @@ import 'package:neuro_awareness_app/screens/institutions_screen.dart';
 import 'package:neuro_awareness_app/screens/ontology_detail_screen.dart';
 import 'package:neuro_awareness_app/screens/synthetic_video_studio_screen.dart';
 import 'package:neuro_awareness_app/screens/video_analysis_screen.dart';
+import 'package:neuro_awareness_app/services/server_api_service.dart';
 import 'package:neuro_awareness_app/theme/app_theme.dart';
 import 'package:neuro_awareness_app/widgets/expandable_finding_card.dart';
 import 'package:neuro_awareness_app/widgets/server_settings_dialog.dart';
@@ -279,5 +280,43 @@ void main() {
     expect(find.textContaining('HTTPS'), findsWidgets);
     await tester.tap(find.text('Kapat'));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('K4: ServerSettingsDialog sunucu adresi değişince eski erişim anahtarını yeni adrese taşımaz', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'custom_server_base_url': 'https://eski-sunucu.ornek.com',
+      'custom_server_access_key': 'eski-gizli-anahtar-1234567890123456',
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => ElevatedButton(
+              onPressed: () => ServerSettingsDialog.show(ctx),
+              child: const Text('Ayarları Aç'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Ayarları Aç'));
+    await tester.pumpAndSettle();
+
+    // Eski anahtar başlangıçta yüklüdür; farklı bir HTTPS adresine geçildiğinde otomatik temizlenmelidir.
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller?.text,
+      'eski-gizli-anahtar-1234567890123456',
+    );
+    await tester.enterText(find.byType(TextField).first, 'https://yeni-sunucu.ornek.com');
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<TextField>(find.byType(TextField).last).controller?.text, isEmpty);
+    expect(find.textContaining('güvenlik nedeniyle temizlendi'), findsOneWidget);
+
+    await tester.tap(find.text('Kaydet'));
+    await tester.pumpAndSettle();
+    expect(await ServerApiService.getBaseUrl(), 'https://yeni-sunucu.ornek.com');
+    expect(await ServerApiService.getAccessKey(), isEmpty);
   });
 }

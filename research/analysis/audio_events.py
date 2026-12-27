@@ -790,11 +790,17 @@ def extract_speech_events(
         segments, info = model.transcribe(str(video_path), **kw)
         return filter_whisper_segments(segments, duration_s=duration_s), info
 
+    class _AsrModelLoadError(RuntimeError):
+        pass
+
     def _transcribe_with(dev: str):
         nonlocal detected_language
         compute_type = "int8_float16" if dev == "cuda" else "int8"
         kw = {"cpu_threads": 4} if dev == "cpu" else {}
-        model = WhisperModel(str(model_dir), device=dev, compute_type=compute_type, local_files_only=True, **kw)
+        try:
+            model = WhisperModel(str(model_dir), device=dev, compute_type=compute_type, local_files_only=True, **kw)
+        except Exception as load_exc:
+            raise _AsrModelLoadError(str(load_exc)) from load_exc
         # 1) Önce birincil dil (varsayılan 'tr') + duyarlı Silero VAD; 0 kelimeyse VAD'sız yenile.
         toks, info = _run_pass(model, resolved_language, vad=True)
         if not toks and (duration_s is None or duration_s >= 4.0):
@@ -817,6 +823,14 @@ def extract_speech_events(
                 return auto_toks
         return toks
 
+    def _error_status_for(exc: Exception) -> tuple[str, str]:
+        if isinstance(exc, _AsrModelLoadError):
+            return "error", f"ASR modeli yüklenemedi: {exc}"
+        msg = str(exc).lower()
+        if any(k in msg for k in ("no audio", "audio stream", "invalid data", "averror", "does not contain any stream", "could not find codec")):
+            return "no_audio", f"Ses akışı çözümlenemedi veya videoda ses kaydı yok: {exc}"
+        return "error", f"ASR çözümleme hatası: {exc}"
+
     used_device = resolved_device
     try:
         tokens = _transcribe_with(resolved_device)
@@ -826,19 +840,21 @@ def extract_speech_events(
             try:
                 tokens = _transcribe_with("cpu")
             except Exception as cpu_exc:
+                err_status, err_reason = _error_status_for(cpu_exc)
                 return {
-                    "status": "no_audio",
+                    "status": err_status,
                     "device": used_device,
-                    "reason": f"Ses akışı çözümlenemedi veya videoda ses kaydı yok: {cpu_exc}",
+                    "reason": err_reason,
                     "word_count": 0,
                     "words": [],
                     "stimuli": [],
                 }
         else:
+            err_status, err_reason = _error_status_for(exc)
             return {
-                "status": "no_audio",
+                "status": err_status,
                 "device": used_device,
-                "reason": f"Ses akışı çözümlenemedi veya videoda ses kaydı yok: {exc}",
+                "reason": err_reason,
                 "word_count": 0,
                 "words": [],
                 "stimuli": [],

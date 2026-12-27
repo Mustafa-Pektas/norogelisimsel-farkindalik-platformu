@@ -77,11 +77,20 @@ test('WP5 decision: no assessable findings or ambiguous scene -> inconclusive (n
 test('WP5 explainer rejects diagnostic claims and falls back safely', async () => {
   const decision = evaluateAwarenessDecision({
     scene: { status: 'ok', child_id: 'child', adult_ids: ['adult_1'] },
-    findings: [{ code: 'D01', name: 'İsme Tepki Verme', status: 'not_observed', start_s: 3.0, end_s: 13.0 }],
+    findings: [{
+      code: 'D01',
+      name: 'İsme Tepki Verme',
+      status: 'not_observed',
+      start_s: 3.0,
+      end_s: 13.0,
+      explanation: "'Ali.' seslenmesini izleyen pencerede baş yönelimi gözlenmedi.",
+    }],
   });
 
   assert.equal(isSafeExplanation('Bu çocukta otizm vardır ve kesin tanı konmuştur.'), false);
   assert.equal(isSafeExplanation('Bu gözlem videosuna göre çocukta yüksek otizm riski görülmektedir.'), false);
+  assert.equal(isSafeExplanation('Bu kayıtta yüksek risk ve %95 doğruluk tespit edilmiştir.'), false);
+  assert.equal(isSafeExplanation('Çocuk klinik olarak normal bulunmuştur ve gelişimsel geriliği yoktur.'), false);
   assert.equal(isSafeExplanation('Çocuk otistik belirtiler göstermektedir ve kesin tanı gereklidir.'), false);
   assert.equal(isSafeExplanation('Bu çocukta %78 gelişimsel risk oranı hesaplanmıştır.'), false);
   assert.equal(isSafeExplanation('M-CHAT-R kritik eşiği aşılmış görünmektedir.'), false);
@@ -91,6 +100,46 @@ test('WP5 explainer rejects diagnostic claims and falls back safely', async () =
     ),
     true,
   );
+
+  // K6: Dış LLM istemine tırnak içi çocuk adı sızdırılmaz; deterministic politika dış LLM'i tamamen kapatır.
+  let capturedPrompt = '';
+  await generateAwarenessSummary(decision, {
+    generateTextFn: async (prompt) => {
+      capturedPrompt = prompt;
+      return 'Bu kısa kayıtta 00:03–00:13 aralığında isme tepki gözlenmemiştir. Bu çıktı tıbbi bir tanı değildir; uzmana danışabilirsiniz.';
+    },
+  });
+  assert.doesNotMatch(capturedPrompt, /Ali/);
+  assert.match(capturedPrompt, /\[seslenme\]/);
+
+  let localPolicyCalled = 0;
+  const localOnly = await generateAwarenessSummary(decision, {
+    summaryMode: 'deterministic',
+    generateTextFn: async () => {
+      localPolicyCalled += 1;
+      return 'Bu çağrı hiç çalışmamalı.';
+    },
+  });
+  assert.equal(localPolicyCalled, 0);
+  assert.equal(localOnly.source, 'deterministic_local_policy');
+
+  // K3: Nesne doğrulaması açıkça false iken WP5 asla Yeşil vermemelidir.
+  const explicitFalseObj = evaluateAwarenessDecision({
+    scene: { status: 'ok', child_id: 'child', adult_ids: ['adult_1'] },
+    objects: { status: 'ok' },
+    findings: [
+      {
+        code: 'D05',
+        name: 'Nesne Gösterme',
+        status: 'observed',
+        start_s: 10.0,
+        end_s: 15.0,
+        metrics: { object_in_hand_verified: false, object_verification: { verified: false } },
+      },
+    ],
+  });
+  assert.equal(explicitFalseObj.overallLevel, 'yellow');
+  assert.ok(explicitFalseObj.coverage.degradedSubsystems.includes('objects'));
 
   const unsafeRes = await generateAwarenessSummary(decision, {
     generateTextFn: async () => 'Bu videoya göre çocukta otizm vardır, acil tedavi gerekir.',

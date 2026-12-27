@@ -84,7 +84,7 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
             icon: Icons.verified_user_outlined,
             accentColor: AppColors.primaryInk,
             backgroundColor: AppColors.primarySoft,
-            borderColor: Color(0xFFBFDBFE),
+            borderColor: Color(0xFFCFE0D6),
             text:
                 'Bu uygulama konum izni istemez. Harita ve arama bağlantıları telefonunuzdaki ilgili '
                 'uygulamayı açar; güncel poliklinik ve randevu bilgisini başvurmadan önce MHRS veya '

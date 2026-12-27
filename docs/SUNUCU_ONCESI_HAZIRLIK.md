@@ -2,7 +2,7 @@
 
 > **Kapsamlı Adım Adım Kılavuz:** Sıfırdan sunucu seçimi, resmi linkler, Ubuntu 24.04 kurulumu, otomatik HTTPS/Caddy, fiziksel Android APK derleme, demo akışı ve sorun giderme için ana rehber: **[GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md](GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md)** ([Word .docx](GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.docx)).
 
-Son doğrulama: **26 Aralık 2026** · Dal: `entegrasyon`
+Son doğrulama: **27 Aralık 2026** · Dal: `entegrasyon`
 
 Bu belge, projeyi uzak bir sunucuya kurup **fiziksel Android telefondan** tek uçtan uca demo yapmadan önce doğrulanmış sistem durumunu, sunucu gereksinimlerini ve tek komutluk APK derleme adımlarını özetler.
 
@@ -12,9 +12,9 @@ Bu belge, projeyi uzak bir sunucuya kurup **fiziksel Android telefondan** tek u�
 
 | Katman | Test / Doğrulama | Durum |
 |---|---|---|
-| **Backend (`backend/`)** | `node --test --test-concurrency=4 test/*.test.js` | **291 / 291 geçti** |
-| **Otonom Video Analizi (`research/analysis/`)** | `python -m unittest research.analysis.test_autonomous_analysis` | **71 / 71 geçti** |
-| **Mobil Uygulama (`mobile_skeleton/`)** | `flutter analyze --no-pub` + `flutter test` | **Temiz · 516 / 516 geçti** |
+| **Backend (`backend/`)** | `node --test --test-concurrency=4 test/*.test.js` | **294 / 294 geçti** |
+| **Otonom Video Analizi (`research/analysis/`)** | `python -m unittest research.analysis.test_autonomous_analysis` | **75 / 75 geçti** |
+| **Mobil Uygulama (`mobile_skeleton/`)** | `flutter analyze --no-pub` + `flutter test` | **Temiz · 537 / 537 geçti** |
 | **Sentetik Video Üretimi (`D01–D10`)** | Tipik, Atipik, Belirsiz ve Karma canlı HappyWan 2×45 sn üretimleri | **Doğrulandı** (Kerem 90 sn Karma + Asya 90 sn Saf Atipik onaylı) |
 | **Uzak Sunucu + Android Kimlik Doğrulama** | `TEAM_ACCESS_KEY` (`Bearer`), `VIDEO_ACCESS_TOKENS`, HTTPS + HMAC işaretli video | **Hazır** (`ServerApiService` + `VideoAnalysisScreen` + `GuidedVideoScreen`) |
 

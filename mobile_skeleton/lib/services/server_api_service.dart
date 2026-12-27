@@ -47,6 +47,7 @@ class ServerApiService {
   static const String _serverUrlKey = 'custom_server_base_url';
   static String accessKey = _configuredAccessKey;
   static const String _accessKeyPrefKey = 'custom_server_access_key';
+  static String get dedicatedVideoAccessKey => _configuredVideoAccessKey.trim();
   static String get defaultVideoAccessKey =>
       _configuredVideoAccessKey.isNotEmpty ? _configuredVideoAccessKey : accessKey;
   static String selectedArm = 'B';

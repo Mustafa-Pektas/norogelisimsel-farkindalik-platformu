@@ -22,7 +22,7 @@
 
 ---
 
-## Platformun Ana Özellikleri (Güncel Durum — 26 Aralık 2026)
+## Platformun Ana Özellikleri (Güncel Durum — 27 Aralık 2026)
 
 | Modül | Mevcut Yetenekler |
 |---|---|
@@ -77,10 +77,10 @@ flutter build apk --release \
 
 ## Doğrulama ve Test Durumu
 
-GitHub Actions CI (`Project checks`), her push işleminde üç ayrı işi otomatik çalıştırır (toplam **965 test**):
+GitHub Actions CI (`Project checks`), her push işleminde üç ayrı işi otomatik çalıştırır (toplam **971 test**):
 - **`backend`**: Node.js birim ve entegrasyon test paketi (`node --test test/*.test.js` — **294 test**)
-- **`analysis-evaluation`**: D01 değerlendirme testleri (`research/d01` — **54 test**), kafa pozu testleri (`headpose_benchmark` — **11 test**) ve Python otonom analiz testleri (`research.analysis.test_autonomous_analysis` — **71 test**)
-- **`mobile`**: Flutter statik analiz (`flutter analyze --no-pub`) + widget/birim testleri (**535 test**)
+- **`analysis-evaluation`**: D01 değerlendirme testleri (`research/d01` — **54 test**), kafa pozu testleri (`headpose_benchmark` — **11 test**) ve Python otonom analiz testleri (`research.analysis.test_autonomous_analysis` — **75 test**)
+- **`mobile`**: Flutter statik analiz (`flutter analyze --no-pub`) + widget/birim testleri (**537 test**)
 
 ---
 

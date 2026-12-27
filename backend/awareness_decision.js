@@ -138,17 +138,31 @@ function evaluateAwarenessDecision(analysisPayload) {
   }
   const objectCards = new Set(['D05', 'D08', 'D09', 'D10']);
   const observedFindings = normalizedFindings.filter((f) => f.status === 'observed');
-  const allObservedNeedObjects = observedFindings.length > 0 && observedFindings.every((f) => objectCards.has(f.code));
-  const anyObjectVerified = observedFindings.some(
-    (f) => f.metrics?.object_in_hand_verified === true || Boolean(f.metrics?.object_verification),
+  const observedObjectFindings = observedFindings.filter((f) => objectCards.has(f.code));
+  const isFindingObjectVerified = (f) => {
+    if (f.metrics?.object_in_hand_verified === true) return true;
+    const ov = f.metrics?.object_verification;
+    if (ov && typeof ov === 'object') {
+      return ov.verified === true;
+    }
+    return ov === true;
+  };
+  const hasExplicitUnverifiedObject = observedObjectFindings.some(
+    (f) =>
+      f.metrics?.object_in_hand_verified === false ||
+      f.metrics?.object_verification === false ||
+      (f.metrics?.object_verification &&
+        typeof f.metrics.object_verification === 'object' &&
+        f.metrics.object_verification.verified === false),
   );
-  if (
+  const objectsDegraded = Boolean(
     analysisPayload.objects &&
-    typeof analysisPayload.objects === 'object' &&
-    DEGRADED_STATUSES.has(String(analysisPayload.objects.status || '').toLowerCase()) &&
-    allObservedNeedObjects &&
-    !anyObjectVerified
-  ) {
+      typeof analysisPayload.objects === 'object' &&
+      DEGRADED_STATUSES.has(String(analysisPayload.objects.status || '').toLowerCase()),
+  );
+  const anyUnverifiedObjectOnDegraded =
+    objectsDegraded && observedObjectFindings.some((f) => !isFindingObjectVerified(f));
+  if (hasExplicitUnverifiedObject || anyUnverifiedObjectOnDegraded) {
     degradedSubsystems.push('objects');
   }
 

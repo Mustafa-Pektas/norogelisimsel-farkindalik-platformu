@@ -121,8 +121,21 @@ class GuidedPlanGraphConverter {
       return fallbackProfiles[behaviorId]!;
     }
     final response = cue['response']?.toString().trim().toLowerCase() ?? '';
-    if (response == 'remain' || response == 'atipik') return 'atipik';
-    if (response == 'unclear' || response == 'belirsiz') return 'belirsiz';
+    if (response == 'remain' ||
+        response == 'atipik' ||
+        response == 'no' ||
+        response == 'hayır' ||
+        response == 'hayir' ||
+        RegExp(
+          r'\b(does not|do not|did not|no response|not observed|ignores|without|continues playing|no smile|no turn|fails to)\b|gözlenmedi|gozlenmedi|gülümsemez|gulumsemez|dönmez|donmez|bakmaz|tepkisiz|tepki vermez|karşılık vermez|karsilik vermez|ilgilenmez',
+        ).hasMatch(response)) {
+      return 'atipik';
+    }
+    if (response == 'unclear' ||
+        response == 'belirsiz' ||
+        RegExp(r'\b(unclear|delayed|partial|hesitant|ambiguous|brief)\b|belirsiz|gecikmeli|kısmi|kismi').hasMatch(response)) {
+      return 'belirsiz';
+    }
     return 'tipik';
   }
 
@@ -324,40 +337,40 @@ class GuidedPlanGraphConverter {
         id: yesId,
         title: '$behaviorId · Evet',
         summary: yesRealized
-            ? (isLast ? 'Videoda gerçekleşti · Son adım' : 'Videoda gerçekleşti · Devam eder')
+            ? (isLast ? 'Planda seçilen kol · Son adım' : 'Planda seçilen kol · Devam eder')
             : 'Dallanma durdu',
         description: yesRealized
-            ? 'Videoda bu adım “Evet (Gözlendi)” olarak planlandı.\n\n'
+            ? 'Senaryo planında bu adım “Evet (Gözlendi)” olarak kurgulandı (planlanan hedef; otomatik analiz veya klinik doğrulama değildir).\n\n'
               '${response.isNotEmpty ? 'Planlanan yanıt:\n$response\n\n' : ''}'
               '${isLast ? 'Son ontoloji adımı tamamlandı.' : 'Sonraki ontolojiye bu koldan devam edilir.'}'
-            : 'Bu videoda $behaviorId davranışı “$realizedLabel” olarak planlandığı için “Evet” kolunda dallanma durduruldu.',
+            : 'Bu senaryo planında $behaviorId adımı “$realizedLabel” olarak kurgulandığı için “Evet” kolunda dallanma durduruldu.',
         behaviorIds: [behaviorId],
       ));
       transitions.add(ScenarioTransition(
         fromSceneId: cueId,
         toSceneId: yesId,
         label: 'Evet',
-        description: '$behaviorId gözlendi (tipik yanıt).',
+        description: '$behaviorId planlanan tipik yanıt kolu.',
       ));
 
       scenes.add(ScenarioScene(
         id: noId,
         title: '$behaviorId · Hayır',
         summary: noRealized
-            ? (isLast ? 'Videoda gerçekleşti · Son adım' : 'Videoda gerçekleşti · Devam eder')
+            ? (isLast ? 'Planda seçilen kol · Son adım' : 'Planda seçilen kol · Devam eder')
             : 'Dallanma durdu',
         description: noRealized
-            ? 'Videoda bu adım “Hayır (Gözlenmedi)” olarak planlandı.\n\n'
+            ? 'Senaryo planında bu adım “Hayır (Gözlenmedi)” olarak kurgulandı (planlanan hedef; otomatik analiz veya klinik doğrulama değildir).\n\n'
               '${response.isNotEmpty ? 'Planlanan yanıt:\n$response\n\n' : ''}'
               '${isLast ? 'Son ontoloji adımı tamamlandı.' : 'Sonraki ontolojiye bu koldan devam edilir.'}'
-            : 'Bu videoda $behaviorId davranışı “$realizedLabel” olarak planlandığı için “Hayır” kolunda dallanma durduruldu.',
+            : 'Bu senaryo planında $behaviorId adımı “$realizedLabel” olarak kurgulandığı için “Hayır” kolunda dallanma durduruldu.',
         behaviorIds: [behaviorId],
       ));
       transitions.add(ScenarioTransition(
         fromSceneId: cueId,
         toSceneId: noId,
         label: 'Hayır',
-        description: '$behaviorId gözlenmedi (atipik yanıt).',
+        description: '$behaviorId planlanan atipik yanıt kolu.',
       ));
 
       final groupIds = <String>[cueId, yesId, noId];
@@ -365,8 +378,8 @@ class GuidedPlanGraphConverter {
         scenes.add(ScenarioScene(
           id: uncertainId,
           title: '$behaviorId · Belirsiz',
-          summary: isLast ? 'Videoda belirsiz · Son adım' : 'Videoda belirsiz · Devam eder',
-          description: 'Videoda bu adım “Belirsiz” olarak planlandı.\n\n'
+          summary: isLast ? 'Planda belirsiz · Son adım' : 'Planda belirsiz · Devam eder',
+          description: 'Senaryo planında bu adım “Belirsiz” olarak kurgulandı (planlanan hedef; otomatik analiz değildir).\n\n'
               '${response.isNotEmpty ? 'Planlanan yanıt:\n$response\n\n' : ''}'
               '${isLast ? 'Son ontoloji adımı tamamlandı.' : 'Sonraki ontolojiye bu koldan devam edilir.'}',
           behaviorIds: [behaviorId],

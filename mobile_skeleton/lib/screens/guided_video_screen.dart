@@ -180,11 +180,13 @@ class GuidedVideoScreen extends StatefulWidget {
 class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
   static String _sessionAccessKey = '';
   late final _key = TextEditingController(
-    text: widget.accessKey.trim().isNotEmpty
-        ? widget.accessKey.trim()
-        : (_sessionAccessKey.isNotEmpty
-              ? _sessionAccessKey
-              : ServerApiService.defaultVideoAccessKey),
+    text: _sessionAccessKey.isNotEmpty
+        ? _sessionAccessKey
+        : (ServerApiService.dedicatedVideoAccessKey.isNotEmpty
+              ? ServerApiService.dedicatedVideoAccessKey
+              : (widget.accessKey.trim().isNotEmpty
+                    ? widget.accessKey.trim()
+                    : ServerApiService.defaultVideoAccessKey)),
   );
   final _duration = TextEditingController();
   final _revisionNote = TextEditingController();

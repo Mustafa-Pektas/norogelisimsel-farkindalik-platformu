@@ -631,8 +631,13 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
       ExpansionTile(key: const ValueKey('scenario-request-rules'), title: const Text('Kaynak ve kullanım sınırları'), children: [
         for (final card in BehaviorCards.all.where((card) => _selectedOntologies.contains(card.id)))
           Text('${card.title} · Kart sürümü: ${card.cardVersion}'),
-        const Text('Ek yönerge kart kurallarını değiştirmez. Seçilebilir kartlar doğrulanmış analiz desteği değildir. '
-          'Eski gözlem profili ve Doktor/Video türü çevrimdışı şablona aittir. Anahtarsız gizli admin girişi yetkilendirme değildir.'),
+        Text(
+          _showDeveloperTools
+              ? 'Ek yönerge kart kurallarını değiştirmez. Seçilebilir kartlar doğrulanmış analiz desteği değildir. '
+                'Eski gözlem profili ve Doktor/Video türü çevrimdışı şablona aittir. Anahtarsız gizli admin girişi yetkilendirme değildir.'
+              : 'Ek yönerge kart kurallarını değiştirmez. Bu araç gözlem senaryosu ve sentetik eğitim materyali üretir; '
+                'klinik tanı veya doğrulanmış analiz sonucu değildir.',
+        ),
       ]),
       if (_showDeveloperTools) ...[
         const SizedBox(height: 6),
@@ -640,19 +645,22 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           onPressed: _isGenerating ? null : _validatedProductionRequest,
           child: const Text('Üretim isteğini doğrula')),
       ],
-      const SizedBox(height: 10),
-      FilledButton.icon(key: const ValueKey('studio-guided-video'), onPressed: _isGenerating ? null : () {
-        final request = _validatedProductionRequest();
-        if (request == null) return;
-        final input = Map<String, dynamic>.from(request.toJson())
-          ..remove('production')
-          ..remove('eventStructureVersion');
-        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GuidedVideoScreen(
-          request: input,
-          accessKey: _teamAccessKeyController.text.trim(),
-          initialProfilePreset: _selectedSceneProfilePreset,
-        )));
-      }, icon: const Icon(Icons.movie_creation_outlined, size: 18), label: const Text('Senaryodan video hazırla')),
+      const SizedBox(height: 12),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(key: const ValueKey('studio-guided-video'), onPressed: _isGenerating ? null : () {
+          final request = _validatedProductionRequest();
+          if (request == null) return;
+          final input = Map<String, dynamic>.from(request.toJson())
+            ..remove('production')
+            ..remove('eventStructureVersion');
+          Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GuidedVideoScreen(
+            request: input,
+            accessKey: _teamAccessKeyController.text.trim(),
+            initialProfilePreset: _selectedSceneProfilePreset,
+          )));
+        }, icon: const Icon(Icons.movie_creation_outlined, size: 18), label: const Text('Senaryodan video hazırla')),
+      ),
       if (_showDeveloperTools) ...[
         const SizedBox(height: 8),
         OutlinedButton.icon(
@@ -1094,7 +1102,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
             Expanded(child: Text(successMsg, style: const TextStyle(fontSize: 13))),
           ],
         ),
-        backgroundColor: const Color(0xFF0F172A),
+        backgroundColor: AppColors.ink,
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
       ),
@@ -1106,7 +1114,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
   @override
   Widget build(BuildContext context) {
     final screen = Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppColors.canvas,
       appBar: AppBar(
         toolbarHeight: MediaQuery.textScalerOf(context).scale(14.5) > 20 ? 160 : kToolbarHeight,
         title: GestureDetector(
@@ -1121,14 +1129,13 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                   _selectedEngine == 'server' ? 'Simülasyon ve Eğitim' : _scenarioType == 'doctor'
                       ? 'Doktor Klinik Protokolü'
                       : 'Sentetik Video Stüdyosu',
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16.5),
                 ),
               if (_isAdminMode) ...[
                 const SizedBox(height: 4),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF10B981),
+                    color: AppColors.emerald,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: const Text(
@@ -1140,9 +1147,6 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
             ],
           ),
         ),
-        backgroundColor: const Color(0xFF0F172A),
-        foregroundColor: Colors.white,
-        elevation: 0,
         actions: [
           IconButton(
             key: const ValueKey('studio-appbar-video-archive'),
@@ -1607,11 +1611,11 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                   padding: EdgeInsets.symmetric(vertical: 36),
                   child: Column(
                     children: [
-                      CircularProgressIndicator(color: Color(0xFF0F172A)),
+                      CircularProgressIndicator(color: AppColors.primary),
                       SizedBox(height: 14),
                       Text(
                         'Senaryo Oluşturuluyor...',
-                        style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                        style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.inkSecondary),
                       ),
                     ],
                   ),
@@ -2210,16 +2214,9 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
     return _buildCardSurface(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2292,7 +2289,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           // 2. HEDEF DAVRANIŞLAR (ÇOKLU SEÇİM)
           const Text(
             'Hedef Davranışlar',
-            style: TextStyle(fontSize: 13, color: Color(0xFF1E293B), fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 13.5, color: AppColors.ink, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -2305,24 +2302,24 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                 return Container(
                   padding: const EdgeInsets.only(left: 8, top: 5, bottom: 5, right: 6),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                    color: AppColors.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.borderStrong),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0F172A),
-                          borderRadius: BorderRadius.circular(4),
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(5),
                         ),
                         child: Text(
                           code,
                           style: const TextStyle(
                             fontSize: 10,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w700,
                             color: Colors.white,
                           ),
                         ),
@@ -2332,7 +2329,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                         constraints: const BoxConstraints(maxWidth: 150),
                         child: Text(
                           titleText,
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.ink),
                         ),
                       )),
                       const SizedBox(width: 4),
@@ -2355,7 +2352,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                         behavior: HitTestBehavior.opaque,
                         child: const Padding(
                           padding: EdgeInsets.all(4.0),
-                          child: Icon(Icons.close_rounded, size: 14, color: Color(0xFF64748B)),
+                          child: Icon(Icons.close_rounded, size: 14, color: AppColors.inkMuted),
                         ),
                       ),
                     ],
@@ -2366,20 +2363,20 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                 onTap: _showOntologyPicker,
                 behavior: HitTestBehavior.opaque,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6.5),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    border: Border.all(color: const Color(0xFFCBD5E1)),
-                    borderRadius: BorderRadius.circular(8),
+                    color: AppColors.primarySoft,
+                    border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.add_rounded, size: 15, color: Color(0xFF0F172A)),
+                      Icon(Icons.add_rounded, size: 15, color: AppColors.primary),
                       SizedBox(width: 4),
                       Flexible(child: Text(
                         'Davranış Ekle',
-                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.primaryInk),
                       )),
                     ],
                   ),
@@ -2422,17 +2419,17 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               key: const ValueKey('studio-generate-scenario'),
               style: _selectedEngine == 'server'
                   ? ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
+                      backgroundColor: AppColors.surface,
                       foregroundColor: AppColors.ink,
                       elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      padding: const EdgeInsets.symmetric(vertical: 12.5),
                       side: const BorderSide(color: AppColors.borderStrong),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     )
                   : ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0F172A),
+                      backgroundColor: AppColors.primary,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      padding: const EdgeInsets.symmetric(vertical: 12.5),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
               onPressed: _isGenerating ? null : () => _generateScenario(incrementSeed: true),

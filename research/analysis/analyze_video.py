@@ -458,6 +458,10 @@ def run_autonomous_analysis(
             )
             result["annotated_video"] = str(ann_out)
         except Exception as exc:
+            try:
+                Path(annotated_video_path).unlink(missing_ok=True)
+            except OSError:
+                pass
             result["annotated_video"] = None
             result.setdefault("limitations", []).append(
                 f"İşaretli analiz videosu oluşturulamadı ({type(exc).__name__}); sayısal analiz bulguları korundu."

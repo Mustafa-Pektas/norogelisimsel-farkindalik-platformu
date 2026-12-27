@@ -91,11 +91,9 @@ class _ScenarioGraphScreenState extends State<ScenarioGraphScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.canvas,
     appBar: AppBar(
       title: const Text('Senaryo Grafı'),
-      backgroundColor: AppColors.ink,
-      foregroundColor: Colors.white,
     ),
     body: SafeArea(
       child: FutureBuilder<ScenarioGraph>(
@@ -156,8 +154,8 @@ class _ScenarioGraphScreenState extends State<ScenarioGraphScreen> {
   );
 }
 
-const _navy = Color(0xFF142540);
-const _background = Color(0xFFF3F5F8);
+const _navy = AppColors.ink;
+const _background = AppColors.canvas;
 const _completedGreen = Color(0xFF059669);
 const _completedGreenFill = Color(0xFFF0FDF4);
 const _completedGreenPill = Color(0xFFDCFCE7);
@@ -165,11 +163,11 @@ const _completedGreenText = Color(0xFF065F46);
 const _inProgressBlue = Color(0xFF1D4ED8);
 const _inProgressBlueFill = Color(0xFFEFF6FF);
 const _stoppedBorder = Color(0xFFD5DCE4);
-const _stoppedFill = Color(0xFFF8FAFC);
-const _stoppedText = Color(0xFF64748B);
+const _stoppedFill = Color(0xFFFAF8F4);
+const _stoppedText = AppColors.inkMuted;
 const _bodyStyle = TextStyle(
   inherit: false,
-  fontFamily: 'Roboto',
+  fontFamily: AppTheme.fontFamily,
   letterSpacing: 0,
   fontSize: 13,
   height: 1.3,
@@ -177,7 +175,7 @@ const _bodyStyle = TextStyle(
 );
 const _headingStyle = TextStyle(
   inherit: false,
-  fontFamily: 'Roboto',
+  fontFamily: AppTheme.fontFamily,
   letterSpacing: 0,
   fontSize: 15,
   height: 1.2,

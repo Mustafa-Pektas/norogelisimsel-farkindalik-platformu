@@ -78,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
               duration: const Duration(seconds: 2),
               behavior: SnackBarBehavior.floating,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              backgroundColor: const Color(0xFF0F172A),
+              backgroundColor: AppColors.ink,
             ),
           );
           return;
@@ -91,16 +91,38 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: AppColors.canvas,
         appBar: _currentTabIndex == 0
             ? AppBar(
-                title: const Text(
-                  'Nörogelişimsel Farkındalık Platformu',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16.5),
+                titleSpacing: 12,
+                title: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(7),
+                      child: Image.asset(
+                        'assets/branding/app_mark.png',
+                        width: 24,
+                        height: 24,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Flexible(
+                      child: Text(
+                        'Nörogelişimsel Farkındalık Platformu',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                elevation: 0,
-                backgroundColor: AppColors.ink,
-                foregroundColor: Colors.white,
                 actions: [
                   IconButton(
                     key: const ValueKey('home-open-video-archive'),
+                    visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.video_library_outlined, size: 20),
                     tooltip: 'Üretilen Videolarım',
                     onPressed: () => Navigator.of(context).push(
@@ -122,10 +144,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   IconButton(
                     key: const ValueKey('home-server-settings'),
+                    visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.dns_outlined, size: 20),
                     tooltip: 'Sunucu Bağlantı Ayarları',
                     onPressed: () => ServerSettingsDialog.show(context),
                   ),
+                  const SizedBox(width: 4),
                 ],
               )
             : null,
@@ -146,16 +170,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         bottomNavigationBar: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 10,
-                offset: const Offset(0, -2),
-              ),
-            ],
+          decoration: const BoxDecoration(
+            color: AppColors.surfaceSubtle,
+            border: Border(top: BorderSide(color: AppColors.border)),
           ),
           child: NavigationBarTheme(
             data: NavigationBarThemeData(
@@ -163,8 +180,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 final isSelected = states.contains(WidgetState.selected);
                 return TextStyle(
                   fontSize: 11,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                  color: isSelected ? const Color(0xFF0F172A) : const Color(0xFF64748B),
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? AppColors.primaryInk : AppColors.inkMuted,
                   letterSpacing: -0.2,
                 );
               }),
@@ -173,24 +190,24 @@ class _HomeScreenState extends State<HomeScreen> {
               height: 66,
               selectedIndex: _currentTabIndex,
               onDestinationSelected: _selectTab,
-              backgroundColor: Colors.white,
+              backgroundColor: AppColors.surfaceSubtle,
               indicatorColor: AppColors.primarySoft,
               elevation: 0,
               labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
               destinations: const [
                 NavigationDestination(
                   icon: Icon(Icons.dashboard_outlined, color: AppColors.inkMuted),
-                  selectedIcon: Icon(Icons.dashboard_rounded, color: AppColors.primaryInk),
+                  selectedIcon: Icon(Icons.dashboard_rounded, color: AppColors.primary),
                   label: 'Ana\u00A0Panel',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.analytics_outlined, color: AppColors.inkMuted),
-                  selectedIcon: Icon(Icons.analytics_rounded, color: AppColors.primaryInk),
+                  selectedIcon: Icon(Icons.analytics_rounded, color: AppColors.primary),
                   label: 'Video Analizi',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.movie_creation_outlined, color: AppColors.inkMuted),
-                  selectedIcon: Icon(Icons.movie_creation_rounded, color: AppColors.primaryInk),
+                  selectedIcon: Icon(Icons.movie_creation_rounded, color: AppColors.primary),
                   label: 'Simülasyon ve Eğitim',
                 ),
               ],
@@ -240,8 +257,8 @@ class _HomeScreenState extends State<HomeScreen> {
             title: 'Video Analizi',
             subtitle: 'Gözlem videosunu yükleyin ve otomatik analiz edin.',
             icon: Icons.analytics_outlined,
-            accentColor: AppColors.teal,
-            accentSoft: AppColors.tealSoft,
+            accentColor: AppColors.primary,
+            accentSoft: AppColors.primarySoft,
             badgeLabel: 'D01–D10 Analiz',
             onTap: () => _selectTab(1),
           ),
@@ -251,8 +268,8 @@ class _HomeScreenState extends State<HomeScreen> {
             title: 'Simülasyon ve Eğitim Stüdyosu',
             subtitle: 'Gözlem senaryosu ve sentetik video üretin.',
             icon: Icons.movie_creation_outlined,
-            accentColor: AppColors.primary,
-            accentSoft: AppColors.primarySoft,
+            accentColor: AppColors.amber,
+            accentSoft: AppColors.amberSoft,
             badgeLabel: 'Eğitim & Üretim',
             onTap: () => _selectTab(2),
           ),
@@ -289,10 +306,10 @@ class _HomeScreenState extends State<HomeScreen> {
           // SAĞLIK KURUMLARI BİLGİ LİSTESİ BUTONU
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48),
+              minimumSize: const Size(double.infinity, 50),
               backgroundColor: AppColors.surface,
               side: const BorderSide(color: AppColors.borderStrong),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
             onPressed: () {
               Navigator.push(
@@ -300,7 +317,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 MaterialPageRoute(builder: (context) => const InstitutionsScreen()),
               );
             },
-            icon: const Icon(Icons.local_hospital_outlined, color: AppColors.ink, size: 19),
+            icon: const Icon(Icons.local_hospital_outlined, color: AppColors.primary, size: 19),
             label: const Text(
               'Kurum bilgileri',
               style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700),

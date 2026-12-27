@@ -183,6 +183,28 @@ void main() {
       expect(cueNode.summary, '50–62 sn · Teyze');
       expect(cueNode.description, contains('Hedef: Teyze'));
     });
+
+    test('Profil eksik D07 olumsuz yanıtını Hayır dalına yönlendirir ve gerçekleşmiş davranış iddiası taşımaz', () {
+      final payload = _sampleGuidedPayload(
+        behaviorProfiles: const {},
+        cues: [
+          {
+            'behaviorId': 'D07',
+            'start': 10,
+            'end': 12,
+            'observeUntil': 22,
+            'target': 'mother',
+            'response': 'Child does not smile back and continues playing.',
+          },
+        ],
+      );
+      final bundle = GuidedPlanGraphConverter.convert(payload)!;
+      expect(bundle.highlight.activeSceneIds, contains('step_1_no'));
+      expect(bundle.highlight.stoppedSceneIds, contains('step_1_yes'));
+      final noNode = bundle.graph.scenes.firstWhere((s) => s.id == 'step_1_no');
+      expect(noNode.summary, isNot(contains('Videoda gerçekleşti')));
+      expect(noNode.summary, contains('Planda seçilen kol'));
+    });
   });
 
   group('ScenarioGraphScreen yeşil yol vurgusu ve adım adım akış', () {

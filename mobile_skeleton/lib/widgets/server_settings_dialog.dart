@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/server_api_service.dart';
+import '../theme/app_theme.dart';
 
 class ServerSettingsDialog {
   static Future<bool> show(
@@ -55,6 +56,8 @@ class _ServerSettingsDialogContentState
     extends State<_ServerSettingsDialogContent> {
   late final TextEditingController _urlController;
   late final TextEditingController _keyController;
+  late final Uri? _initialOrigin;
+  bool _keyEditedByUser = false;
   String? _testMessage;
   bool? _testOk;
   bool _testing = false;
@@ -65,6 +68,38 @@ class _ServerSettingsDialogContentState
     super.initState();
     _urlController = TextEditingController(text: widget.initialUrl);
     _keyController = TextEditingController(text: widget.initialKey);
+    final normInitial = ServerApiService.normalizeServerUrl(widget.initialUrl);
+    _initialOrigin = normInitial.isNotEmpty ? Uri.tryParse(normInitial) : null;
+  }
+
+  bool _isDifferentOrigin(String rawUrl) {
+    final norm = ServerApiService.normalizeServerUrl(rawUrl);
+    final nextUri = Uri.tryParse(norm);
+    if (_initialOrigin == null ||
+        nextUri == null ||
+        !nextUri.hasAuthority ||
+        nextUri.host.trim().isEmpty) {
+      return false;
+    }
+    return !ServerApiService.isSameOrigin(_initialOrigin, nextUri);
+  }
+
+  void _clearKeyIfOriginChanged(String rawUrl) {
+    if (_keyEditedByUser) return;
+    if (_keyController.text.trim().isEmpty) return;
+    if (_isDifferentOrigin(rawUrl)) {
+      _keyController.clear();
+      _testOk = false;
+      _testMessage =
+          'Sunucu adresi değiştiği için önceki erişim anahtarı güvenlik nedeniyle temizlendi; yeni sunucu gerektiriyorsa anahtarını girin.';
+    }
+  }
+
+  String _effectiveAccessKeyFor(String candidateUrl) {
+    if (!_keyEditedByUser && _isDifferentOrigin(candidateUrl)) {
+      return '';
+    }
+    return _keyController.text.trim();
   }
 
   @override
@@ -76,14 +111,30 @@ class _ServerSettingsDialogContentState
 
   Future<void> _testConnection() async {
     final candidate = ServerApiService.normalizeServerUrl(_urlController.text);
-    if (candidate.isEmpty) return;
+    final uri = Uri.tryParse(candidate);
+    if (candidate.isEmpty || uri == null || !uri.hasAuthority || uri.host.trim().isEmpty) {
+      setState(() {
+        _testOk = false;
+        _testMessage = 'Lütfen geçerli bir sunucu adresi girin (örn. https://sunucu.ornek.com).';
+      });
+      return;
+    }
+    if (uri.scheme.toLowerCase() != 'https' && !ServerApiService.isLocalHost(uri.host)) {
+      setState(() {
+        _testOk = false;
+        _testMessage = 'Uzak sunucular için HTTPS adresi zorunludur (yalnız yerel geliştirme adresleri HTTP kullanabilir).';
+      });
+      return;
+    }
+    _clearKeyIfOriginChanged(candidate);
+    final keyToSend = _effectiveAccessKeyFor(candidate);
     setState(() {
       _testing = true;
       _testMessage = null;
     });
     final status = await ServerApiService.checkConnection(
       testUrl: candidate,
-      testAccessKey: _keyController.text.trim(),
+      testAccessKey: keyToSend,
     );
     if (!mounted) return;
     setState(() {
@@ -110,9 +161,13 @@ class _ServerSettingsDialogContentState
       });
       return;
     }
+    final keyToSave = _effectiveAccessKeyFor(candidate);
+    if (keyToSave.isEmpty && _keyController.text.trim().isNotEmpty) {
+      setState(() => _clearKeyIfOriginChanged(candidate));
+    }
     try {
       await ServerApiService.setBaseUrl(candidate);
-      await ServerApiService.setAccessKey(_keyController.text.trim());
+      await ServerApiService.setAccessKey(keyToSave);
     } on ArgumentError catch (e) {
       if (!mounted) return;
       setState(() {
@@ -157,6 +212,11 @@ class _ServerSettingsDialogContentState
               controller: _urlController,
               keyboardType: TextInputType.url,
               autocorrect: false,
+              onChanged: (value) {
+                setState(() {
+                  _clearKeyIfOriginChanged(value);
+                });
+              },
               decoration: const InputDecoration(
                 labelText: 'Sunucu Adresi',
                 hintText: 'https://sunucu.ornek.com',
@@ -174,6 +234,7 @@ class _ServerSettingsDialogContentState
                 onPressed: () {
                   setState(() {
                     _urlController.text = 'http://10.0.2.2:18088';
+                    _clearKeyIfOriginChanged(_urlController.text);
                   });
                 },
               ),
@@ -183,6 +244,9 @@ class _ServerSettingsDialogContentState
               controller: _keyController,
               obscureText: _obscureKey,
               autocorrect: false,
+              onChanged: (_) {
+                _keyEditedByUser = true;
+              },
               decoration: InputDecoration(
                 labelText: 'Ekip Erişim Anahtarı (opsiyonel)',
                 hintText: 'Uzak sunucuda gerekliyse girin',
@@ -205,8 +269,8 @@ class _ServerSettingsDialogContentState
                 'Karşılaştırmada seçilecek kol:',
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1E293B),
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
                 ),
               ),
               const SizedBox(height: 6),

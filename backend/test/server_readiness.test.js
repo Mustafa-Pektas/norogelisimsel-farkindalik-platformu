@@ -66,8 +66,17 @@ test('check_server_readiness rejects short/placeholder VIDEO_ACCESS_TOKENS and e
     generate: {
       endpoint: 'alibaba/happy-wan/image-to-video',
       schemaVerifiedAt: Date.now(),
+      durationParameter: 'duration',
+      resultPath: 'video.url',
       schema: { type: 'object', properties: {} },
-      price: { bounded: true, currency: 'USD', basis: 'addedSeconds', expiresAt: Date.now() + 3600000 },
+      price: {
+        bounded: true,
+        currency: 'USD',
+        basis: 'addedSeconds',
+        estimateMinorPerUnit: 5,
+        ceilingMinorPerUnit: 6,
+        expiresAt: Date.now() + 3600000,
+      },
     },
   }));
 
@@ -77,6 +86,7 @@ test('check_server_readiness rejects short/placeholder VIDEO_ACCESS_TOKENS and e
     AUTONOMOUS_ANALYSIS_ENABLED: 'false',
     VIDEO_PRODUCTION_ENABLED: 'true',
     VIDEO_PROVIDER: 'fal',
+    VIDEO_EXTERNAL_NETWORK: 'false',
     FAL_KEY: 'fal-valid-secret-key-123456',
     VIDEO_ACCESS_TOKENS: JSON.stringify({ ekip: 'too-short-16char' }),
     VIDEO_FAL_MANIFEST: expiredPath,
@@ -84,7 +94,9 @@ test('check_server_readiness rejects short/placeholder VIDEO_ACCESS_TOKENS and e
     VIDEO_FFPROBE: 'nonexistent-ffprobe-binary-xyz',
   }, { checkNetwork: false });
   assert.ok(bad.items.some(i => i.name === 'VIDEO_ACCESS_TOKENS' && i.status === 'fail' && i.detail.includes('24 karakter')));
-  assert.ok(bad.items.some(i => i.name === 'VIDEO_FAL_MANIFEST' && i.status === 'fail' && i.detail.includes('dolmuş')));
+  assert.ok(bad.items.some(i => i.name === 'VIDEO_EXTERNAL_NETWORK' && i.status === 'fail'));
+  assert.ok(bad.items.some(i => i.name === 'VIDEO_PUBLIC_BASE_URL' && i.status === 'fail'));
+  assert.ok(bad.items.some(i => i.name === 'VIDEO_FAL_MANIFEST' && i.status === 'fail'));
 
   const placeholderAndUnverified = await runReadinessChecks({
     BACKEND_MODE: 'deployment',
@@ -92,6 +104,8 @@ test('check_server_readiness rejects short/placeholder VIDEO_ACCESS_TOKENS and e
     AUTONOMOUS_ANALYSIS_ENABLED: 'false',
     VIDEO_PRODUCTION_ENABLED: 'true',
     VIDEO_PROVIDER: 'fal',
+    VIDEO_EXTERNAL_NETWORK: 'true',
+    VIDEO_SOURCE_TRANSPORT: 'inline',
     FAL_KEY: 'fal-valid-secret-key-123456',
     VIDEO_ACCESS_TOKENS: JSON.stringify({ ekip: 'BURAYA_EN_AZ_24_KARAKTER_RASTGELE_ANAHTAR' }),
     VIDEO_FAL_MANIFEST: unverifiedPath,
@@ -108,6 +122,8 @@ test('check_server_readiness rejects short/placeholder VIDEO_ACCESS_TOKENS and e
     AUTONOMOUS_ANALYSIS_ENABLED: 'false',
     VIDEO_PRODUCTION_ENABLED: 'true',
     VIDEO_PROVIDER: 'fal',
+    VIDEO_EXTERNAL_NETWORK: 'true',
+    VIDEO_SOURCE_TRANSPORT: 'inline',
     FAL_KEY: 'fal-valid-secret-key-123456',
     VIDEO_ACCESS_TOKENS: JSON.stringify({ ekip: 'a-very-long-valid-token-at-least-24-chars' }),
     VIDEO_FAL_MANIFEST: freshPath,
@@ -115,5 +131,18 @@ test('check_server_readiness rejects short/placeholder VIDEO_ACCESS_TOKENS and e
     VIDEO_FFPROBE: 'nonexistent-ffprobe-binary-xyz',
   }, { checkNetwork: false });
   assert.ok(good.items.some(i => i.name === 'VIDEO_ACCESS_TOKENS' && i.status === 'ok'));
+  assert.ok(good.items.some(i => i.name === 'VIDEO_EXTERNAL_NETWORK' && i.status === 'ok'));
   assert.ok(good.items.some(i => i.name === 'VIDEO_FAL_MANIFEST' && i.status === 'ok'));
+
+  const badProvider = await runReadinessChecks({
+    BACKEND_MODE: 'deployment',
+    TEAM_ACCESS_KEY: 'valid-team-key-1234567890',
+    AUTONOMOUS_ANALYSIS_ENABLED: 'false',
+    VIDEO_PRODUCTION_ENABLED: 'true',
+    VIDEO_PROVIDER: 'unknown_provider',
+    VIDEO_ACCESS_TOKENS: JSON.stringify({ ekip: 'a-very-long-valid-token-at-least-24-chars' }),
+    VIDEO_FFMPEG: 'nonexistent-ffmpeg-binary-xyz',
+    VIDEO_FFPROBE: 'nonexistent-ffprobe-binary-xyz',
+  }, { checkNetwork: false });
+  assert.ok(badProvider.items.some(i => i.name === 'VIDEO_PROVIDER' && i.status === 'fail'));
 });

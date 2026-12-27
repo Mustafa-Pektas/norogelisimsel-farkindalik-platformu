@@ -10,7 +10,16 @@
 
 // Türkçe karakterlerde JS ASCII `\b` sınır hatasına düşmemek için doğrudan Unicode uyumlu desen
 const FORBIDDEN_DIAGNOSTIC_RE =
-  /(otizm\s+vard[ıi]r|otizm\s+yoktur|otizmli|otistik|otizm\s+(?:teşhis|teshis|tan[ıi]|risk|belirti|şüphe|suphe|olas[ıi]l[ıi]|spektrum|bozuklu)|kesin\s+tan[ıi]|teşhis\s+kon|teshis\s+kon|tan[ıi]s[ıi]\s+kon|m-?chat|ados-?2|(?:%\s*\d+|\d+\s*%)\s*(?:risk|olas[ıi]l[ıi]|ihtimal|otizm|gelişimsel\s+risk)|(?:risk|olas[ıi]l[ıi]k)\s*(?:oran[ıi]|skoru|puan[ıi])\s*[:=]?\s*%?\d+)/i;
+  /(otizm\s+vard[ıi]r|otizm\s+yoktur|otizmli|otistik|otizm\s+(?:teşhis|teshis|tan[ıi]|risk|belirti|şüphe|suphe|olas[ıi]l[ıi]|spektrum|bozuklu)|kesin\s+tan[ıi]|teşhis\s+kon|teshis\s+kon|tan[ıi]s[ıi]\s+kon|tan[ıi]\s+koyar|teşhis\s+eder|teshis\s+eder|tan[ıi]sal|m-?chat|ados-?2|(?:yüksek|yuksek|düşük|dusuk|orta|artm[ıi]ş|artmis|belirgin)\s+(?:otizm\s+|gelişimsel\s+|gelisimsel\s+)?risk|gelişim(?:sel)?\s+(?:geriliğ|gerilig|bozuklu|gecikme\s+tan)|klinik\s+(?:doğruluk|dogruluk|geçerlilik|gecerlilik|tan[ıi]|teşhis|teshis|olarak\s+(?:normal|atipik|sağl[ıi]kl[ıi]|sagl[ıi]kl[ıi]))|(?:%\s*\d+|\d+\s*%)\s*(?:risk|olas[ıi]l[ıi]|ihtimal|otizm|gelişimsel|doğruluk|dogruluk|isabet|kesinlik)|(?:risk|olas[ıi]l[ıi]k|doğruluk|dogruluk)\s*(?:oran[ıi]|skoru|puan[ıi])\s*[:=]?\s*%?\d+)/i;
+
+function redactSpokenLiterals(text) {
+  if (typeof text !== 'string') return '';
+  return text
+    .replace(/'[^'\n]{1,48}'/g, '[seslenme]')
+    .replace(/"[^"\n]{1,48}"/g, '[seslenme]')
+    .replace(/“[^”\n]{1,48}”/g, '[seslenme]')
+    .replace(/‘[^’\n]{1,48}’/g, '[seslenme]');
+}
 
 const ALLOWED_DISCLAIMER_CLAUSE_RE =
   /["“']?otizm\s+vard[ıi]r["”']?\s*(?:ya\s+da|veya)\s*["“']?otizm\s+yoktur["”']?\s*anlam[ıi]na\s+gelmez/gi;
@@ -44,9 +53,12 @@ function isSafeExplanation(text) {
 
 async function generateAwarenessSummary(
   decision,
-  { genAI = null, generateTextFn = null, modelName = null, timeoutMs = 12000 } = {},
+  { genAI = null, generateTextFn = null, modelName = null, timeoutMs = 12000, summaryMode = process.env.ANALYSIS_SUMMARY_MODE } = {},
 ) {
   const fallback = buildDeterministicSummary(decision);
+  if (String(summaryMode || '').trim().toLowerCase() === 'deterministic') {
+    return { summary: fallback, source: 'deterministic_local_policy' };
+  }
   if (!genAI && !generateTextFn) {
     return { summary: fallback, source: 'deterministic' };
   }
@@ -55,7 +67,7 @@ async function generateAwarenessSummary(
     overallLevel: decision.overallLevel,
     overallTitle: decision.overallTitle,
     counts: decision.counts,
-    decisionTrace: decision.decisionTrace,
+    decisionTrace: (decision.decisionTrace || []).map((t) => redactSpokenLiterals(String(t))),
     findings: (decision.findings || []).map((f) => ({
       code: f.code,
       name: f.name,
@@ -63,7 +75,8 @@ async function generateAwarenessSummary(
       statusLabel: f.statusLabel,
       evidenceTimeframe: f.evidenceTimeframe,
       latencySec: f.latencySec,
-      explanation: f.explanation,
+      // K6 (KVKK): Dış LLM istemine tırnak içi çocuk adı / ham konuşma metni gönderilmez.
+      explanation: redactSpokenLiterals(f.explanation || ''),
     })),
   };
 
@@ -119,6 +132,7 @@ async function generateAwarenessSummary(
 
 module.exports = {
   FORBIDDEN_DIAGNOSTIC_RE,
+  redactSpokenLiterals,
   buildDeterministicSummary,
   isSafeExplanation,
   generateAwarenessSummary,

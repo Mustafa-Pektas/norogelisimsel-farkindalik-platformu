@@ -12,6 +12,8 @@ const server = app.listen(Number(env.PORT), '127.0.0.1', () => {
   console.log('Video API: http://127.0.0.1:' + env.PORT + ' (provider: ' + (env.VIDEO_PROVIDER || 'fake') + ')');
   console.log('Every generation and extend still requires its own server-side approval.');
 });
+server.requestTimeout = 7 * 60 * 1000;
+server.headersTimeout = 65 * 1000;
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
   server.close(() => { app.locals.videoProduction?.close(); });
 });

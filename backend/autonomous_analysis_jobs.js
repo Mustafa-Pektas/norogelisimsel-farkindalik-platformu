@@ -179,30 +179,40 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
   }
 
   function cleanupJobDir(job) {
-    try {
-      if (job.annotatedVideoPath && fs.existsSync(job.annotatedVideoPath)) {
-        fs.unlinkSync(job.annotatedVideoPath);
-      }
-      if (job.rawResultPath && fs.existsSync(job.rawResultPath)) {
-        fs.unlinkSync(job.rawResultPath);
-      }
-      if (job.videoPath && fs.existsSync(job.videoPath)) {
-        fs.unlinkSync(job.videoPath);
-      }
-      if (job.jobDir && fs.existsSync(job.jobDir)) {
-        fs.rmSync(job.jobDir, { recursive: true, force: true });
-      }
-    } catch { /* ignore */ }
+    const remaining = [];
+    for (const filePath of [job.annotatedVideoPath, job.rawResultPath, job.videoPath]) {
+      if (!filePath) continue;
+      try {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      } catch { /* check existence below */ }
+      try {
+        if (fs.existsSync(filePath)) remaining.push(filePath);
+      } catch { remaining.push(filePath); }
+    }
+    if (job.jobDir) {
+      try {
+        if (fs.existsSync(job.jobDir)) {
+          fs.rmSync(job.jobDir, { recursive: true, force: true });
+        }
+      } catch { /* check existence below */ }
+      try {
+        if (fs.existsSync(job.jobDir)) remaining.push(job.jobDir);
+      } catch { remaining.push(job.jobDir); }
+    }
+    return { ok: remaining.length === 0, remaining };
   }
 
   function purgeJob(jobId) {
     const job = jobs.get(jobId);
-    if (!job) return;
-    cleanupJobDir(job);
+    if (!job) return { ok: true, remaining: [] };
+    const cleanup = cleanupJobDir(job);
     job.result = null;
-    jobs.delete(jobId);
-    const idx = retainedCompletedIds.indexOf(jobId);
-    if (idx !== -1) retainedCompletedIds.splice(idx, 1);
+    if (cleanup.ok) {
+      jobs.delete(jobId);
+      const idx = retainedCompletedIds.indexOf(jobId);
+      if (idx !== -1) retainedCompletedIds.splice(idx, 1);
+    }
+    return cleanup;
   }
 
   function sweepExpiredJobs() {
@@ -380,8 +390,15 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
 
       if (job.cancelled) return;
 
+      const renderReportedFailed = rawAnalysis && Object.prototype.hasOwnProperty.call(rawAnalysis, 'annotated_video') && rawAnalysis.annotated_video === null;
+      if (renderReportedFailed && job.annotatedVideoPath) {
+        try {
+          if (fs.existsSync(job.annotatedVideoPath)) fs.unlinkSync(job.annotatedVideoPath);
+        } catch { /* ignore */ }
+      }
       const hasAnnotatedVideo = Boolean(
-        job.annotatedVideoPath &&
+        !renderReportedFailed &&
+          job.annotatedVideoPath &&
           fs.existsSync(job.annotatedVideoPath) &&
           fs.statSync(job.annotatedVideoPath).size > 0,
       );
@@ -682,7 +699,14 @@ function createAutonomousAnalysisJobs(env = process.env, { genAI = null, generat
       }
       const job = jobs.get(req.params.id);
       if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
-        purgeJob(req.params.id);
+        const cleanup = purgeJob(req.params.id);
+        if (!cleanup.ok) {
+          return res.status(500).json({
+            code: 'cleanup_failed',
+            error: 'Bazı analiz dosyaları diskten silinemedi; tekrar deneyin.',
+            remainingCount: cleanup.remaining.length,
+          });
+        }
         return res.status(200).json({ jobId: req.params.id, status: 'deleted' });
       }
       job.cancelled = true;

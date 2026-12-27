@@ -705,6 +705,9 @@ const server = app.listen(port, listenHost, () => {
   console.log(`Çalışma modu: ${deployment ? 'deployment' : 'development'} (bind: ${listenHost})`);
   console.log('====================================================');
 });
+// Flutter'ın 6 dakikalık 350 MB video yükleme zaman aşımını karşılamak için 7 dk üst sınır.
+server.requestTimeout = 7 * 60 * 1000;
+server.headersTimeout = 65 * 1000;
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
   server.close(() => {
     try { app.locals.videoProduction?.close(); } catch (_) { /* ignore */ }

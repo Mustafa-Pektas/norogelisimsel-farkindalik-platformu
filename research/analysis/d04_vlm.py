@@ -669,10 +669,15 @@ def interpret_d04_vlm_response(
         seen_t: set[float] = set()
         for t in ev_times:
             if isinstance(t, (int, float)):
-                t_key = round(float(t), 2)
+                t_val = float(t)
+                if not math.isfinite(t_val):
+                    continue
+                if t_val < window_start_s - 0.5 or t_val > window_end_s + 0.5:
+                    continue
+                t_key = round(t_val, 2)
                 if t_key not in seen_t:
                     seen_t.add(t_key)
-                    valid_ev.append(float(t))
+                    valid_ev.append(t_val)
 
     has_pretend_material = any(any(kw in o for kw in PRETEND_OBJECT_KEYWORDS) for o in vis_objs)
     reason_raw = str(raw.get("reason_tr") or "")
