@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/behavior_cards.dart';
 import '../theme/app_theme.dart';
+import 'editorial_motion.dart';
 
 /// Ölçülü, yalnızca anlamlı durumlar için kullanılan sade rozet.
 class AppStatusBadge extends StatelessWidget {
@@ -223,22 +224,33 @@ class AppGroupLabel extends StatelessWidget {
 }
 
 /// İMZA BİLEŞEN (Signature Move): D01–D10 Gelişimsel Gözlem Spektrum Şeridi.
-/// 10 davranış kartını gelişim kümesine göre tek bakışta görselleştirir; her birine dokununca
-/// ilgili gözlem kartını doğrudan açar.
-class DevelopmentalSpectrumStrip extends StatelessWidget {
+/// Açılışta soldan sağa dalga gibi yükselen 10 etkileşimli davranış çubuğu;
+/// dokunulduğunda yumuşak dikey tepkiyle ilgili gözlem kartını doğrudan açar.
+class DevelopmentalSpectrumStrip extends StatefulWidget {
   const DevelopmentalSpectrumStrip({
     super.key,
     required this.cards,
     required this.videoReadyIds,
     required this.onSelectCard,
+    this.entranceProgress,
   });
 
   final List<BehaviorCard> cards;
   final Set<String> videoReadyIds;
   final ValueChanged<BehaviorCard> onSelectCard;
+  final Animation<double>? entranceProgress;
+
+  @override
+  State<DevelopmentalSpectrumStrip> createState() =>
+      _DevelopmentalSpectrumStripState();
+}
+
+class _DevelopmentalSpectrumStripState
+    extends State<DevelopmentalSpectrumStrip> {
+  int? _pressedIndex;
 
   Color _barColor(String id) {
-    if (videoReadyIds.contains(id)) return AppColors.forestDeep;
+    if (widget.videoReadyIds.contains(id)) return AppColors.forestDeep;
     if (id == 'D03' || id == 'D05') return AppColors.teal;
     if (id == 'D04' || id == 'D07') return AppColors.amber;
     return const Color(0xFF9C9688);
@@ -246,68 +258,118 @@ class DevelopmentalSpectrumStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final anim = widget.entranceProgress;
+
+    Widget buildBars(double progress) {
+      return Row(
+        children: [
+          for (var i = 0; i < widget.cards.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Expanded(
+              child: Builder(
+                builder: (context) {
+                  final card = widget.cards[i];
+                  final isReady = widget.videoReadyIds.contains(card.id);
+                  final isPressed = _pressedIndex == i;
+                  final start = (i * 0.045).clamp(0.0, 0.55);
+                  final end = (start + 0.45).clamp(0.0, 1.0);
+                  final localT = reduceMotion || anim == null
+                      ? 1.0
+                      : AppMotion.arrive.transform(
+                          ((progress - start) / (end - start)).clamp(0.0, 1.0),
+                        );
+
+                  return Tooltip(
+                    message: '${card.id} · ${card.title}',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTapDown: (_) => setState(() => _pressedIndex = i),
+                      onTapCancel: () => setState(() => _pressedIndex = null),
+                      onTapUp: (_) => setState(() => _pressedIndex = null),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        widget.onSelectCard(card);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Column(
+                          children: [
+                            AnimatedScale(
+                              scale: isPressed ? 1.24 : 1.0,
+                              duration: AppMotion.feedback,
+                              curve: AppMotion.arrive,
+                              child: Transform.scale(
+                                alignment: Alignment.bottomCenter,
+                                scaleY: 0.15 + 0.85 * localT,
+                                child: Opacity(
+                                  opacity: localT.clamp(0.0, 1.0),
+                                  child: Container(
+                                    height: isReady ? 11 : 6.5,
+                                    margin: EdgeInsets.only(
+                                      top: isReady ? 0 : 2.2,
+                                      bottom: isReady ? 0 : 2.2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: _barColor(card.id),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              card.id.substring(1),
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight:
+                                    isReady ? FontWeight.w800 : FontWeight.w600,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                                color: isPressed || isReady
+                                    ? AppColors.forestDeep
+                                    : AppColors.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            for (var i = 0; i < cards.length; i++) ...[
-              if (i > 0) const SizedBox(width: 4),
-              Expanded(
-                child: Tooltip(
-                  message: '${cards[i].id} · ${cards[i].title}',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      onSelectCard(cards[i]);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(
-                        children: [
-                          Container(
-                            height: videoReadyIds.contains(cards[i].id) ? 10 : 6,
-                            margin: EdgeInsets.only(
-                              top: videoReadyIds.contains(cards[i].id) ? 0 : 2,
-                              bottom: videoReadyIds.contains(cards[i].id) ? 0 : 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _barColor(cards[i].id),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            cards[i].id.substring(1),
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: videoReadyIds.contains(cards[i].id)
-                                  ? FontWeight.w800
-                                  : FontWeight.w600,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                              color: videoReadyIds.contains(cards[i].id)
-                                  ? AppColors.forestDeep
-                                  : AppColors.inkMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
+        if (anim != null && !reduceMotion)
+          AnimatedBuilder(
+            animation: anim,
+            builder: (context, _) => buildBars(anim.value),
+          )
+        else
+          buildBars(1.0),
         const SizedBox(height: 4),
         const Wrap(
           spacing: 12,
           runSpacing: 4,
           children: [
-            _SpectrumLegendDot(color: AppColors.forestDeep, label: 'Videolu örnek (01–02)'),
+            _SpectrumLegendDot(
+              color: AppColors.forestDeep,
+              label: 'Videolu örnek (01–02)',
+            ),
             _SpectrumLegendDot(color: AppColors.teal, label: 'Ortak dikkat'),
-            _SpectrumLegendDot(color: AppColors.amber, label: 'Oyun & etkileşim'),
+            _SpectrumLegendDot(
+              color: AppColors.amber,
+              label: 'Oyun & etkileşim',
+            ),
           ],
         ),
       ],

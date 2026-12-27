@@ -20,6 +20,7 @@ import '../widgets/d01_roi_preview.dart';
 import '../models/d01_marked_input.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui_kit.dart';
+import '../widgets/editorial_motion.dart';
 import 'institutions_screen.dart';
 
 class VideoAnalysisScreen extends StatefulWidget {
@@ -1608,16 +1609,11 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 ),
               if (_isAnalyzing)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    _analysisStage.isNotEmpty
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: AutonomousScanIndicator(
+                    stageText: _analysisStage.isNotEmpty
                         ? _analysisStage
                         : 'Otonom video analizi çalışıyor...',
-                    style: const TextStyle(
-                      color: Color(0xFF334155),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
                   ),
                 ),
 
@@ -1774,53 +1770,73 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       iconData = Icons.help_outline_rounded;
     }
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(iconData, color: cardColor, size: 22),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  _friendlyResultTitle(level),
-                  style: AppTheme.display(
-                    fontSize: 20,
-                    color: cardColor,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.3,
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('result-card-${level.name}-${summary.hashCode}'),
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 380),
+      curve: AppMotion.arrive,
+      builder: (context, t, child) {
+        final reduceMotion = MediaQuery.disableAnimationsOf(context);
+        final v = reduceMotion ? 1.0 : t;
+        return Opacity(
+          opacity: v.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, 10.0 * (1.0 - v)),
+            child: Transform.scale(
+              scale: 0.985 + 0.015 * v,
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: borderColor),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(iconData, color: cardColor, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _friendlyResultTitle(level),
+                    style: AppTheme.display(
+                      fontSize: 20,
+                      color: cardColor,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.3,
+                    ),
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              summary,
+              style: const TextStyle(
+                color: AppColors.inkSecondary,
+                fontSize: 13,
+                height: 1.48,
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            summary,
-            style: const TextStyle(
-              color: AppColors.inkSecondary,
-              fontSize: 13,
-              height: 1.48,
             ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Not: Bu farkındalık göstergesi tıbbi veya klinik bir tanı değildir.',
-            style: TextStyle(
-              color: AppColors.inkMuted,
-              fontSize: 11.5,
-              fontStyle: FontStyle.italic,
+            const SizedBox(height: 8),
+            const Text(
+              'Not: Bu farkındalık göstergesi tıbbi veya klinik bir tanı değildir.',
+              style: TextStyle(
+                color: AppColors.inkMuted,
+                fontSize: 11.5,
+                fontStyle: FontStyle.italic,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

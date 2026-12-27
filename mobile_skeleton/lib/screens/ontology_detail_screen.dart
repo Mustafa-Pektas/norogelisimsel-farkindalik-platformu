@@ -79,10 +79,16 @@ class OntologyDetailScreen extends StatelessWidget {
             spacing: 8,
             runSpacing: 6,
             children: [
-              AppStatusBadge(
-                label: card.id,
-                background: AppColors.tealSoft,
-                foreground: AppColors.teal,
+              Hero(
+                tag: 'behavior-id-${card.id}',
+                child: Material(
+                  color: Colors.transparent,
+                  child: AppStatusBadge(
+                    label: card.id,
+                    background: AppColors.tealSoft,
+                    foreground: AppColors.teal,
+                  ),
+                ),
               ),
               AppStatusBadge(
                 label: 'Gözlem Penceresi: ${card.pilotWindowSeconds} sn',

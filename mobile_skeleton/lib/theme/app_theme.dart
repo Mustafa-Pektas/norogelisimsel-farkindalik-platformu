@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../widgets/editorial_motion.dart';
 
 /// İsviçre-Editoryal Klinik Alan Defteri renk sistemi (impeccable.style craft-floor uyumlu):
 /// Sakin mat kâğıt zemini (#F7F5F0), tek otoriter derin orman aksiyon rengi (#163D2E),
@@ -110,6 +111,15 @@ abstract final class AppTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: AppColors.canvas,
       fontFamily: fontFamily,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: EditorialPageTransitionsBuilder(),
+          TargetPlatform.iOS: EditorialPageTransitionsBuilder(),
+          TargetPlatform.windows: EditorialPageTransitionsBuilder(),
+          TargetPlatform.macOS: EditorialPageTransitionsBuilder(),
+          TargetPlatform.linux: EditorialPageTransitionsBuilder(),
+        },
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.canvas,
         foregroundColor: AppColors.ink,

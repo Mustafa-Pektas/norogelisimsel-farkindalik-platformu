@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
 import 'screens/synthetic_video_studio_screen.dart';
 import 'theme/app_theme.dart';
+import 'widgets/editorial_motion.dart';
 
 /// Uygulama normal açıldığında (emülatör / `UYGULAMAYI_BASLAT.bat` / Release APK)
 /// eski deney ve geliştirici araçları gizli kalır.
@@ -23,6 +24,7 @@ void main() {
   runApp(
     const NeuroAwarenessApp(
       showDeveloperTools: kShowDeveloperToolsOnLaunch,
+      enableLaunchIntro: true,
     ),
   );
 }
@@ -32,6 +34,7 @@ class NeuroAwarenessApp extends StatelessWidget {
     super.key,
     this.studio,
     this.showDeveloperTools,
+    this.enableLaunchIntro = false,
   });
 
   final SyntheticVideoStudioScreen? studio;
@@ -40,15 +43,24 @@ class NeuroAwarenessApp extends StatelessWidget {
   /// `main()` normal çalıştırmada varsayılan olarak `false` geçirir.
   final bool? showDeveloperTools;
 
+  /// Gerçek uygulama açılışında tek seferlik vektör marka giriş animasyonu.
+  final bool enableLaunchIntro;
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Nörogelişimsel Farkındalık Platformu',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: HomeScreen(
-        studio: studio ?? SyntheticVideoStudioScreen(showDeveloperTools: showDeveloperTools),
-        showDeveloperTools: showDeveloperTools,
+      home: BrandLaunchReveal(
+        enabled: enableLaunchIntro,
+        child: HomeScreen(
+          studio: studio ?? SyntheticVideoStudioScreen(showDeveloperTools: showDeveloperTools),
+          showDeveloperTools: showDeveloperTools,
+          entranceDelay: enableLaunchIntro
+              ? const Duration(milliseconds: 1280)
+              : Duration.zero,
+        ),
       ),
     );
   }

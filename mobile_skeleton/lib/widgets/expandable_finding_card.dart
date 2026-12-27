@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
+import 'editorial_motion.dart';
 
 class ExpandableFindingCard extends StatefulWidget {
   final BehaviorFinding finding;
@@ -204,10 +205,15 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
                   ),
 
                   const SizedBox(width: 4),
-                  Icon(
-                    _isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                    color: const Color(0xFF94A3B8),
-                    size: 20,
+                  AnimatedRotation(
+                    turns: _isExpanded ? 0.5 : 0.0,
+                    duration: AppMotion.state,
+                    curve: AppMotion.arrive,
+                    child: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: AppColors.inkMuted,
+                      size: 20,
+                    ),
                   ),
                 ],
               ),

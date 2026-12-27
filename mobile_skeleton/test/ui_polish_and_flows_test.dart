@@ -319,4 +319,19 @@ void main() {
     expect(await ServerApiService.getBaseUrl(), 'https://yeni-sunucu.ornek.com');
     expect(await ServerApiService.getAccessKey(), isEmpty);
   });
+
+  testWidgets('Açılış marka animasyonu (BrandLaunchReveal) çizilip taşmasız Ana Paneli açar', (tester) async {
+    await tester.pumpWidget(
+      const NeuroAwarenessApp(
+        showDeveloperTools: false,
+        enableLaunchIntro: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(find.text('Nörogelişim'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
+    expect(find.text('Nörogelişim'), findsNothing);
+    expect(find.text('Erken Gelişim Gözlem & Eğitim'), findsOneWidget);
+  });
 }
