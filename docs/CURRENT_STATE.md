@@ -1,4 +1,33 @@
-﻿# Güncel durum — 26 Aralık 2026
+﻿# Güncel durum — 27 Aralık 2026
+
+## Video senaryo planından adım adım Evet/Hayır dallı ve yeşil vurgulu graf — 27 Aralık
+
+- [guided_plan_graph_converter.dart](mobile_skeleton/lib/services/guided_plan_graph_converter.dart) eklendi: `GuidedVideoScreen` içinde oluşan `plan.cues[]` listesini (hem Serbest Mod hem 3×45 sn Şablon Modu, ek LLM/API çağrısı olmadan) başlangıç saniyesine göre sıralı adım adım **Evet / Hayır** (ve gerekiyorsa **Belirsiz**) dallarına ayırır. Her adımda yalnız videoda gerçekleşen profil kolu bir sonraki ontolojiye devam eder, diğer kol durur (`endSceneIds` / `stoppedSceneIds`).
+- [scenario_graph_screen.dart](mobile_skeleton/lib/screens/scenario_graph_screen.dart) içine isteğe bağlı `ScenarioGraphHighlight` desteği eklendi: tüm adımlar tamamlandığında izlenen aktif yolun düğüm çerçeveleri, okları ve geçiş etiketleri **yeşil (`#059669`)** vurgulanırken duran yan dallar sönük gri kalır; ayrıca üst çubuktan **“Adım adım izle”** ile başlangıçtan sona tek tek ilerlenip son adımda yeniden yeşil tamamlanma vurgusuna geçilebilir. Mevcut `highlight == null` graf akışları değişmeden korunur.
+- [guided_video_screen.dart](mobile_skeleton/lib/screens/guided_video_screen.dart) içine plan hazır olduğunda (ve arşivden açılan videolarda) **“Senaryo Grafını Göster”** düğmesi eklendi.
+- **Doğrulama (yalnız birim/widget testleri ve statik analiz; fiziksel cihaz görsel kontrolü ayrıdır):** `cd mobile_skeleton; flutter analyze --no-pub` **0 sorun**, `flutter test --no-pub` **533/533 geçti** (yeni `test/guided_plan_graph_test.dart` — 4 dönüştürücü + yeşil yol/adım adım + GuidedVideoScreen akış testi dahil). Stage/commit/push yapılmadı.
+
+---
+
+## Senaryo grafı ve klip planına 45 sn (HappyWan segment) klip modu eklenmesi — 27 Aralık
+
+- Mevcut **8 sn kısa klip** varsayılanı ve tüm 8 sn sınır/doğrulama kuralları aynen korunarak, isteğe bağlı `clipProfile: 'segment_45s'` (**45 sn · HappyWan segment**) profili hem backend hem mobil senaryo/klip grafı sözleşmesine eklendi.
+- **Backend (`backend/scenario_input_generation.js`, `scenario_clip_generation.js`, `scenario_events.js`, `scenario_duration_draft.js`, `scenario_event_duration.js`, `scenario_action_duration.js`, `scenario_staged_generation.js`):** `production.clipProfile` (`short_8s` varsayılan, `segment_45s` en fazla 45 sn) doğrulaması eklendi. `segment_45s` seçiliyken `planSchemaFor` ve `validatePlan` `clipProfile: 'segment_45s'` alanını ve `maxClipDurationS <= 45` sınırını denetler, prompt metinleri dinamik klip üst sınırını kullanır, `eventPaths` / `validateEvents` / `codePlan` eylem sözleşmesi v2 (`maxClipDurationS`) ile çalışır (D01 içermeyen aşamalı planlarda boş `d01CallTiming` eklenmemesi de düzeltildi). `clipProfile` belirtilmediğinde veya `short_8s` iken `maxClipDurationS > 8` reddedilmeye devam eder.
+- **Mobil (`mobile_skeleton/lib/models/scenario_generation_request.dart`, `scenario_clip_plan.dart`, `scenario_graph.dart`, `scenario_input.dart`, `lib/services/scenario_graph_converter.dart`, `lib/screens/synthetic_video_studio_screen.dart`, `scenario_graph_import_screen.dart`, `clip_production_plan_screen.dart`, `lib/widgets/scenario_narrative_cards.dart`):** `ScenarioProductionSettings`, `ScenarioInput`, `ScenarioGraph` ve `ScenarioClipPlan` `clipProfile: 'segment_45s'` profilini 45 sn üst sınırıyla destekler (8 sn varsayılanında `clipProfile` JSON'a eklenmez ve 8 sn sınırı korunur). Stüdyo **Süre ve klip hedefleri** paneline **8 sn · Kısa klip** / **45 sn · HappyWan segment** seçici çipleri eklendi (45 sn seçildiğinde toplam hedef `[45, 90, 135, 180]` sn, klip üst sınırı `[15, 30, 45]` sn olur). `ClipProductionPlanScreen` üst sınırı plan/istek profiline göre gösterir; `GraphPlaybackController` mevcut dal/yaşam döngüsüyle 45 sn planlı klipleri doğrudan oynatır.
+- **Doğrulama (yalnız birim/widget/servis testleri ve statik analiz; gerçek cihaz, gerçek 45 sn video dosyası ve canlı Gemini/HappyWan çağrısı ayrıdır):**
+  - Backend: `cd backend; npm test` **286/286 geçti** (8 atlandı, 0 hata; yeni `backend/test/scenario_segment_45s.test.js` dahil).
+  - Mobil: `cd mobile_skeleton; flutter analyze --no-pub` **0 sorun**, `flutter test --no-pub` **529/529 geçti** (yeni `mobile_skeleton/test/segment_45s_graph_plan_test.dart` — 6 birim/oynatma/widget testi dahil).
+- Stage, commit, push veya canlı dağıtım yapılmadı.
+
+---
+
+## Normal uygulama açılışında geliştirici/eski araştırma bölümlerini gizleme — 26 Aralık
+
+- Kod silmeden, [main.dart](mobile_skeleton/lib/main.dart) içine `kShowDeveloperToolsOnLaunch = bool.fromEnvironment('SHOW_DEV_TOOLS', defaultValue: false)` eklendi ve `NeuroAwarenessApp` → `HomeScreen` → `VideoAnalysisScreen`, `SyntheticVideoStudioScreen`, `OntologyDetailScreen` zincirine aktarıldı.
+- Normal başlatmada (`UYGULAMAYI_BASLAT.bat` / `flutter run` ve Release APK) şu bölümler kullanıcıya görünmez: eski D01 baş hareketi pilotu, D01–D10 kart detayındaki ekip/debug kutusu, Codex 8×8 İngilizce planı, mükerrer hazır D01 araçları, eski `ONT-*` çevrimdışı şablon / 26 sahnelik taslak / A-B-C-D kol karşılaştırma / gizli Admin çekmecesi ve Stüdyo ham cevap kopyalama ikonu. Ekip geliştirme sırasında `flutter run --dart-define=SHOW_DEV_TOOLS=true` ile hepsini geri açabilir.
+- Doğrulama (yalnız birim/widget ve statik analiz; fiziksel cihaz/emülatör görsel kabulü ayrıdır): `flutter analyze --no-pub` 0 sorun, `flutter test --no-pub` **523/523 geçti** (yeni `NeuroAwarenessApp(showDeveloperTools: kShowDeveloperToolsOnLaunch)` uçtan uca kontrolü dahil). Stage/commit/push yapılmadı.
+
+---
 
 ## Seviye 1 mobil temizlik (ölü dosyalar ve Release UI sadeleştirmesi) — 26 Aralık
 

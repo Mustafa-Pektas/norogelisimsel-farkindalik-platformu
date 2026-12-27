@@ -4,12 +4,39 @@ import 'package:flutter/material.dart';
 
 import '../models/scenario_graph.dart';
 
+/// Aktif izlenen yol, duran yan dallar ve adım adım ilerleme vurgusu.
+class ScenarioGraphHighlight {
+  const ScenarioGraphHighlight({
+    required this.activeSceneIds,
+    this.stoppedSceneIds = const {},
+    this.completed = false,
+    this.stepGroups,
+    this.badgeText,
+  });
+
+  /// Videoda gerçekleşen / izlenen aktif yol üzerindeki düğüm kimlikleri.
+  final Set<String> activeSceneIds;
+
+  /// Gerçekleşmediği için dallanmayı durduran yan dal düğümleri.
+  final Set<String> stoppedSceneIds;
+
+  /// Tüm adımlar tamamlandığında aktif yol yeşil çerçeveyle vurgulanır.
+  final bool completed;
+
+  /// İsteğe bağlı adım adım görünürlük grupları (her adım bir sahne kimliği listesi).
+  final List<List<String>>? stepGroups;
+
+  /// Tüm adımlar tamamlandığında üstte gösterilen kısa durum etiketi.
+  final String? badgeText;
+}
+
 class ScenarioGraphScreen extends StatefulWidget {
   const ScenarioGraphScreen({
     super.key,
     this.assetPath = d01AssetPath,
     this.graph,
     this.sourceLabel,
+    this.highlight,
   });
 
   static const d01AssetPath = 'assets/scenarios/d01_scenario_graph.json';
@@ -20,6 +47,9 @@ class ScenarioGraphScreen extends StatefulWidget {
 
   /// Yalnız dışarıdan verilen grafın kaynak açıklaması; köken doğrulaması değildir.
   final String? sourceLabel;
+
+  /// Video senaryosu gibi akışlarda aktif yolu yeşil, duran dalları sönük vurgular.
+  final ScenarioGraphHighlight? highlight;
 
   @override
   State<ScenarioGraphScreen> createState() => _ScenarioGraphScreenState();
@@ -117,6 +147,7 @@ class _ScenarioGraphScreenState extends State<ScenarioGraphScreen> {
             sourceLabel: widget.graph == null
                 ? 'Elle hazırlanmış örnek'
                 : widget.sourceLabel ?? ScenarioGraphScreen.importedSourceLabel,
+            highlight: widget.highlight,
           );
         },
       ),
@@ -126,6 +157,15 @@ class _ScenarioGraphScreenState extends State<ScenarioGraphScreen> {
 
 const _navy = Color(0xFF142540);
 const _background = Color(0xFFF3F5F8);
+const _completedGreen = Color(0xFF059669);
+const _completedGreenFill = Color(0xFFF0FDF4);
+const _completedGreenPill = Color(0xFFDCFCE7);
+const _completedGreenText = Color(0xFF065F46);
+const _inProgressBlue = Color(0xFF1D4ED8);
+const _inProgressBlueFill = Color(0xFFEFF6FF);
+const _stoppedBorder = Color(0xFFD5DCE4);
+const _stoppedFill = Color(0xFFF8FAFC);
+const _stoppedText = Color(0xFF64748B);
 const _bodyStyle = TextStyle(
   inherit: false,
   fontFamily: 'Roboto',
@@ -302,9 +342,14 @@ void _showScene(
 }
 
 class _GraphView extends StatefulWidget {
-  const _GraphView({required this.graph, required this.sourceLabel});
+  const _GraphView({
+    required this.graph,
+    required this.sourceLabel,
+    this.highlight,
+  });
   final ScenarioGraph graph;
   final String sourceLabel;
+  final ScenarioGraphHighlight? highlight;
   @override
   State<_GraphView> createState() => _GraphViewState();
 }
@@ -313,6 +358,39 @@ class _GraphViewState extends State<_GraphView> {
   final _transform = TransformationController();
   Size? _lastCanvas;
   Size? _lastViewport;
+  int _revealedSteps = 0;
+
+  List<List<String>>? get _stepGroups => widget.highlight?.stepGroups;
+  bool get _hasStepWalkthrough =>
+      _stepGroups != null && _stepGroups!.length > 1;
+  bool get _allStepsRevealed =>
+      !_hasStepWalkthrough || _revealedSteps >= _stepGroups!.length;
+  bool get _isCompletedGreen =>
+      widget.highlight != null && widget.highlight!.completed && _allStepsRevealed;
+
+  Set<String>? get _revealedSceneIds {
+    if (!_hasStepWalkthrough || _allStepsRevealed) return null;
+    final ids = <String>{};
+    for (var i = 0; i < _revealedSteps && i < _stepGroups!.length; i++) {
+      ids.addAll(_stepGroups![i]);
+    }
+    return ids;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _revealedSteps = _stepGroups?.length ?? 0;
+  }
+
+  @override
+  void didUpdateWidget(covariant _GraphView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.highlight != widget.highlight || oldWidget.graph != widget.graph) {
+      _revealedSteps = _stepGroups?.length ?? 0;
+    }
+  }
+
   @override
   void dispose() {
     _transform.dispose();
@@ -355,6 +433,9 @@ class _GraphViewState extends State<_GraphView> {
   @override
   Widget build(BuildContext context) {
     final graph = widget.graph;
+    final highlight = widget.highlight;
+    final revealedIds = _revealedSceneIds;
+    final isCompletedGreen = _isCompletedGreen;
     final layout = _GraphLayout(graph, MediaQuery.textScalerOf(context));
     return LayoutBuilder(
       builder: (context, constraints) => Column(
@@ -380,6 +461,60 @@ class _GraphViewState extends State<_GraphView> {
                       key: const ValueKey('scenario-graph-behavior-summary'),
                       style: _edgeStyle,
                     ),
+                    if (highlight != null) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        key: ValueKey(
+                          isCompletedGreen
+                              ? 'scenario-graph-completed-badge'
+                              : 'scenario-graph-progress-badge',
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isCompletedGreen
+                              ? _completedGreenPill
+                              : _inProgressBlueFill,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: isCompletedGreen
+                                ? _completedGreen
+                                : _inProgressBlue,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              isCompletedGreen
+                                  ? Icons.check_circle_rounded
+                                  : Icons.route_rounded,
+                              size: 15,
+                              color: isCompletedGreen
+                                  ? _completedGreen
+                                  : _inProgressBlue,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                isCompletedGreen
+                                    ? (highlight.badgeText ??
+                                          'Tüm dallanmalar tamamlandı · İzlenen yol yeşil')
+                                    : 'Adım adım ilerleme: $_revealedSteps / ${_stepGroups!.length} (bitince yeşil vurgulanır)',
+                                style: _edgeStyle.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: isCompletedGreen
+                                      ? _completedGreenText
+                                      : _inProgressBlue,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -408,6 +543,33 @@ class _GraphViewState extends State<_GraphView> {
                 label: const Text('Tümünü göster'),
                 style: TextButton.styleFrom(foregroundColor: _navy),
               ),
+              if (_hasStepWalkthrough && _allStepsRevealed)
+                TextButton.icon(
+                  key: const ValueKey('graph-step-replay'),
+                  onPressed: () => setState(() => _revealedSteps = 1),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Adım adım izle'),
+                  style: TextButton.styleFrom(foregroundColor: _navy),
+                ),
+              if (_hasStepWalkthrough && !_allStepsRevealed) ...[
+                FilledButton.tonalIcon(
+                  key: const ValueKey('graph-step-next'),
+                  onPressed: () => setState(() {
+                    _revealedSteps =
+                        (_revealedSteps + 1).clamp(1, _stepGroups!.length);
+                  }),
+                  icon: const Icon(Icons.navigate_next_rounded),
+                  label: Text(
+                    'Sonraki adım ($_revealedSteps/${_stepGroups!.length})',
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('graph-step-complete'),
+                  onPressed: () =>
+                      setState(() => _revealedSteps = _stepGroups!.length),
+                  child: const Text('Tamamla'),
+                ),
+              ],
             ],
           ),
           Expanded(
@@ -434,106 +596,249 @@ class _GraphViewState extends State<_GraphView> {
                       width: layout.size.width,
                       height: layout.size.height,
                       child: CustomPaint(
-                        painter: _ConnectionsPainter(layout),
+                        painter: _ConnectionsPainter(
+                          layout,
+                          graph: graph,
+                          highlight: highlight,
+                          revealedSceneIds: revealedIds,
+                          completedGreen: isCompletedGreen,
+                        ),
                         child: Stack(
                           children: [
                             for (final scene in graph.scenes)
                               Positioned.fromRect(
                                 rect: layout.nodes[scene.id]!,
-                                child: Semantics(
-                                  button: true,
-                                  label:
-                                      '${_title(graph, scene)}, ayrıntıları aç',
-                                  child: Material(
-                                    key: ValueKey('scene:${scene.id}'),
-                                    color: Colors.white,
-                                    elevation: 1,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                      side: const BorderSide(
-                                        color: Color(0xFFBAC4D0),
-                                      ),
-                                    ),
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(12),
-                                      onTap: () =>
-                                          _showScene(context, graph, scene),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(12),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              _title(graph, scene),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: _headingStyle,
+                                child: Builder(
+                                  builder: (context) {
+                                    final isRevealed =
+                                        revealedIds == null ||
+                                        revealedIds.contains(scene.id);
+                                    final isActive =
+                                        highlight?.activeSceneIds.contains(
+                                          scene.id,
+                                        ) ??
+                                        false;
+                                    final isStopped =
+                                        highlight?.stoppedSceneIds.contains(
+                                          scene.id,
+                                        ) ??
+                                        false;
+                                    final Color cardColor;
+                                    final Color borderColor;
+                                    final double borderWidth;
+                                    final Color textColor;
+                                    if (highlight == null) {
+                                      cardColor = Colors.white;
+                                      borderColor = const Color(0xFFBAC4D0);
+                                      borderWidth = 1;
+                                      textColor = _navy;
+                                    } else if (!isRevealed) {
+                                      cardColor = _stoppedFill;
+                                      borderColor = _stoppedBorder;
+                                      borderWidth = 1;
+                                      textColor = _stoppedText;
+                                    } else if (isActive) {
+                                      cardColor = isCompletedGreen
+                                          ? _completedGreenFill
+                                          : _inProgressBlueFill;
+                                      borderColor = isCompletedGreen
+                                          ? _completedGreen
+                                          : _inProgressBlue;
+                                      borderWidth = isCompletedGreen ? 2.5 : 2.0;
+                                      textColor = _navy;
+                                    } else if (isStopped) {
+                                      cardColor = _stoppedFill;
+                                      borderColor = _stoppedBorder;
+                                      borderWidth = 1;
+                                      textColor = _stoppedText;
+                                    } else {
+                                      cardColor = Colors.white;
+                                      borderColor = const Color(0xFFBAC4D0);
+                                      borderWidth = 1;
+                                      textColor = _navy;
+                                    }
+                                    return Opacity(
+                                      opacity: !isRevealed
+                                          ? 0.22
+                                          : (isStopped ? 0.72 : 1.0),
+                                      child: Semantics(
+                                        button: true,
+                                        label:
+                                            '${_title(graph, scene)}, ayrıntıları aç',
+                                        child: Material(
+                                          key: ValueKey('scene:${scene.id}'),
+                                          color: cardColor,
+                                          elevation: isActive && isRevealed ? 2 : 1,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(12),
+                                            side: BorderSide(
+                                              color: borderColor,
+                                              width: borderWidth,
                                             ),
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              _summary(scene),
-                                              key: ValueKey(
-                                                'summary:${scene.id}',
-                                              ),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: _bodyStyle,
-                                            ),
-                                            if (_role(
+                                          ),
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(12),
+                                            onTap: () => _showScene(
+                                              context,
                                               graph,
-                                              scene.id,
-                                            ).isNotEmpty) ...[
-                                              const SizedBox(height: 6),
-                                              Row(
+                                              scene,
+                                            ),
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(12),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
                                                 children: [
-                                                  Icon(
-                                                    scene.id == graph.startSceneId
-                                                        ? Icons
-                                                              .play_circle_outline
-                                                        : Icons.outlined_flag,
-                                                    size: 18,
-                                                    color: _navy,
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Expanded(
-                                                    child: Text(
-                                                      _role(graph, scene.id),
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: _edgeStyle,
+                                                  Text(
+                                                    _title(graph, scene),
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: _headingStyle.copyWith(
+                                                      color: textColor,
                                                     ),
                                                   ),
+                                                  const SizedBox(height: 6),
+                                                  Text(
+                                                    _summary(scene),
+                                                    key: ValueKey(
+                                                      'summary:${scene.id}',
+                                                    ),
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: _bodyStyle.copyWith(
+                                                      color: textColor,
+                                                    ),
+                                                  ),
+                                                  if (_role(
+                                                    graph,
+                                                    scene.id,
+                                                  ).isNotEmpty) ...[
+                                                    const SizedBox(height: 6),
+                                                    Row(
+                                                      children: [
+                                                        Icon(
+                                                          isActive &&
+                                                                  isCompletedGreen
+                                                              ? Icons
+                                                                    .check_circle_rounded
+                                                              : isStopped
+                                                              ? Icons
+                                                                    .do_not_disturb_on_outlined
+                                                              : scene.id ==
+                                                                    graph
+                                                                        .startSceneId
+                                                              ? Icons
+                                                                    .play_circle_outline
+                                                              : Icons
+                                                                    .outlined_flag,
+                                                          size: 18,
+                                                          color: isActive &&
+                                                                  isCompletedGreen
+                                                              ? _completedGreen
+                                                              : textColor,
+                                                        ),
+                                                        const SizedBox(width: 4),
+                                                        Expanded(
+                                                          child: Text(
+                                                            _role(
+                                                              graph,
+                                                              scene.id,
+                                                            ),
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: _edgeStyle
+                                                                .copyWith(
+                                                                  color:
+                                                                      textColor,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ],
                                                 ],
                                               ),
-                                            ],
-                                          ],
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ),
+                                    );
+                                  },
                                 ),
                               ),
                             for (var i = 0; i < layout.edges.length; i++)
                               Positioned.fromRect(
                                 rect: layout.edges[i].label,
-                                child: DecoratedBox(
-                                  key: ValueKey('transition:$i'),
-                                  decoration: BoxDecoration(
-                                    color: _background,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(4),
-                                    child: Text(
-                                      _label(graph, graph.transitions[i]),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                      style: _edgeStyle,
-                                    ),
-                                  ),
+                                child: Builder(
+                                  builder: (context) {
+                                    final edge = graph.transitions[i];
+                                    final isRevealed =
+                                        revealedIds == null ||
+                                        (revealedIds.contains(edge.fromSceneId) &&
+                                            revealedIds.contains(edge.toSceneId));
+                                    final isActiveEdge =
+                                        highlight != null &&
+                                        highlight.activeSceneIds.contains(
+                                          edge.fromSceneId,
+                                        ) &&
+                                        highlight.activeSceneIds.contains(
+                                          edge.toSceneId,
+                                        );
+                                    final isStoppedEdge =
+                                        highlight != null &&
+                                        highlight.stoppedSceneIds.contains(
+                                          edge.toSceneId,
+                                        );
+                                    return Opacity(
+                                      opacity: !isRevealed
+                                          ? 0.2
+                                          : (isStoppedEdge ? 0.72 : 1.0),
+                                      child: DecoratedBox(
+                                        key: ValueKey('transition:$i'),
+                                        decoration: BoxDecoration(
+                                          color: isActiveEdge && isRevealed
+                                              ? (isCompletedGreen
+                                                    ? _completedGreenPill
+                                                    : _inProgressBlueFill)
+                                              : _background,
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: isActiveEdge && isRevealed
+                                              ? Border.all(
+                                                  color: isCompletedGreen
+                                                      ? _completedGreen
+                                                      : _inProgressBlue,
+                                                )
+                                              : null,
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(4),
+                                          child: Text(
+                                            _label(graph, edge),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            textAlign: TextAlign.center,
+                                            style: _edgeStyle.copyWith(
+                                              fontWeight:
+                                                  isActiveEdge && isRevealed
+                                                  ? FontWeight.w600
+                                                  : FontWeight.normal,
+                                              color: isActiveEdge && isRevealed
+                                                  ? (isCompletedGreen
+                                                        ? _completedGreenText
+                                                        : _inProgressBlue)
+                                                  : (isStoppedEdge
+                                                        ? _stoppedText
+                                                        : _navy),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
                           ],
@@ -699,16 +1004,57 @@ class _Edge {
 }
 
 class _ConnectionsPainter extends CustomPainter {
-  _ConnectionsPainter(this.layout);
+  _ConnectionsPainter(
+    this.layout, {
+    required this.graph,
+    this.highlight,
+    this.revealedSceneIds,
+    this.completedGreen = false,
+  });
   final _GraphLayout layout;
+  final ScenarioGraph graph;
+  final ScenarioGraphHighlight? highlight;
+  final Set<String>? revealedSceneIds;
+  final bool completedGreen;
   @override
   void paint(Canvas canvas, Size size) {
-    final line = Paint()
-      ..color = const Color(0xFF596C82)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-    final fill = Paint()..color = line.color;
-    for (final edge in layout.edges) {
+    for (var i = 0; i < layout.edges.length; i++) {
+      final edge = layout.edges[i];
+      final transition = graph.transitions[i];
+      final isRevealed =
+          revealedSceneIds == null ||
+          (revealedSceneIds!.contains(transition.fromSceneId) &&
+              revealedSceneIds!.contains(transition.toSceneId));
+      final isActive =
+          highlight != null &&
+          highlight!.activeSceneIds.contains(transition.fromSceneId) &&
+          highlight!.activeSceneIds.contains(transition.toSceneId);
+      final isStopped =
+          highlight != null &&
+          highlight!.stoppedSceneIds.contains(transition.toSceneId);
+      final Color strokeColor;
+      final double strokeWidth;
+      if (highlight == null) {
+        strokeColor = const Color(0xFF596C82);
+        strokeWidth = 2;
+      } else if (!isRevealed) {
+        strokeColor = _stoppedBorder.withValues(alpha: 0.45);
+        strokeWidth = 1.5;
+      } else if (isActive) {
+        strokeColor = completedGreen ? _completedGreen : _inProgressBlue;
+        strokeWidth = completedGreen ? 3.0 : 2.5;
+      } else if (isStopped) {
+        strokeColor = const Color(0xFFA0AEC0);
+        strokeWidth = 1.5;
+      } else {
+        strokeColor = const Color(0xFF596C82);
+        strokeWidth = 2;
+      }
+      final line = Paint()
+        ..color = strokeColor
+        ..strokeWidth = strokeWidth
+        ..style = PaintingStyle.stroke;
+      final fill = Paint()..color = strokeColor;
       canvas.drawPath(edge.path, line);
       final across = Offset(-edge.direction.dy, edge.direction.dx);
       final arrow = Path()..moveTo(edge.tip.dx, edge.tip.dy);
@@ -723,5 +1069,8 @@ class _ConnectionsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ConnectionsPainter oldDelegate) =>
-      oldDelegate.layout != layout;
+      oldDelegate.layout != layout ||
+      oldDelegate.highlight != highlight ||
+      oldDelegate.revealedSceneIds != revealedSceneIds ||
+      oldDelegate.completedGreen != completedGreen;
 }

@@ -8,11 +8,13 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
+import '../services/guided_plan_graph_converter.dart';
 import '../services/llm_rag_service.dart';
 import '../services/server_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui_kit.dart';
 import '../widgets/video_production_review.dart';
+import 'scenario_graph_screen.dart';
 
 class GuidedVideoScreen extends StatefulWidget {
   const GuidedVideoScreen({
@@ -2146,6 +2148,31 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                       ),
                     ],
                     const SizedBox(height: 8),
+                    if ((guided == null
+                            ? null
+                            : GuidedPlanGraphConverter.convert(
+                                Map<String, dynamic>.from(guided),
+                                projectId: _id,
+                              ))
+                        case final graphBundle?) ...[
+                      OutlinedButton.icon(
+                        key: const ValueKey('guided-open-scenario-graph'),
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ScenarioGraphScreen(
+                                graph: graphBundle.graph,
+                                sourceLabel: graphBundle.sourceLabel,
+                                highlight: graphBundle.highlight,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.account_tree_outlined, size: 18),
+                        label: const Text('Senaryo Grafını Göster'),
+                      ),
+                      const SizedBox(height: 4),
+                    ],
                     ExpansionTile(
                       key: const PageStorageKey('guided-prompts-tile'),
                       tilePadding: EdgeInsets.zero,
