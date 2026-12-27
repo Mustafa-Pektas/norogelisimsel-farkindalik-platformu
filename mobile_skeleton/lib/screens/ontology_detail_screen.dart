@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/behavior_cards.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui_kit.dart';
+import '../widgets/editorial_motion.dart';
 
 /// Mevcut ayrıntı ekranı; güncel kart okur, eski ONT şablonlarına yönlendirmez.
 class OntologyDetailScreen extends StatelessWidget {
@@ -117,38 +118,42 @@ class OntologyDetailScreen extends StatelessWidget {
                 'yaşa göre gelişim değerlendirmesi değildir.',
           ),
           const SizedBox(height: 16),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _editorialBlock(
-                  icon: Icons.flag_outlined,
-                  title: 'Amaç',
-                  child: Text(
-                    card.purpose,
-                    key: const ValueKey('behavior-purpose'),
+          ClinicalEntryMotion(
+            offsetY: 14,
+            duration: const Duration(milliseconds: 380),
+            child: Card(
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _editorialBlock(
+                    icon: Icons.flag_outlined,
+                    title: 'Amaç',
+                    child: Text(
+                      card.purpose,
+                      key: const ValueKey('behavior-purpose'),
+                    ),
                   ),
-                ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
-                _editorialBlock(
-                  icon: Icons.checklist_outlined,
-                  title: 'Hazırlık',
-                  child: Text(
-                    card.preparation,
-                    key: const ValueKey('behavior-preparation'),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  _editorialBlock(
+                    icon: Icons.checklist_outlined,
+                    title: 'Hazırlık',
+                    child: Text(
+                      card.preparation,
+                      key: const ValueKey('behavior-preparation'),
+                    ),
                   ),
-                ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
-                _editorialBlock(
-                  icon: Icons.play_lesson_outlined,
-                  title: 'Yapılacak işlem',
-                  child: Text(
-                    card.instruction,
-                    key: const ValueKey('behavior-instruction'),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  _editorialBlock(
+                    icon: Icons.play_lesson_outlined,
+                    title: 'Yapılacak işlem',
+                    child: Text(
+                      card.instruction,
+                      key: const ValueKey('behavior-instruction'),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           if (showDeveloperTools ?? kDebugMode) ...[

@@ -18,6 +18,8 @@ import '../services/catalog_video_matching_service.dart';
 import 'clip_video_preview_screen.dart';
 import 'graph_playback_screen.dart';
 import '../widgets/video_production_panel.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_ui_kit.dart';
 
 typedef LoadedClipPlan = ({ScenarioGraph graph, ScenarioClipPlan plan});
 
@@ -383,11 +385,9 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.canvas,
     appBar: AppBar(
       title: Text(widget.catalogScenario ? 'Kayıtlı D01 senaryosu' : 'Klip Üretim Planı'),
-      backgroundColor: _navy,
-      foregroundColor: Colors.white,
     ),
     body: SafeArea(
       child: FutureBuilder<LoadedClipPlan>(
@@ -455,7 +455,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
                 if (_matchingVideos) const LinearProgressIndicator(),
                 if (_matchError != null) Text(_matchError!, key: const ValueKey('catalog-match-error')),
                 if (_matchReport case final report?) ...[
-                  Text('${report.matched} video eşlendi · ${report.preserved} kayıt korundu · ${report.issues.length} e?leme sorunu',
+                  Text('${report.matched} video eşlendi · ${report.preserved} kayıt korundu · ${report.issues.length} eşleme sorunu',
                     key: const ValueKey('catalog-match-summary')),
                   for (final entry in report.issues.entries)
                     Text('${entry.key}: ${entry.value}', key: ValueKey('catalog-match-issue:${entry.key}')),
@@ -624,72 +624,182 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
     final missing = data.plan.clips.where((clip) => _bindings[clip.id] == null || _videoExists[clip.id] != true).toList();
     String label(PlannedClip clip) => data.graph.scenes.firstWhere((scene) => scene.id == clip.sceneId).title ?? clip.sceneId;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(data.graph.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 12),
-        const Text('Ortak başlangıcı izleyin, ardından bir devam seçin. Seçtiğiniz dal son videoya kadar ilerler.'),
+        Text(
+          data.graph.title,
+          style: AppTheme.display(
+            fontSize: 22,
+            color: AppColors.ink,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.35,
+            height: 1.2,
+          ),
+        ),
         const SizedBox(height: 8),
-        const Text('Kayıtlı sentetik kliplerdir; içerik ve süreklilik ayrıca incelenmelidir.'),
+        const Text(
+          'Ortak başlangıcı izleyin, ardından bir devam seçin. Seçtiğiniz dal son videoya kadar ilerler.',
+          style: TextStyle(fontSize: 13.5, color: AppColors.inkSecondary, height: 1.48),
+        ),
         const SizedBox(height: 12),
-        Text('${data.plan.clips.length - missing.length}/${data.plan.clips.length} kayıtlı video hazır'),
-        if (_matchReport case final report?) ...[
-          Text('${report.matched} video eşlendi · ${report.preserved} kayıt korundu · ${report.issues.length} e?leme sorunu',
-            key: const ValueKey('catalog-match-summary')),
-          for (final entry in report.issues.entries)
-            Text('${label(data.plan.clips.firstWhere((clip) => clip.id == entry.key))}: ${entry.value}',
-              key: ValueKey('catalog-match-issue:${entry.key}')),
-        ],
-        if (_matchError != null) Text(_matchError!, key: const ValueKey('catalog-match-error')),
-        if (_bindingError != null) Text(_bindingError!),
-        if (_matchingVideos) const LinearProgressIndicator(),
+        const AppNoticeBanner(
+          icon: Icons.info_outline_rounded,
+          text: 'Kayıtlı sentetik kliplerdir; içerik ve süreklilik ayrıca incelenmelidir.',
+        ),
+        const SizedBox(height: 14),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      missing.isEmpty ? Icons.check_circle_outline_rounded : Icons.video_library_outlined,
+                      size: 18,
+                      color: missing.isEmpty ? AppColors.forestDeep : AppColors.amber,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${data.plan.clips.length - missing.length}/${data.plan.clips.length} kayıtlı video hazır',
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_matchReport case final report?) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '${report.matched} video eşlendi · ${report.preserved} kayıt korundu · ${report.issues.length} eşleme sorunu',
+                    key: const ValueKey('catalog-match-summary'),
+                    style: const TextStyle(fontSize: 12.5, color: AppColors.inkMuted),
+                  ),
+                  for (final entry in report.issues.entries)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '${label(data.plan.clips.firstWhere((clip) => clip.id == entry.key))}: ${entry.value}',
+                        key: ValueKey('catalog-match-issue:${entry.key}'),
+                        style: const TextStyle(fontSize: 12, color: AppColors.rose),
+                      ),
+                    ),
+                ],
+                if (_matchError != null) ...[
+                  const SizedBox(height: 6),
+                  Text(_matchError!, key: const ValueKey('catalog-match-error'), style: const TextStyle(color: AppColors.rose, fontSize: 12.5)),
+                ],
+                if (_bindingError != null) ...[
+                  const SizedBox(height: 6),
+                  Text(_bindingError!, style: const TextStyle(color: AppColors.rose, fontSize: 12.5)),
+                ],
+                if (_matchingVideos) ...[
+                  const SizedBox(height: 10),
+                  const LinearProgressIndicator(),
+                ],
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  key: const ValueKey('open-graph-playback'),
+                  onPressed: !_bindingsReady || _matchingVideos || _busyClip != null || missing.isNotEmpty ? null : () {
+                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GraphPlaybackScreen(
+                      graph: data.graph, plan: data.plan, videoStore: _videoStore,
+                      createPlayer: widget.createPlaybackPlayer, title: data.graph.title,
+                      showTechnicalDetails: false,
+                      notice: 'Kayıtlı sentetik senaryo; davranış analizi veya klinik değerlendirme değildir.',
+                    )));
+                  },
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Senaryoyu oynat'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  key: const ValueKey('match-catalog-videos'),
+                  onPressed: !_bindingsReady || _matchingVideos || _busyClip != null ? null : () => _matchVideos(data),
+                  icon: const Icon(Icons.video_library_outlined),
+                  label: const Text('Kayıtlı videoları otomatik eşle'),
+                ),
+                if (!_bindingsReady) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: () {
+                      final loading = _load(); setState(() { _loading = loading; });
+                    },
+                    child: const Text('Video eşlemelerini yeniden yükle'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 12),
-        FilledButton.icon(
-          key: const ValueKey('open-graph-playback'),
-          onPressed: !_bindingsReady || _matchingVideos || _busyClip != null || missing.isNotEmpty ? null : () {
-            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => GraphPlaybackScreen(
-              graph: data.graph, plan: data.plan, videoStore: _videoStore,
-              createPlayer: widget.createPlaybackPlayer, title: data.graph.title,
-              showTechnicalDetails: false,
-              notice: 'Kayıtlı sentetik senaryo; davranış analizi veya klinik değerlendirme değildir.',
-            )));
-          },
-          icon: const Icon(Icons.play_arrow), label: const Text('Senaryoyu oynat'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_bindingsReady && missing.isNotEmpty) ...[
+                  ExpansionTile(
+                    key: const ValueKey('plan-missing-video-bindings'),
+                    initiallyExpanded: true,
+                    tilePadding: EdgeInsets.zero,
+                    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    title: const Text('Eksik veya bulunamayan videolar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    children: [for (final clip in missing) ListTile(
+                      key: ValueKey('clip-missing-mapping:${clip.id}'),
+                      contentPadding: EdgeInsets.zero,
+                      trailing: const Icon(Icons.description_outlined),
+                      onTap: () => _showMissingClip(data, clip),
+                      title: Text(label(clip)),
+                      subtitle: const Text('Aşağıdaki video listesinden dosyayı seçebilir veya eşlemeyi yeniden deneyebilirsiniz.'),
+                    )],
+                  ),
+                  const Divider(height: 1),
+                ],
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  title: const Text('Bağlı videoları gözden geçir', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  children: [
+                    for (final clip in data.plan.clips) Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Text(label(clip), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: AppColors.ink)),
+                        const SizedBox(height: 4),
+                        _videoControls(data.plan.planId, clip.id),
+                      ]),
+                    ),
+                  ],
+                ),
+                const Divider(height: 1),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  title: const Text('Eşleme hakkında', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(data.plan.authoringNote, style: const TextStyle(fontSize: 13, color: AppColors.inkSecondary, height: 1.48)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
-        OutlinedButton.icon(
-          key: const ValueKey('match-catalog-videos'),
-          onPressed: !_bindingsReady || _matchingVideos || _busyClip != null ? null : () => _matchVideos(data),
-          icon: const Icon(Icons.video_library_outlined), label: const Text('Kayıtlı videoları otomatik eşle'),
-        ),
-        if (!_bindingsReady) OutlinedButton(onPressed: () {
-          final loading = _load(); setState(() { _loading = loading; });
-        }, child: const Text('Video eşlemelerini yeniden yükle')),
-        if (_bindingsReady && missing.isNotEmpty) ExpansionTile(
-          key: const ValueKey('plan-missing-video-bindings'), initiallyExpanded: true,
-          title: const Text('Eksik veya bulunamayan videolar'),
-          children: [for (final clip in missing) ListTile(
-            key: ValueKey('clip-missing-mapping:${clip.id}'),
-                              trailing: const Icon(Icons.description_outlined),
-                              onTap: () => _showMissingClip(data, clip), title: Text(label(clip)),
-            subtitle: const Text('Aşağıdaki video listesinden dosyayı seçebilir veya eşlemeyi yeniden deneyebilirsiniz.'),
-          )],
-        ),
-        ExpansionTile(title: const Text('Bağlı videoları gözden geçir'), children: [
-          for (final clip in data.plan.clips) Padding(padding: const EdgeInsets.all(12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(label(clip), style: const TextStyle(fontWeight: FontWeight.bold)),
-              _videoControls(data.plan.planId, clip.id),
-            ])),
-        ]),
-        ExpansionTile(title: const Text('Eşleme hakkında'), children: [
-          Padding(padding: const EdgeInsets.all(12), child: Text(data.plan.authoringNote)),
-        ]),
       ]),
     );
   }
 }
 
-const _navy = Color(0xFF142540);
+const _navy = AppColors.ink;
 
 class _ClipDetails extends StatelessWidget {
   const _ClipDetails({required this.plan, required this.clip, required this.videoControls, required this.behaviorIds, this.english = false});

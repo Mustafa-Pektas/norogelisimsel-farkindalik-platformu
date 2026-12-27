@@ -180,7 +180,7 @@ void main() {
     harness = GraphPlaybackHarness(data.graph, data.plan);
     expect(data.graph.scenarioId, drafts.value!.editorScenarioId);
     await _tap(tester, 'match-catalog-videos');
-    expect(find.text('0 video eşlendi · 0 kayıt korundu · 7 e?leme sorunu'), findsOneWidget);
+    expect(find.text('0 video eşlendi · 0 kayıt korundu · 7 eşleme sorunu'), findsOneWidget);
     expect(videos.bindings,isEmpty);
     // Separate controlled playback boundary, not silent catalogue padding or real video acceptance.
     videos.bindings.addAll(FakeGraphStore(data.plan).bindings);

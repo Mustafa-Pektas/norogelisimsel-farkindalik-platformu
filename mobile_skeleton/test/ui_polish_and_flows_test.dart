@@ -334,4 +334,28 @@ void main() {
     expect(find.text('Nörogelişim'), findsNothing);
     expect(find.text('Erken Gelişim Gözlem & Eğitim'), findsOneWidget);
   });
+
+  testWidgets('Ana Panel etkileşimli D01–D10 spektrum şeridi önizlemeyi günceller ve kart detayını açar', (tester) async {
+    await tester.pumpWidget(
+      const NeuroAwarenessApp(
+        showDeveloperTools: false,
+        enableLaunchIntro: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('spectrum-preview:D01')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('spectrum-bar:D04')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('spectrum-preview:D04')), findsOneWidget);
+    expect(find.textContaining('D04 ·'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('spectrum-open-selected')));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('behavior-detail:D04')), findsOneWidget);
+  });
 }

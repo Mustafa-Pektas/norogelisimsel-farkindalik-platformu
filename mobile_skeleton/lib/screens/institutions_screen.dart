@@ -111,11 +111,14 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
             width: double.infinity,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: AppColors.forestDeep,
+              gradient: AppColors.focalSurfaceGradient,
               borderRadius: BorderRadius.circular(20),
+              boxShadow: AppShadows.card,
             ),
-            child: Padding(
-              padding: const EdgeInsets.all(18),
+            child: CustomPaint(
+              painter: const SapphireGridBackdrop(gridOpacity: 0.055),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -123,7 +126,7 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
                     'Resmi Başvuru ve Harita',
                     style: AppTheme.display(
                       fontSize: 22,
-                      color: const Color(0xFFFAF8F4),
+                      color: const Color(0xFFF8FBFA),
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -133,7 +136,7 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
                     'polikliniği için MHRS / Alo 182 üzerinden randevu alabilirsiniz.',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: const Color(0xFFFAF7F0).withValues(alpha: 0.78),
+                      color: const Color(0xFFF8FBFA).withValues(alpha: 0.78),
                       height: 1.44,
                     ),
                   ),
@@ -143,7 +146,7 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
                     child: FilledButton.icon(
                       key: const ValueKey('inst-open-maps-nearby'),
                       style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFFAF7F0),
+                        backgroundColor: const Color(0xFFF8FBFA),
                         foregroundColor: AppColors.forestDeep,
                         minimumSize: const Size(double.infinity, 48),
                       ),
@@ -166,7 +169,7 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
                         key: const ValueKey('inst-open-mhrs'),
                         style: OutlinedButton.styleFrom(
                           backgroundColor: Colors.white.withValues(alpha: 0.10),
-                          foregroundColor: const Color(0xFFFAF7F0),
+                          foregroundColor: const Color(0xFFF8FBFA),
                           side: BorderSide(color: Colors.white.withValues(alpha: 0.22)),
                         ),
                         onPressed: () => _openExternal(
@@ -180,7 +183,7 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
                         key: const ValueKey('inst-call-182'),
                         style: OutlinedButton.styleFrom(
                           backgroundColor: Colors.white.withValues(alpha: 0.10),
-                          foregroundColor: const Color(0xFFFAF7F0),
+                          foregroundColor: const Color(0xFFF8FBFA),
                           side: BorderSide(color: Colors.white.withValues(alpha: 0.22)),
                         ),
                         onPressed: () => _openExternal(
@@ -193,6 +196,7 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
                     ],
                   ),
                 ],
+              ),
               ),
             ),
           ),

@@ -933,14 +933,11 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
     final graph = _validated;
     final input = _scenarioInput;
     final screen = Scaffold(
-      backgroundColor: Colors.white,
       appBar: AppBar(
         leading: ModalRoute.of(context)?.canPop == true
             ? BackButton(onPressed: _requestExit)
             : null,
         title: const Text('Senaryo çalışma alanı'),
-        backgroundColor: const Color(0xFF142540),
-        foregroundColor: Colors.white,
       ),
       body: SafeArea(
         child: SingleChildScrollView(

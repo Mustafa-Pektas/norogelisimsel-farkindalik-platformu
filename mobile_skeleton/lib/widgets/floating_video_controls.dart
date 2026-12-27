@@ -65,14 +65,14 @@ class _FloatingVideoControlsState extends State<FloatingVideoControls> {
           margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
-            color: const Color(0xDD0F172A), // 85% opacity slate
+            color: const Color(0xE60B1F3A), // Derin klinik safir (%90)
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.35),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
+                color: Colors.black.withValues(alpha: 0.28),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
@@ -114,14 +114,15 @@ class _FloatingVideoControlsState extends State<FloatingVideoControls> {
 
               const SizedBox(width: 4),
 
-              // Zaman Sayacı
+              // Zaman Sayacı (sabit genişlikli rakamlar — titremesiz akış)
               Text(
                 '${_formatDuration(position)} / ${_formatDuration(duration)}',
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: Color(0xFFF8FBFA),
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
-                  letterSpacing: 0.3,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                  letterSpacing: 0.2,
                 ),
               ),
 

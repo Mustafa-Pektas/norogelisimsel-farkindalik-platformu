@@ -50,7 +50,7 @@ class ScenarioProductionSettings {
     final range = value['acceptedDurationRangeS'];
     if (range != null && (range is! Map || range['min'] is! int || range['max'] is! int ||
         range.keys.any((key) => !['min', 'max'].contains(key)))) {
-      throw const FormatException('acceptedDurationRangeS min/max tam say? olmal?d?r.');
+      throw const FormatException('acceptedDurationRangeS min/max tam sayı olmalıdır.');
     }
     return ScenarioProductionSettings(acceptedDurationMinS: range?['min'] as int?,
       acceptedDurationMaxS: range?['max'] as int?, structure: value['structure'] as String,

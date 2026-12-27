@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import '../services/clip_video_store.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_ui_kit.dart';
 
 /// Tek uygulama kopyasının önizlemesi; eşleme veya gözlem kaydını değiştirmez.
 class ClipVideoPreviewScreen extends StatefulWidget {
@@ -115,23 +117,24 @@ class _ClipVideoPreviewScreenState extends State<ClipVideoPreviewScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.canvas,
     appBar: AppBar(
       title: const Text('Klip önizlemesi'),
-      backgroundColor: const Color(0xFF142540),
-      foregroundColor: Colors.white,
     ),
     body: SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(widget.binding.fileName,
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            const Text('İncelenmedi: videonun açılması davranış, süre veya '
-                'süreklilik doğrulaması değildir.'),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.ink)),
+            const SizedBox(height: 10),
+            const AppNoticeBanner(
+              icon: Icons.info_outline_rounded,
+              text: 'İncelenmedi: videonun açılması davranış, süre veya '
+                  'süreklilik doğrulaması değildir.',
+            ),
             const SizedBox(height: 16),
             if (_error != null)
               _errorMessage(_error!)

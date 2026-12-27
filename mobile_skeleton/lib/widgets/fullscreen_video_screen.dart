@@ -256,7 +256,7 @@ class _FullscreenVideoScreenState extends State<FullscreenVideoScreen> {
     final cleanTitle = branch.title.replaceAll(RegExp(r'\s*\([^)]*\)'), '').trim();
 
     return Material(
-      color: const Color(0xFF1E293B), // Slate 800
+      color: const Color(0xFF13335C),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -311,7 +311,7 @@ class _FullscreenVideoScreenState extends State<FullscreenVideoScreen> {
 
     return Positioned.fill(
       child: Container(
-        color: const Color(0xF20F172A),
+        color: const Color(0xF20B1F3A),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
         child: Center(
           child: ConstrainedBox(
@@ -319,7 +319,7 @@ class _FullscreenVideoScreenState extends State<FullscreenVideoScreen> {
             child: Container(
               padding: const EdgeInsets.all(22),
               decoration: BoxDecoration(
-                color: const Color(0xFF1E293B),
+                color: const Color(0xFF13335C),
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: color.withValues(alpha: 0.65), width: 1.5),
                 boxShadow: [
@@ -391,7 +391,7 @@ class _FullscreenVideoScreenState extends State<FullscreenVideoScreen> {
                       const SizedBox(width: 12),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF0F172A),
+                          backgroundColor: const Color(0xFF0B1F3A),
                           foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),

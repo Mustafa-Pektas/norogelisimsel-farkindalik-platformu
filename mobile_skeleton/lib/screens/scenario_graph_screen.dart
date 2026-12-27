@@ -163,7 +163,7 @@ const _completedGreenText = Color(0xFF065F46);
 const _inProgressBlue = Color(0xFF1D4ED8);
 const _inProgressBlueFill = Color(0xFFEFF6FF);
 const _stoppedBorder = Color(0xFFD5DCE4);
-const _stoppedFill = Color(0xFFFAF8F4);
+const _stoppedFill = Color(0xFFF8FBFA);
 const _stoppedText = AppColors.inkMuted;
 const _bodyStyle = TextStyle(
   inherit: false,

@@ -44,7 +44,7 @@ void main() {
         await tester.pumpAndSettle();
         await tap(tester, 'open-catalog-scenario');
         expect(
-          find.text('7 video eşlendi · 0 kayıt korundu · 0 e?leme sorunu'),
+          find.text('7 video eşlendi · 0 kayıt korundu · 0 eşleme sorunu'),
           findsOneWidget,
         );
         expect(harness.store.bindings, hasLength(7));
@@ -84,7 +84,7 @@ void main() {
         await tester.pumpAndSettle();
         await tap(tester, 'open-catalog-scenario');
         expect(
-          find.text('0 video eşlendi · 7 kayıt korundu · 0 e?leme sorunu'),
+          find.text('0 video eşlendi · 7 kayıt korundu · 0 eşleme sorunu'),
           findsOneWidget,
         );
         expect(harness.store.mutations, 7);

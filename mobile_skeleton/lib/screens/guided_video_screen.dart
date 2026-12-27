@@ -1551,15 +1551,19 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                     title: '1. Sahne Özeti',
                     subtitle: 'Seçilen davranışlar ve sahne metni İngilizce prodüksiyon planına dönüştürülür.',
                   ),
-                  Text(
-                    guided?['request']?['sceneContext'] as String? ??
-                        widget.request['sceneContext'] as String,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      height: 1.45,
-                      color: AppColors.ink,
+                  if ((guided?['request']?['sceneContext'] as String? ??
+                          widget.request['sceneContext'] as String)
+                      .trim()
+                      .isNotEmpty)
+                    Text(
+                      guided?['request']?['sceneContext'] as String? ??
+                          widget.request['sceneContext'] as String,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.45,
+                        color: AppColors.ink,
+                      ),
                     ),
-                  ),
                   if (_id == null) ...[
                     const SizedBox(height: 12),
                     SwitchListTile(
@@ -1794,6 +1798,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           labelText: 'Video süresi (saniye)',
+                          helperMaxLines: 2,
                           helperText: _minimumSeconds > _maxTotalSeconds
                               ? 'Seçilen davranışlar $_maxTotalSeconds saniyeyi aşıyor.'
                               : 'En az $_minimumSeconds sn · en fazla $_maxTotalSeconds sn (3 dk). 45 sn üzeri otomatik parçalanıp birleştirilir.',

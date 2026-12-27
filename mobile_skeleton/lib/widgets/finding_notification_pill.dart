@@ -52,16 +52,16 @@ class FindingNotificationPill extends StatelessWidget {
           duration: const Duration(milliseconds: 320),
           curve: Curves.easeInOut,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
             decoration: BoxDecoration(
-              color: const Color(0xF20F172A), // Slate 900 (%95)
+              color: const Color(0xEB0B1F3A), // Derin klinik safir (%92)
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: badgeColor.withValues(alpha: 0.5), width: 1.2),
+              border: Border.all(color: badgeColor.withValues(alpha: 0.45), width: 1.1),
               boxShadow: [
                 BoxShadow(
-                  color: badgeColor.withValues(alpha: 0.3),
+                  color: Colors.black.withValues(alpha: 0.24),
                   blurRadius: 10,
-                  spreadRadius: 1,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),

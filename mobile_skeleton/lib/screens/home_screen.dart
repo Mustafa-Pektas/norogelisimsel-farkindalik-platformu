@@ -115,7 +115,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             SnackBar(
               content: const Row(
                 children: [
-                  Icon(Icons.info_outline, color: Color(0xFFFAF8F4), size: 18),
+                  Icon(Icons.info_outline, color: Color(0xFFF8FBFA), size: 18),
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -143,21 +143,37 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         backgroundColor: AppColors.canvas,
         appBar: _currentTabIndex == 0
             ? AppBar(
-                titleSpacing: 16,
+                backgroundColor: AppColors.sapphireDeep,
+                surfaceTintColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                systemOverlayStyle: SystemUiOverlayStyle.light,
+                titleSpacing: 14,
                 toolbarHeight: 56,
                 title: Row(
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(
+                          color: AppColors.skyGlow.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
                       child: Image.asset(
                         'assets/branding/app_mark.png',
-                        width: 26,
-                        height: 26,
+                        width: 30,
+                        height: 30,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        errorBuilder: (_, _, _) => const Icon(
+                          Icons.monitor_heart_outlined,
+                          size: 16,
+                          color: AppColors.skyGlow,
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     const Flexible(
                       child: Text(
                         'Nörogelişimsel Farkındalık Platformu',
@@ -165,9 +181,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontFamily: AppTheme.fontFamily,
-                          fontSize: 14,
+                          fontSize: 12.6,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
+                          color: Color(0xFFF8FAFC),
                           letterSpacing: -0.3,
                         ),
                       ),
@@ -179,6 +195,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     iconKey: const ValueKey('home-open-video-archive'),
                     icon: Icons.video_library_outlined,
                     tooltip: 'Üretilen Videolarım',
+                    onDark: true,
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const GuidedVideoScreen(
@@ -200,9 +217,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     iconKey: const ValueKey('home-server-settings'),
                     icon: Icons.dns_outlined,
                     tooltip: 'Sunucu Bağlantı Ayarları',
+                    onDark: true,
                     onPressed: () => ServerSettingsDialog.show(context),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 10),
                 ],
               )
             : null,
@@ -286,7 +304,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         ),
                         selectedIcon: Icon(
                           Icons.grid_view_rounded,
-                          color: Color(0xFFFAF8F4),
+                          color: Color(0xFFF8FBFA),
                         ),
                         label: 'Ana\u00A0Panel',
                       ),
@@ -297,7 +315,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         ),
                         selectedIcon: Icon(
                           Icons.insights_rounded,
-                          color: Color(0xFFFAF8F4),
+                          color: Color(0xFFF8FBFA),
                         ),
                         label: 'Video Analizi',
                       ),
@@ -308,7 +326,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         ),
                         selectedIcon: Icon(
                           Icons.movie_creation_rounded,
-                          color: Color(0xFFFAF8F4),
+                          color: Color(0xFFF8FBFA),
                         ),
                         label: 'Simülasyon ve Eğitim',
                       ),
@@ -323,326 +341,538 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  // 1. SEKME: ANA PANEL — KUTUSUZ EDİTORYAL BAŞLIK + İMZA D01–D10 SPEKTRUMU + NET HİYERARŞİ
+  // 1. SEKME: ANA PANEL — SAFİR KLİNİK KOMUTA BAŞLIĞI + CANLI SİNYAL TELEMETRİSİ + BENTO IZGARA
   Widget _buildDashboardTab() {
     const videoReadyCards = {'D01', 'D02'};
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
+      padding: const EdgeInsets.only(bottom: 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // KUTUSUZ EDİTORYAL ÜST BAŞLIK (Doğrudan sıcak kâğıt üzerinde — sıralı giriş)
-          EditorialReveal(
-            animation: _entranceController,
-            interval: const Interval(0.0, 0.55, curve: AppMotion.arrive),
-            offsetY: 14,
+          // TAM GENİŞLİK DERİN SAFİR-LACİVERT KOMUTA BAŞLIĞI (IZGARA + CANLI SİNYAL GRAFİĞİ)
+          Container(
+            width: double.infinity,
+            clipBehavior: Clip.antiAlias,
+            decoration: const BoxDecoration(
+              gradient: AppColors.focalSurfaceGradient,
+              borderRadius: BorderRadius.only(
+                bottomLeft: Radius.circular(28),
+                bottomRight: Radius.circular(28),
+              ),
+            ),
+            child: CustomPaint(
+              painter: const SapphireGridBackdrop(gridOpacity: 0.065),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 22),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    EditorialReveal(
+                      animation: _entranceController,
+                      interval: const Interval(0.0, 0.55, curve: AppMotion.arrive),
+                      offsetY: 12,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFF34D399),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              const Flexible(
+                                child: Text(
+                                  '12–36 AY · D01–D10 PROTOKOLÜ',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: AppColors.skyGlow,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.15,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Erken Gelişim Gözlem & Eğitim',
+                            style: AppTheme.display(
+                              fontSize: 25,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              height: 1.16,
+                              letterSpacing: -0.5,
+                            ),
+                          ),
+                          const SizedBox(height: 7),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Text(
+                                'D01–D10 Otonom Analiz',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFBAE6FD),
+                                ),
+                              ),
+                              Text(
+                                '·',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.45),
+                                ),
+                              ),
+                              Text(
+                                'Sentetik gözlem videosu ve referans kartları',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: Colors.white.withValues(alpha: 0.74),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // CANLI VEKTÖR SİNYAL GRAFİĞİ + ETKİLEŞİMLİ D01–D10 TELEMETRİ PANELİ
+                    EditorialReveal(
+                      animation: _entranceController,
+                      interval: const Interval(0.08, 0.58, curve: AppMotion.arrive),
+                      offsetY: 10,
+                      child: DevelopmentalSpectrumStrip(
+                        cards: BehaviorCards.all,
+                        videoReadyIds: videoReadyCards,
+                        onSelectCard: _openBehaviorCard,
+                        entranceProgress: _entranceController,
+                        darkMode: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          // ANA İÇERİK ALANI (SOĞUK CERRAHİ BEYAZ ÜZERİNDE YÜKSELTİLMİŞ KLİNİK KARTLAR)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '12–36 AY · D01–D10 ÇERÇEVESİ',
-                  style: TextStyle(
-                    color: AppColors.amber,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.15,
+                // BİRİNCİL ODAK KARTI (VİDEO ANALİZİ) + 2 SÜTUNLU KLİNİK BENTO IZGARASI
+                EditorialReveal(
+                  animation: _entranceController,
+                  interval: const Interval(0.18, 0.78, curve: AppMotion.arrive),
+                  offsetY: 16,
+                  child: Column(
+                    children: [
+                      Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: AppShadows.floating,
+                        ),
+                        child: TactileScaleTap(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: () => _selectTab(1),
+                          child: Ink(
+                            decoration: BoxDecoration(
+                              color: AppColors.surface,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    width: 48,
+                                    height: 48,
+                                    decoration: BoxDecoration(
+                                      gradient: AppColors.focalSurfaceGradient,
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: const Icon(
+                                      Icons.center_focus_strong_rounded,
+                                      size: 23,
+                                      color: AppColors.skyGlow,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  const Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'D01–D10 Analiz',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.sky,
+                                            letterSpacing: 0.5,
+                                          ),
+                                        ),
+                                        SizedBox(height: 2),
+                                        Text(
+                                          'Video Analizi',
+                                          style: TextStyle(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.ink,
+                                            letterSpacing: -0.35,
+                                          ),
+                                        ),
+                                        SizedBox(height: 2),
+                                        Text(
+                                          'Gözlem videosunu yükleyin ve otomatik analiz edin.',
+                                          style: TextStyle(
+                                            fontSize: 12.2,
+                                            color: AppColors.inkMuted,
+                                            height: 1.38,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: const BoxDecoration(
+                                      color: AppColors.sapphireDeep,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.arrow_forward_rounded,
+                                      size: 18,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // 2 SÜTUNLU KLİNİK ENSTRÜMAN BENTO IZGARASI
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(18),
+                                  boxShadow: AppShadows.card,
+                                ),
+                                child: TactileScaleTap(
+                                  borderRadius: BorderRadius.circular(18),
+                                  onTap: () => _selectTab(2),
+                                  child: Ink(
+                                    decoration: BoxDecoration(
+                                      color: AppColors.surface,
+                                      borderRadius: BorderRadius.circular(18),
+                                      border: Border.all(color: AppColors.border),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(14),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  color: AppColors.skySoft,
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                                child: const Icon(
+                                                  Icons.movie_creation_outlined,
+                                                  size: 18,
+                                                  color: AppColors.sky,
+                                                ),
+                                              ),
+                                              const Flexible(
+                                                child: Text(
+                                                  '45–180s',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: AppColors.inkMuted,
+                                                    fontFeatures: [
+                                                      FontFeature.tabularFigures(),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 12),
+                                          const Text(
+                                            'Simülasyon ve Eğitim Stüdyosu',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: AppColors.ink,
+                                              height: 1.25,
+                                              letterSpacing: -0.25,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          const Text(
+                                            'Gözlem senaryosu ve sentetik video üretin.',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: AppColors.inkMuted,
+                                              height: 1.35,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(18),
+                                  boxShadow: AppShadows.card,
+                                ),
+                                child: TactileScaleTap(
+                                  borderRadius: BorderRadius.circular(18),
+                                  onTap: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) =>
+                                            const InstitutionsScreen(),
+                                      ),
+                                    );
+                                  },
+                                  child: Ink(
+                                    decoration: BoxDecoration(
+                                      color: AppColors.surface,
+                                      borderRadius: BorderRadius.circular(18),
+                                      border: Border.all(color: AppColors.border),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(14),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  color: AppColors.emeraldSoft,
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                                child: const Icon(
+                                                  Icons.local_hospital_outlined,
+                                                  size: 18,
+                                                  color: AppColors.emerald,
+                                                ),
+                                              ),
+                                              const Flexible(
+                                                child: Text(
+                                                  '81 İL',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: AppColors.inkMuted,
+                                                    fontFeatures: [
+                                                      FontFeature.tabularFigures(),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 12),
+                                          const Text(
+                                            'Sağlık Kurumları',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: AppColors.ink,
+                                              height: 1.25,
+                                              letterSpacing: -0.25,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          const Text(
+                                            'MHRS, Alo 182 ve harita rehberi.',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: AppColors.inkMuted,
+                                              height: 1.35,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  'Erken Gelişim Gözlem & Eğitim',
-                  style: AppTheme.display(
-                    fontSize: 28,
-                    color: AppColors.ink,
-                    fontWeight: FontWeight.w600,
-                    height: 1.12,
-                    letterSpacing: -0.55,
+                const SizedBox(height: 24),
+
+                // DAVRANIŞ KATALOĞU (D01–D10) — YAPILANDIRILMIŞ KLİNİK REFERANS DİZİNİ
+                EditorialReveal(
+                  animation: _entranceController,
+                  interval: const Interval(0.32, 1.0, curve: AppMotion.arrive),
+                  offsetY: 16,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const AppSectionHeader(
+                        title: 'Davranış Kataloğu (D01–D10)',
+                        subtitle: '12–36 ay erken sosyal iletişim referans kartları.',
+                        badge: AppStatusBadge(
+                          label: '10 MODÜL',
+                          background: AppColors.skySoft,
+                          foreground: AppColors.sky,
+                        ),
+                      ),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: AppColors.border),
+                          boxShadow: AppShadows.card,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: Column(
+                            children: [
+                              for (var i = 0; i < BehaviorCards.all.length; i++) ...[
+                                if (i > 0)
+                                  const Divider(height: 1, indent: 68, endIndent: 16),
+                                _buildCatalogRow(
+                                  context,
+                                  BehaviorCards.all[i],
+                                  hasVideo: videoReadyCards
+                                      .contains(BehaviorCards.all[i].id),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                const Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                const SizedBox(height: 20),
+
+                // SAĞLIK KURUMLARI REHBERİ
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 52),
+                    backgroundColor: AppColors.surface,
+                    side: const BorderSide(color: AppColors.borderStrong),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const InstitutionsScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(
+                    Icons.local_hospital_outlined,
+                    color: AppColors.sapphireDeep,
+                    size: 19,
+                  ),
+                  label: const Text(
+                    'Kurum bilgileri',
+                    style: TextStyle(
+                      color: AppColors.ink,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // SAKİN ETİK SORUMLULUK NOTU
+                const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'D01–D10 Otonom Analiz',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.inkSecondary,
+                    Padding(
+                      padding: EdgeInsets.only(top: 1.5),
+                      child: Icon(
+                        Icons.shield_outlined,
+                        size: 15,
+                        color: AppColors.inkMuted,
                       ),
                     ),
-                    Text('·', style: TextStyle(color: AppColors.inkMuted)),
-                    Text(
-                      'Sentetik gözlem videosu ve referans kartları',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.inkMuted,
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Bu platform tıbbi tanı koymaz; gelişimsel takip ve bilgilendirme amaçlıdır.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.inkMuted,
+                          height: 1.44,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 16),
-
-          // İMZA BİLEŞEN: 10 DÜĞÜMLÜ DALGA GİBİ YÜKSELEN D01–D10 SPEKTRUM ŞERİDİ
-          EditorialReveal(
-            animation: _entranceController,
-            interval: const Interval(0.08, 0.58, curve: AppMotion.arrive),
-            offsetY: 10,
-            child: DevelopmentalSpectrumStrip(
-              cards: BehaviorCards.all,
-              videoReadyIds: videoReadyCards,
-              onSelectCard: _openBehaviorCard,
-              entranceProgress: _entranceController,
-            ),
-          ),
-          const SizedBox(height: 22),
-
-          // BİRİNCİL & İKİNCİL ÇALIŞMA MODLARI (Koreografili giriş)
-          EditorialReveal(
-            animation: _entranceController,
-            interval: const Interval(0.18, 0.78, curve: AppMotion.arrive),
-            offsetY: 18,
-            child: Column(
-              children: [
-                TactileScaleTap(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () => _selectTab(1),
-                  child: Ink(
-                    decoration: BoxDecoration(
-                      color: AppColors.forestDeep,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'D01–D10 Analiz',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.amberGlow,
-                                    letterSpacing: 0.4,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                const Text(
-                                  'Video Analizi',
-                                  style: TextStyle(
-                                    fontSize: 18.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFFFAF8F4),
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Gözlem videosunu yükleyin ve otomatik analiz edin.',
-                                  style: TextStyle(
-                                    fontSize: 12.8,
-                                    color: const Color(0xFFFAF8F4).withValues(alpha: 0.78),
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFFAF8F4),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 20,
-                              color: AppColors.forestDeep,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TactileScaleTap(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => _selectTab(2),
-                  child: Ink(
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Eğitim & Üretim',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.amber,
-                                    letterSpacing: 0.3,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                const Text(
-                                  'Simülasyon ve Eğitim Stüdyosu',
-                                  style: TextStyle(
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.ink,
-                                    letterSpacing: -0.25,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                const Text(
-                                  'Gözlem senaryosu ve sentetik video üretin.',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: AppColors.inkMuted,
-                                    height: 1.38,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 19,
-                            color: AppColors.inkSecondary,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 30),
-
-          // DAVRANIŞ KATALOĞU (D01–D10) — YALIN İSVİÇRE-EDİTORYAL İNDEKS
-          EditorialReveal(
-            animation: _entranceController,
-            interval: const Interval(0.32, 1.0, curve: AppMotion.arrive),
-            offsetY: 16,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const AppSectionHeader(
-                  title: 'Davranış Kataloğu (D01–D10)',
-                  subtitle: '12–36 ay erken sosyal iletişim referans kartları.',
-                ),
-                Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < BehaviorCards.all.length; i++) ...[
-                          if (i > 0)
-                            const Divider(height: 1, indent: 64, endIndent: 16),
-                          _buildCatalogRow(
-                            context,
-                            BehaviorCards.all[i],
-                            hasVideo:
-                                videoReadyCards.contains(BehaviorCards.all[i].id),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 22),
-
-          // SAĞLIK KURUMLARI REHBERİ
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 52),
-              backgroundColor: AppColors.surface,
-              side: const BorderSide(color: AppColors.borderStrong),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-            onPressed: () {
-              HapticFeedback.lightImpact();
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const InstitutionsScreen(),
-                ),
-              );
-            },
-            icon: const Icon(
-              Icons.local_hospital_outlined,
-              color: AppColors.forestDeep,
-              size: 19,
-            ),
-            label: const Text(
-              'Kurum bilgileri',
-              style: TextStyle(
-                color: AppColors.ink,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // SAKİN ETİK SORUMLULUK NOTU (Kutu/uyarı kalabalığı olmadan alt dipnot)
-          const Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: EdgeInsets.only(top: 1.5),
-                child: Icon(
-                  Icons.shield_outlined,
-                  size: 15,
-                  color: AppColors.inkMuted,
-                ),
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Bu platform tıbbi tanı koymaz; gelişimsel takip ve bilgilendirme amaçlıdır.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.inkMuted,
-                    height: 1.44,
-                  ),
-                ),
-              ),
-            ],
           ),
         ],
       ),
@@ -658,24 +888,35 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       dense: !hasVideo,
       key: ValueKey('behavior-card:${card.id}'),
       contentPadding: EdgeInsets.symmetric(
-        horizontal: 16,
+        horizontal: 14,
         vertical: hasVideo ? 6 : 3,
       ),
       leading: Hero(
         tag: 'behavior-id-${card.id}',
         child: Material(
           color: Colors.transparent,
-          child: SizedBox(
-            width: 36,
+          child: Container(
+            width: 42,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: hasVideo ? AppColors.skySoft : AppColors.surfaceMuted,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: hasVideo
+                    ? AppColors.sky.withValues(alpha: 0.25)
+                    : AppColors.border,
+              ),
+            ),
             child: Text(
               card.id,
               style: TextStyle(
-                fontFamily: AppTheme.displayFont,
-                fontWeight: FontWeight.w600,
+                fontFamily: AppTheme.fontFamily,
+                fontWeight: FontWeight.w800,
                 fontFeatures: const [FontFeature.tabularFigures()],
-                color: hasVideo ? AppColors.forestDeep : AppColors.inkMuted,
-                fontSize: 15,
-                letterSpacing: -0.2,
+                color: hasVideo ? AppColors.sapphireDeep : AppColors.inkSecondary,
+                fontSize: 12,
+                letterSpacing: 0.2,
               ),
             ),
           ),
@@ -685,30 +926,30 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         card.title,
         style: TextStyle(
           fontWeight: hasVideo ? FontWeight.w700 : FontWeight.w600,
-          fontSize: 13.8,
+          fontSize: 13.5,
           color: AppColors.ink,
           letterSpacing: -0.15,
         ),
       ),
       subtitle: hasVideo
-          ? const Padding(
-              padding: EdgeInsets.only(top: 2),
+          ? Padding(
+              padding: const EdgeInsets.only(top: 2),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.circle,
                     size: 7,
                     color: AppColors.emerald,
                   ),
-                  SizedBox(width: 5),
+                  const SizedBox(width: 5),
                   Flexible(
                     child: Text(
-                      'Videolu örnek hazır',
+                      'Videolu örnek hazır · ${card.pilotWindowSeconds} sn',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
+                      style: const TextStyle(
+                        fontSize: 11.2,
                         fontWeight: FontWeight.w600,
                         color: AppColors.emerald,
                       ),
@@ -718,10 +959,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
             )
           : null,
-      trailing: const Icon(
-        Icons.chevron_right_rounded,
-        size: 18,
-        color: AppColors.inkMuted,
+      trailing: Container(
+        width: 26,
+        height: 26,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceSubtle,
+          shape: BoxShape.circle,
+          border: Border.all(color: AppColors.border),
+        ),
+        child: const Icon(
+          Icons.chevron_right_rounded,
+          size: 16,
+          color: AppColors.inkMuted,
+        ),
       ),
       onTap: () => _openBehaviorCard(card),
     );

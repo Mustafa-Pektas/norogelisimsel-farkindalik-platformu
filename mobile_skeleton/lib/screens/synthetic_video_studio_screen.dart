@@ -257,8 +257,6 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
             return Scaffold(
               appBar: AppBar(
                 title: const Text('D01 videolu örnek'),
-                backgroundColor: const Color(0xFF0F172A),
-                foregroundColor: Colors.white,
               ),
               body: Center(
                 child: SingleChildScrollView(
@@ -555,11 +553,21 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         ),
-      ExpansionTile(title: const Text('Süre ve klip hedefleri'),
-        subtitle: const Text('Yalnız metin senaryo grafı için (video ekranı kendi süresini sorar).', style: TextStyle(fontSize: 11.5)),
-        maintainState: true, children: [
-        if (!_isLinearStructure) SwitchListTile(key: const ValueKey('scenario-production-goals'),
-          title: const Text('Süre hedefi belirt'), value: _productionGoals,
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 10),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: const Text('Süre ve klip hedefleri', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        subtitle: const Text('Yalnız metin senaryo grafı için (video ekranı kendi süresini sorar).', style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted)),
+        maintainState: true,
+        children: [
+        if (!_isLinearStructure) SwitchListTile(
+          key: const ValueKey('scenario-production-goals'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Süre hedefi belirt', style: TextStyle(fontSize: 14)),
+          value: _productionGoals,
           onChanged: _isGenerating ? null : (value) => setState(() { _productionGoals = value; _productionRequest = null; _productionError = null; })),
         if (_productionGoals || _isLinearStructure) ...[
           const Padding(
@@ -628,17 +636,34 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           const Text('Toplam süre bir hedeftir; klip başına üst sınır zorunludur. Sahne veya klip sayısı hedef süreyi garanti etmez. Planlanan yol süreleri sonuçta ayrı gösterilir; video süresi değildir.'),
         ],
       ]),
-      ExpansionTile(key: const ValueKey('scenario-request-rules'), title: const Text('Kaynak ve kullanım sınırları'), children: [
-        for (final card in BehaviorCards.all.where((card) => _selectedOntologies.contains(card.id)))
-          Text('${card.title} · Kart sürümü: ${card.cardVersion}'),
-        Text(
-          _showDeveloperTools
-              ? 'Ek yönerge kart kurallarını değiştirmez. Seçilebilir kartlar doğrulanmış analiz desteği değildir. '
-                'Eski gözlem profili ve Doktor/Video türü çevrimdışı şablona aittir. Anahtarsız gizli admin girişi yetkilendirme değildir.'
-              : 'Ek yönerge kart kurallarını değiştirmez. Bu araç gözlem senaryosu ve sentetik eğitim materyali üretir; '
-                'klinik tanı veya doğrulanmış analiz sonucu değildir.',
-        ),
-      ]),
+      ExpansionTile(
+        key: const ValueKey('scenario-request-rules'),
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 10),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: const Text('Kaynak ve kullanım sınırları', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        children: [
+          for (final card in BehaviorCards.all.where((card) => _selectedOntologies.contains(card.id)))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                '${card.title} · Kart sürümü: ${card.cardVersion}',
+                style: const TextStyle(fontSize: 12.5, color: AppColors.inkSecondary, height: 1.4),
+              ),
+            ),
+          const SizedBox(height: 4),
+          Text(
+            _showDeveloperTools
+                ? 'Ek yönerge kart kurallarını değiştirmez. Seçilebilir kartlar doğrulanmış analiz desteği değildir. '
+                  'Eski gözlem profili ve Doktor/Video türü çevrimdışı şablona aittir. Anahtarsız gizli admin girişi yetkilendirme değildir.'
+                : 'Ek yönerge kart kurallarını değiştirmez. Bu araç gözlem senaryosu ve sentetik eğitim materyali üretir; '
+                  'klinik tanı veya doğrulanmış analiz sonucu değildir.',
+            style: const TextStyle(fontSize: 12.5, color: AppColors.inkMuted, height: 1.45),
+          ),
+        ],
+      ),
       if (_showDeveloperTools) ...[
         const SizedBox(height: 6),
         OutlinedButton(key: const ValueKey('scenario-request-validate'),
@@ -1116,6 +1141,10 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
     final screen = Scaffold(
       backgroundColor: AppColors.canvas,
       appBar: AppBar(
+        backgroundColor: AppColors.sapphireDeep,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: Colors.white,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
         toolbarHeight: MediaQuery.textScalerOf(context).scale(14.5) > 20 ? 160 : kToolbarHeight,
         title: GestureDetector(
           key: const ValueKey('studio-admin-title'),
@@ -1129,6 +1158,13 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                   _selectedEngine == 'server' ? 'Simülasyon ve Eğitim' : _scenarioType == 'doctor'
                       ? 'Doktor Klinik Protokolü'
                       : 'Sentetik Video Stüdyosu',
+                  style: const TextStyle(
+                    fontFamily: AppTheme.fontFamily,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                    color: Color(0xFFF8FAFC),
+                    letterSpacing: -0.25,
+                  ),
                 ),
               if (_isAdminMode) ...[
                 const SizedBox(height: 4),
@@ -1152,12 +1188,14 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
             iconKey: const ValueKey('studio-appbar-video-archive'),
             tooltip: 'Üretilen Videolarım',
             icon: Icons.video_library_outlined,
+            onDark: true,
             onPressed: _openVideoArchive,
           ),
           AppCircleIconButton(
             iconKey: const ValueKey('studio-appbar-server-settings'),
             tooltip: 'Sunucu Bağlantı Ayarları',
             icon: Icons.dns_outlined,
+            onDark: true,
             onPressed: () async {
               final saved = await ServerSettingsDialog.show(
                 context,
@@ -1170,7 +1208,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               setState(() {});
             },
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           if (_showDeveloperTools && _selectedEngine == 'server')
             IconButton(icon: const Icon(Icons.copy_all_outlined, size: 20), tooltip: 'Sunucu ham cevabını kopyala',
               onPressed: _normalResult == null ? null : () => _copyToClipboard(_normalResult!.rawResponse, 'Tam ham cevap kopyalandı.'))
@@ -1222,13 +1260,13 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // HIZLI GEZİNME ŞERİDİ (GÖMÜLÜ KUMTAŞI KAPSÜL)
+            // HIZLI GEZİNME ŞERİDİ (GÖMÜLÜ KUMTAŞI KAPSÜL — SADE EŞİT AĞIRLIK)
             Container(
               margin: const EdgeInsets.only(bottom: 18),
-              padding: const EdgeInsets.all(5),
+              padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
                 color: AppColors.surfaceMuted,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(14),
               ),
               child: Wrap(
                 spacing: 6,
@@ -1237,14 +1275,14 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                   OutlinedButton.icon(
                     key: const ValueKey('studio-jump-ready'),
                     style: OutlinedButton.styleFrom(
-                      backgroundColor: AppColors.forestDeep,
-                      foregroundColor: const Color(0xFFFAF7F0),
-                      side: BorderSide.none,
+                      backgroundColor: AppColors.surface,
+                      foregroundColor: AppColors.ink,
+                      side: const BorderSide(color: AppColors.border),
                       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                       visualDensity: VisualDensity.compact,
                     ),
-                    icon: const Icon(Icons.play_circle_outline_rounded, size: 16, color: AppColors.amberGlow),
+                    icon: const Icon(Icons.play_circle_outline_rounded, size: 16, color: AppColors.forestDeep),
                     label: const Text('Hazır Videolar'),
                     onPressed: () => _scrollToSection(_readyVideosSectionKey),
                   ),
@@ -1256,7 +1294,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                         foregroundColor: AppColors.ink,
                         side: const BorderSide(color: AppColors.border),
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                         visualDensity: VisualDensity.compact,
                       ),
                       icon: const Icon(Icons.movie_creation_outlined, size: 16),
@@ -1270,10 +1308,10 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                       foregroundColor: AppColors.ink,
                       side: const BorderSide(color: AppColors.border),
                       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                       visualDensity: VisualDensity.compact,
                     ),
-                    icon: const Icon(Icons.tune_rounded, size: 16, color: AppColors.amber),
+                    icon: const Icon(Icons.tune_rounded, size: 16, color: AppColors.sky),
                     label: const Text('Senaryo Stüdyosu'),
                     onPressed: () => _scrollToSection(_studioBuilderSectionKey),
                   ),
@@ -1338,7 +1376,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               padding: const EdgeInsets.only(bottom: 12),
               child: Container(
                 decoration: BoxDecoration(
-                  color: AppColors.forestDeep,
+                  gradient: AppColors.focalSurfaceGradient,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 clipBehavior: Clip.antiAlias,
@@ -1365,7 +1403,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 15.5,
-                            color: Color(0xFFFAF8F4),
+                            color: Color(0xFFF8FBFA),
                             letterSpacing: -0.25,
                           ),
                         ),
@@ -1375,14 +1413,14 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
                         'Senaryoyu seçin; videolar kategoriye göre eşlensin. Dalı seçerek sonuna kadar oynatın.',
-                        style: TextStyle(fontSize: 12.2, color: const Color(0xFFFAF8F4).withValues(alpha: 0.78), height: 1.4),
+                        style: TextStyle(fontSize: 12.2, color: const Color(0xFFF8FBFA).withValues(alpha: 0.78), height: 1.4),
                       ),
                     ),
                     trailing: Container(
                       width: 38,
                       height: 38,
                       decoration: const BoxDecoration(
-                        color: Color(0xFFFAF8F4),
+                        color: Color(0xFFF8FBFA),
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(Icons.play_arrow_rounded, color: AppColors.forestDeep, size: 22),

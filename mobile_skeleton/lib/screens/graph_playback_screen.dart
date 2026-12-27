@@ -8,6 +8,8 @@ import '../models/scenario_clip_plan.dart';
 import '../models/scenario_graph.dart';
 import '../services/clip_video_store.dart';
 import '../services/graph_playback_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_ui_kit.dart';
 
 class _NativeClipPlayer extends GraphClipPlayer {
   _NativeClipPlayer(File file) : _controller = VideoPlayerController.file(
@@ -175,79 +177,141 @@ class _GraphPlaybackScreenState extends State<GraphPlaybackScreen>
         }
       },
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.canvas,
         appBar: AppBar(
           title: Text(widget.title),
-          backgroundColor: const Color(0xFF142540),
-          foregroundColor: Colors.white,
         ),
         body: SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(widget.notice),
-                const SizedBox(height: 12),
-                if (widget.showTechnicalDetails) Text(scene.title ?? scene.id,
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                Text(widget.showTechnicalDetails
-                    ? 'Sahne: ${_flow.sceneId} · Klip: ${_flow.clip.id}'
-                    : scene.title ?? scene.id,
-                    key: const ValueKey('graph-playback-current')),
-                const SizedBox(height: 12),
-                if (phase == GraphPlaybackPhase.loading) ...[
-                  const Center(child: CircularProgressIndicator()),
-                  const Text('Video yükleniyor…'),
-                ],
-                if ((playing || phase == GraphPlaybackPhase.paused) && _flow.player != null)
-                  _flow.player!.buildView(),
-                if (phase == GraphPlaybackPhase.error)
-                  Text(_flow.error!, key: const ValueKey('graph-playback-error')),
-                if (phase == GraphPlaybackPhase.completed)
-                  const Text('Senaryo tamamlandı', key: ValueKey('graph-playback-completed')),
-                if (phase == GraphPlaybackPhase.choosing) ...[
-                  const Text('Bir devam seçin:'),
-                  for (var i = 0; i < _flow.choices.length; i++)
-                    _choice(i, _flow.choices[i]),
-                ],
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (phase == GraphPlaybackPhase.ready)
-                      FilledButton(
-                        key: const ValueKey('graph-playback-start'),
-                        onPressed: () => _flow.start(),
-                        child: const Text('Başlat'),
-                      ),
-                    if (playing || phase == GraphPlaybackPhase.paused)
-                      FilledButton.icon(
-                        key: const ValueKey('graph-playback-toggle'),
-                        onPressed: canControl ? () => _flow.togglePlayback() : null,
-                        icon: Icon(playing ? Icons.pause : Icons.play_arrow),
-                        label: Text(playing ? 'Duraklat' : 'Devam et'),
-                      ),
-                    if (_flow.canReplayCompletedPath)
-                      FilledButton.icon(
-                        key: const ValueKey('graph-playback-replay-path'),
-                        onPressed: () => _flow.replayCompletedPath(),
-                        icon: const Icon(Icons.replay),
-                        label: const Text('Seçtiğim yolu tekrar oynat'),
-                      ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('graph-playback-restart'),
-                      onPressed: phase == GraphPlaybackPhase.ready ||
-                          phase == GraphPlaybackPhase.loading || _flow.controlsBusy
-                          ? null : () => _flow.restart(),
-                      icon: const Icon(Icons.replay),
-                      label: const Text('Yeniden seçimle baştan başlat'),
-                    ),
-                  ],
+                AppNoticeBanner(
+                  icon: Icons.info_outline_rounded,
+                  text: widget.notice,
                 ),
-                if (phase == GraphPlaybackPhase.completed)
-                  const Text('Aynı klipler sırayla yeniden oynatılır; yol yalnız bu ekran oturumunda tutulur.'),
+                const SizedBox(height: 14),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (widget.showTechnicalDetails) ...[
+                          Text(
+                            scene.title ?? scene.id,
+                            style: AppTheme.display(
+                              fontSize: 19,
+                              color: AppColors.ink,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.25,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                        ],
+                        Text(
+                          widget.showTechnicalDetails
+                              ? 'Sahne: ${_flow.sceneId} · Klip: ${_flow.clip.id}'
+                              : scene.title ?? scene.id,
+                          key: const ValueKey('graph-playback-current'),
+                          style: widget.showTechnicalDetails
+                              ? const TextStyle(fontSize: 12.5, color: AppColors.inkMuted)
+                              : AppTheme.display(
+                                  fontSize: 19,
+                                  color: AppColors.ink,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: -0.25,
+                                ),
+                        ),
+                        const SizedBox(height: 14),
+                        if (phase == GraphPlaybackPhase.loading) ...[
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 16),
+                            child: Column(
+                              children: [
+                                CircularProgressIndicator(),
+                                SizedBox(height: 10),
+                                Text('Video yükleniyor…', style: TextStyle(fontSize: 13, color: AppColors.inkMuted)),
+                              ],
+                            ),
+                          ),
+                        ],
+                        if ((playing || phase == GraphPlaybackPhase.paused) && _flow.player != null)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: _flow.player!.buildView(),
+                          ),
+                        if (phase == GraphPlaybackPhase.error)
+                          Text(
+                            _flow.error!,
+                            key: const ValueKey('graph-playback-error'),
+                            style: const TextStyle(color: AppColors.rose, fontSize: 13),
+                          ),
+                        if (phase == GraphPlaybackPhase.completed)
+                          const AppNoticeBanner(
+                            key: ValueKey('graph-playback-completed'),
+                            icon: Icons.check_circle_outline_rounded,
+                            accentColor: AppColors.forestDeep,
+                            backgroundColor: AppColors.tealSoft,
+                            text: 'Senaryo tamamlandı',
+                          ),
+                        if (phase == GraphPlaybackPhase.choosing) ...[
+                          const Text(
+                            'Bir devam seçin:',
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
+                          ),
+                          const SizedBox(height: 10),
+                          for (var i = 0; i < _flow.choices.length; i++)
+                            _choice(i, _flow.choices[i]),
+                        ],
+                        const SizedBox(height: 14),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            if (phase == GraphPlaybackPhase.ready)
+                              FilledButton.icon(
+                                key: const ValueKey('graph-playback-start'),
+                                onPressed: () => _flow.start(),
+                                icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                                label: const Text('Başlat'),
+                              ),
+                            if (playing || phase == GraphPlaybackPhase.paused)
+                              FilledButton.icon(
+                                key: const ValueKey('graph-playback-toggle'),
+                                onPressed: canControl ? () => _flow.togglePlayback() : null,
+                                icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 18),
+                                label: Text(playing ? 'Duraklat' : 'Devam et'),
+                              ),
+                            if (_flow.canReplayCompletedPath)
+                              FilledButton.icon(
+                                key: const ValueKey('graph-playback-replay-path'),
+                                onPressed: () => _flow.replayCompletedPath(),
+                                icon: const Icon(Icons.replay_rounded, size: 18),
+                                label: const Text('Seçtiğim yolu tekrar oynat'),
+                              ),
+                            OutlinedButton.icon(
+                              key: const ValueKey('graph-playback-restart'),
+                              onPressed: phase == GraphPlaybackPhase.ready ||
+                                  phase == GraphPlaybackPhase.loading || _flow.controlsBusy
+                                  ? null : () => _flow.restart(),
+                              icon: const Icon(Icons.replay_rounded, size: 18),
+                              label: const Text('Yeniden seçimle baştan başlat'),
+                            ),
+                          ],
+                        ),
+                        if (phase == GraphPlaybackPhase.completed) ...[
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Aynı klipler sırayla yeniden oynatılır; yol yalnız bu ekran oturumunda tutulur.',
+                            style: TextStyle(fontSize: 12, color: AppColors.inkMuted, height: 1.4),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

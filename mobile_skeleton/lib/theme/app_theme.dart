@@ -2,53 +2,81 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../widgets/editorial_motion.dart';
 
-/// İsviçre-Editoryal Klinik Alan Defteri renk sistemi (impeccable.style craft-floor uyumlu):
-/// Sakin mat kâğıt zemini (#F7F5F0), tek otoriter derin orman aksiyon rengi (#163D2E),
-/// ölçülü pişmiş toprak vurgusu (#C05A2B) ve yüksek AA/AAA kontrastlı mürekkep tonları.
+/// Safir Klinik Hassasiyet (MedTech Pro) renk sistemi:
+/// Soğuk cerrahi beyaz zemin (#F3F6FA), derin safir-lacivert komuta başlıkları (#0B1F3A -> #16456E),
+/// elektrik buz mavisi telemetri vurgusu (#0284C7 / #38BDF8) ve saf beyaz yükseltilmiş klinik kartlar.
 abstract final class AppColors {
-  static const Color canvas = Color(0xFFF7F5F0);
+  static const Color canvas = Color(0xFFF3F6FA);
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceMuted = Color(0xFFEEEAE1);
-  static const Color surfaceSubtle = Color(0xFFFAF8F4);
+  static const Color surfaceMuted = Color(0xFFE9EFF6);
+  static const Color surfaceSubtle = Color(0xFFF8FAFC);
 
-  static const Color ink = Color(0xFF111C17);
-  static const Color inkSecondary = Color(0xFF3E4C45);
-  static const Color inkMuted = Color(0xFF5A6861); // >= 5.5:1 AA on #F7F5F0
+  static const Color ink = Color(0xFF0B192C);
+  static const Color inkSecondary = Color(0xFF334863);
+  static const Color inkMuted = Color(0xFF556982); // >= 5.4:1 AA on #F3F6FA
 
-  static const Color border = Color(0xFFE5E0D5);
-  static const Color borderStrong = Color(0xFFCDC6B7);
+  static const Color border = Color(0xFFDCE4EE);
+  static const Color borderStrong = Color(0xFFC0CEE0);
 
-  static const Color forestDeep = Color(0xFF163D2E);
-  static const Color forestMid = Color(0xFF1F513E);
-  static const Color primary = Color(0xFF163D2E);
-  static const Color primarySoft = Color(0xFFE7F0EC);
-  static const Color primaryInk = Color(0xFF102E22);
+  static const Color sapphireDeep = Color(0xFF0B1F3A);
+  static const Color sapphireMid = Color(0xFF13335C);
+  static const Color forestDeep = Color(0xFF0B1F3A);
+  static const Color forestMid = Color(0xFF13335C);
+  static const Color primary = Color(0xFF0B1F3A);
+  static const Color primarySoft = Color(0xFFE5F0FA);
+  static const Color primaryInk = Color(0xFF08172C);
 
-  static const Color teal = Color(0xFF1F5E53);
-  static const Color tealSoft = Color(0xFFE9F3F0);
+  static const Color sky = Color(0xFF0284C7);
+  static const Color skyGlow = Color(0xFF38BDF8);
+  static const Color skySoft = Color(0xFFE0F2FE);
 
-  static const Color emerald = Color(0xFF1B6A44);
-  static const Color emeraldSoft = Color(0xFFE9F5EE);
+  static const Color teal = Color(0xFF0284C7);
+  static const Color tealSoft = Color(0xFFE0F2FE);
 
-  static const Color amber = Color(0xFFB55327);
-  static const Color amberGlow = Color(0xFFE8A46C);
-  static const Color amberSoft = Color(0xFFFDF3EA);
-  static const Color amberBorder = Color(0xFFEBD2B9);
+  static const Color emerald = Color(0xFF059669);
+  static const Color emeraldSoft = Color(0xFFE6F7F0);
 
-  static const Color rose = Color(0xFFB23846);
-  static const Color roseSoft = Color(0xFFFDF0F1);
+  static const Color amber = Color(0xFFD97706);
+  static const Color amberGlow = Color(0xFF38BDF8);
+  static const Color amberSoft = Color(0xFFFFFBEB);
+  static const Color amberBorder = Color(0xFFFDE68A);
+
+  static const Color rose = Color(0xFFDC2626);
+  static const Color roseSoft = Color(0xFFFEF2F2);
+
+  /// Derin safir-lacivert komuta yüzeyleri için üstten alta kesintisiz mimari gradyan.
+  static const LinearGradient focalSurfaceGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    stops: [0.0, 0.52, 1.0],
+    colors: [Color(0xFF0B1F3A), Color(0xFF112F54), Color(0xFF174973)],
+  );
 }
 
 abstract final class AppShadows {
-  /// Yalnız gerçek yüzer öğeler için fısıltı gölge (yüzer alt çubuk ve sinematik video).
-  static List<BoxShadow> get floating => [
+  /// Yükseltilmiş saf beyaz klinik enstrüman kartları için kontrollü safir derinlik.
+  static List<BoxShadow> get card => [
     BoxShadow(
-      color: AppColors.ink.withValues(alpha: 0.08),
-      blurRadius: 24,
-      offset: const Offset(0, 8),
+      color: AppColors.sapphireDeep.withValues(alpha: 0.055),
+      blurRadius: 18,
+      offset: const Offset(0, 6),
     ),
     BoxShadow(
-      color: AppColors.ink.withValues(alpha: 0.03),
+      color: AppColors.sapphireDeep.withValues(alpha: 0.025),
+      blurRadius: 4,
+      offset: const Offset(0, 1),
+    ),
+  ];
+
+  /// Yüzer alt çubuk ve odak eylem kartı için belirgin katman derinliği.
+  static List<BoxShadow> get floating => [
+    BoxShadow(
+      color: AppColors.sapphireDeep.withValues(alpha: 0.11),
+      blurRadius: 26,
+      offset: const Offset(0, 10),
+    ),
+    BoxShadow(
+      color: AppColors.sapphireDeep.withValues(alpha: 0.04),
       blurRadius: 6,
       offset: const Offset(0, 2),
     ),
@@ -56,7 +84,7 @@ abstract final class AppShadows {
 
   static List<BoxShadow> get media => [
     BoxShadow(
-      color: AppColors.ink.withValues(alpha: 0.14),
+      color: AppColors.sapphireDeep.withValues(alpha: 0.16),
       blurRadius: 22,
       offset: const Offset(0, 10),
     ),
@@ -65,18 +93,18 @@ abstract final class AppShadows {
 
 abstract final class AppTheme {
   static const String fontFamily = 'PlusJakartaSans';
-  static const String displayFont = 'EditorialSerif';
+  static const String displayFont = 'PlusJakartaSans';
 
   static TextStyle display({
     double fontSize = 24,
     Color color = AppColors.ink,
-    FontWeight fontWeight = FontWeight.w600,
-    double height = 1.16,
+    FontWeight fontWeight = FontWeight.w700,
+    double height = 1.18,
     double letterSpacing = -0.45,
   }) => TextStyle(
     fontFamily: displayFont,
     fontSize: fontSize,
-    fontWeight: fontWeight,
+    fontWeight: fontWeight == FontWeight.w600 ? FontWeight.w700 : fontWeight,
     color: color,
     height: height,
     letterSpacing: letterSpacing,
@@ -96,7 +124,7 @@ abstract final class AppTheme {
       surface: AppColors.surface,
       brightness: Brightness.light,
     ).copyWith(
-      onPrimary: const Color(0xFFFAF8F4),
+      onPrimary: const Color(0xFFF8FBFA),
       primaryContainer: AppColors.primarySoft,
       onPrimaryContainer: AppColors.primaryInk,
       secondaryContainer: AppColors.tealSoft,
@@ -169,7 +197,7 @@ abstract final class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.forestDeep,
-          foregroundColor: const Color(0xFFFAF8F4),
+          foregroundColor: const Color(0xFFF8FBFA),
           minimumSize: const Size(0, 48),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13.5),
           shape: RoundedRectangleBorder(
@@ -187,7 +215,7 @@ abstract final class AppTheme {
         style: ElevatedButton.styleFrom(
           elevation: 0,
           backgroundColor: AppColors.forestDeep,
-          foregroundColor: const Color(0xFFFAF8F4),
+          foregroundColor: const Color(0xFFF8FBFA),
           minimumSize: const Size(0, 48),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13.5),
           shape: RoundedRectangleBorder(
@@ -273,7 +301,7 @@ abstract final class AppTheme {
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.selected)) {
-              return const Color(0xFFFAF8F4);
+              return const Color(0xFFF8FBFA);
             }
             return AppColors.inkSecondary;
           }),
@@ -298,7 +326,7 @@ abstract final class AppTheme {
         backgroundColor: AppColors.ink,
         contentTextStyle: const TextStyle(
           fontFamily: fontFamily,
-          color: Color(0xFFFAF8F4),
+          color: Color(0xFFF8FBFA),
           fontSize: 13,
           fontWeight: FontWeight.w500,
         ),

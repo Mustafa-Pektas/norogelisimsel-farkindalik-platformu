@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
@@ -1078,9 +1079,20 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     return Scaffold(
       backgroundColor: AppColors.canvas,
       appBar: AppBar(
-        toolbarHeight: 60,
+        backgroundColor: AppColors.sapphireDeep,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: Colors.white,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
+        toolbarHeight: 56,
         title: Text(
           widget.experimentalD01 ? 'D01 pilot' : 'Video Analizi',
+          style: const TextStyle(
+            fontFamily: AppTheme.fontFamily,
+            fontWeight: FontWeight.w700,
+            fontSize: 16,
+            color: Color(0xFFF8FAFC),
+            letterSpacing: -0.25,
+          ),
         ),
         actions: [
           if (!widget.experimentalD01) ...[
@@ -1088,6 +1100,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
               iconKey: const ValueKey('video-analysis-server-settings'),
               tooltip: 'Sunucu Bağlantı Ayarları',
               icon: Icons.dns_outlined,
+              onDark: true,
               onPressed: _showServerSettingsDialog,
             ),
             const SizedBox(width: 10),
@@ -1096,17 +1109,74 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       ),
       body: SingleChildScrollView(
         controller: _scrollController,
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.zero,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (!widget.experimentalD01) ...[
-              const AppSectionHeader(
-                title: 'Otonom Davranış Analizi',
-                subtitle:
-                    'Gözlem videosu seçin (en fazla 10 dk). Sistem çocuğu ve davranış anlarını otomatik tarar; Yeşil, Sarı veya Kırmızı farkındalık göstergesi üretir.',
+            if (!widget.experimentalD01)
+              Container(
+                width: double.infinity,
+                clipBehavior: Clip.antiAlias,
+                decoration: const BoxDecoration(
+                  gradient: AppColors.focalSurfaceGradient,
+                  borderRadius: BorderRadius.only(
+                    bottomLeft: Radius.circular(24),
+                    bottomRight: Radius.circular(24),
+                  ),
+                ),
+                child: CustomPaint(
+                  painter: const SapphireGridBackdrop(gridOpacity: 0.055),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Otonom Davranış Analizi',
+                          style: AppTheme.display(
+                            fontSize: 21,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          'Gözlem videosu seçin (en fazla 10 dk). Sistem çocuğu ve davranış anlarını otomatik tarar; Yeşil, Sarı veya Kırmızı farkındalık göstergesi üretir.',
+                          style: TextStyle(
+                            fontSize: 12.2,
+                            color: Colors.white.withValues(alpha: 0.78),
+                            height: 1.44,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            AppHeroChip(
+                              icon: Icons.person_search_outlined,
+                              label: 'Kişi Takibi',
+                            ),
+                            AppHeroChip(
+                              icon: Icons.graphic_eq_rounded,
+                              label: 'Türkçe Ses',
+                            ),
+                            AppHeroChip(
+                              icon: Icons.visibility_outlined,
+                              label: '3B Bakış',
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
 
             if (!_isCustomVideo && !widget.experimentalD01)
               const Padding(
@@ -1202,8 +1272,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                               ),
                       ),
 
-                      // ÜST-SOL YÜZEN DURUM ETİKETİ
-                      if (!widget.experimentalD01)
+                      // ÜST-SOL YÜZEN DURUM ETİKETİ (Yalnız aktif kayıt / işaretli analiz için — tekrar yok)
+                      if (!widget.experimentalD01 &&
+                          (_isCustomVideo || _showAnnotatedVideo))
                         Positioned(
                           top: 10,
                           left: 10,
@@ -1214,10 +1285,10 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                                 vertical: 5,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.forestDeep.withValues(alpha: 0.72),
+                                color: AppColors.forestDeep.withValues(alpha: 0.78),
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.18),
+                                  color: Colors.white.withValues(alpha: 0.16),
                                 ),
                               ),
                               child: Row(
@@ -1230,20 +1301,16 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                                       shape: BoxShape.circle,
                                       color: _showAnnotatedVideo
                                           ? const Color(0xFF4ADE80)
-                                          : _isCustomVideo
-                                          ? AppColors.amberGlow
-                                          : const Color(0xFFCBD5E1),
+                                          : AppColors.amberGlow,
                                     ),
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
                                     _showAnnotatedVideo
                                         ? 'İşaretli Analiz'
-                                        : _isCustomVideo
-                                        ? 'Seçili Kayıt'
-                                        : 'Örnek Önizleme',
+                                        : 'Seçili Kayıt',
                                     style: const TextStyle(
-                                      color: Color(0xFFFAF7F0),
+                                      color: Color(0xFFF8FBFA),
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -1321,7 +1388,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _isCustomVideo
                           ? AppColors.ink
-                          : const Color(0xFFFAF8F4),
+                          : const Color(0xFFF8FBFA),
                       backgroundColor: _isCustomVideo
                           ? AppColors.surface
                           : AppColors.forestDeep,
@@ -1341,7 +1408,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                       size: 18,
                       color: _isCustomVideo
                           ? AppColors.forestDeep
-                          : const Color(0xFFFAF8F4),
+                          : const Color(0xFFF8FBFA),
                     ),
                     label: Text(
                       _isCustomVideo ? 'Video Değiştir' : 'Video seç',
@@ -1550,10 +1617,15 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.forestDeep,
-                  foregroundColor: const Color(0xFFFAF7F0),
+                  foregroundColor: const Color(0xFFF8FBFA),
+                  disabledBackgroundColor: AppColors.surfaceSubtle,
+                  disabledForegroundColor: AppColors.inkMuted,
                   minimumSize: const Size(double.infinity, 52),
+                  side: (!_isCustomVideo || _customVideoFile == null)
+                      ? const BorderSide(color: AppColors.border)
+                      : BorderSide.none,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   elevation: 0,
                 ),
@@ -1649,27 +1721,43 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
 
               // BOŞ ALANI ANLAMLI KILAN 3 ADIMLI OTONOM ANALİZ ÖZETİ (SONUÇ ÖNCESİ)
               if (!hasServerResult && !_isAnalyzing) ...[
-                const SizedBox(height: 8),
-                const Divider(height: 1),
-                const SizedBox(height: 14),
-                const _AnalysisPipelineStep(
-                  step: '01',
-                  title: 'Sahne ve kişi takibi',
-                  detail: 'Çocuk ve yetişkin yüzleri elle işaretleme olmadan ayrıştırılır.',
+                const SizedBox(height: 6),
+                ClinicalEntryMotion(
+                  offsetY: 12,
+                  duration: const Duration(milliseconds: 380),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.border),
+                      boxShadow: AppShadows.card,
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _AnalysisPipelineStep(
+                          step: '01',
+                          title: 'Sahne ve kişi takibi',
+                          detail: 'Çocuk ve yetişkin yüzleri elle işaretleme olmadan ayrıştırılır.',
+                        ),
+                        Divider(height: 20),
+                        _AnalysisPipelineStep(
+                          step: '02',
+                          title: 'Seslenme ve bakış doğrulaması',
+                          detail: 'Türkçe çağrılar, baş yönelimi ve hedef bakış çizgisi ölçülür.',
+                        ),
+                        Divider(height: 20),
+                        _AnalysisPipelineStep(
+                          step: '03',
+                          title: 'Kanıtlı farkındalık özeti',
+                          detail: 'Her D01–D10 bulgusu zaman damgası ve işaretli video ile sunulur.',
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 10),
-                const _AnalysisPipelineStep(
-                  step: '02',
-                  title: 'Seslenme ve bakış doğrulaması',
-                  detail: 'Türkçe çağrılar, baş yönelimi ve hedef bakış çizgisi ölçülür.',
-                ),
-                const SizedBox(height: 10),
-                const _AnalysisPipelineStep(
-                  step: '03',
-                  title: 'Kanıtlı farkındalık özeti',
-                  detail: 'Her D01–D10 bulgusu zaman damgası ve işaretli video ile sunulur.',
-                ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
               ],
 
               // YETKİLİ MERKEZLER BUTONU
@@ -1741,6 +1829,9 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 ),
               ],
             ],
+          ],
+              ),
+            ),
           ],
         ),
       ),
@@ -2156,20 +2247,26 @@ class _AnalysisPipelineStep extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 28,
+        Container(
+          width: 30,
+          height: 26,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.skySoft,
+            borderRadius: BorderRadius.circular(7),
+          ),
           child: Text(
             step,
-            style: TextStyle(
-              fontFamily: AppTheme.displayFont,
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: AppColors.amber,
+            style: const TextStyle(
+              fontFamily: AppTheme.fontFamily,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              fontFeatures: [FontFeature.tabularFigures()],
+              color: AppColors.sky,
             ),
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

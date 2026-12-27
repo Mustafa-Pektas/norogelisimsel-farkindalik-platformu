@@ -14,7 +14,7 @@ abstract final class AppMotion {
   static const Duration focal = Duration(milliseconds: 620);
 }
 
-/// Tüm ekran geçişleri için yumuşak paylaşımlı dikey kayma + saydamlık geçişi.
+/// Tüm ekran geçişleri için akıcı paylaşımlı eksen (hafif yatay kayma + derinlik ölçeği + saydamlık).
 /// Sistemde "Animasyonları kaldır" açıksa anında sade geçişe döner.
 class EditorialPageTransitionsBuilder extends PageTransitionsBuilder {
   const EditorialPageTransitionsBuilder();
@@ -30,21 +30,84 @@ class EditorialPageTransitionsBuilder extends PageTransitionsBuilder {
     if (MediaQuery.disableAnimationsOf(context)) {
       return child;
     }
-    final curved = CurvedAnimation(
+    final primary = CurvedAnimation(
       parent: animation,
       curve: AppMotion.arrive,
       reverseCurve: AppMotion.exit,
     );
-    final offsetTween = Tween<Offset>(
-      begin: const Offset(0, 0.035),
-      end: Offset.zero,
+    final secondary = CurvedAnimation(
+      parent: secondaryAnimation,
+      curve: AppMotion.arrive,
+      reverseCurve: AppMotion.exit,
     );
-    return FadeTransition(
-      opacity: curved,
-      child: SlideTransition(
-        position: offsetTween.animate(curved),
-        child: child,
+
+    final incomingSlide = Tween<Offset>(
+      begin: const Offset(0.055, 0),
+      end: Offset.zero,
+    ).animate(primary);
+    final incomingScale = Tween<double>(begin: 0.985, end: 1.0).animate(primary);
+    final outgoingSlide = Tween<Offset>(
+      begin: Offset.zero,
+      end: const Offset(-0.025, 0),
+    ).animate(secondary);
+    final outgoingScale = Tween<double>(begin: 1.0, end: 0.985).animate(secondary);
+
+    return SlideTransition(
+      position: outgoingSlide,
+      child: ScaleTransition(
+        scale: outgoingScale,
+        child: FadeTransition(
+          opacity: primary,
+          child: SlideTransition(
+            position: incomingSlide,
+            child: ScaleTransition(
+              scale: incomingScale,
+              child: child,
+            ),
+          ),
+        ),
       ),
+    );
+  }
+}
+
+/// Alt ekranlar (Detay, Kurumlar, Analiz akışı) için tek seferlik, test-dostu giriş koreografisi.
+class ClinicalEntryMotion extends StatelessWidget {
+  const ClinicalEntryMotion({
+    super.key,
+    required this.child,
+    this.duration = const Duration(milliseconds: 360),
+    this.offsetY = 12.0,
+    this.delayFraction = 0.0,
+  });
+
+  final Widget child;
+  final Duration duration;
+  final double offsetY;
+  final double delayFraction;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: duration,
+      curve: AppMotion.arrive,
+      child: child,
+      builder: (context, raw, inner) {
+        final t = delayFraction <= 0
+            ? raw
+            : ((raw - delayFraction) / (1.0 - delayFraction)).clamp(0.0, 1.0);
+        return Opacity(
+          opacity: t.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, offsetY * (1.0 - t)),
+            child: inner,
+          ),
+        );
+      },
     );
   }
 }
@@ -159,25 +222,25 @@ class _BrandLaunchRevealState extends State<BrandLaunchReveal>
             builder: (context, _) {
               final v = _controller.value;
 
-              // 1) Fildişi koruyucu kavisin çizilişi (0.04 -> 0.42)
+              // 1) Dış altın-adaçayı yörünge yaylarının çizilişi (0.04 -> 0.48)
               final arcT = AppMotion.arrive.transform(
-                ((v - 0.04) / 0.38).clamp(0.0, 1.0),
+                ((v - 0.04) / 0.44).clamp(0.0, 1.0),
               );
-              // 2) Toprak-kehribar filiz tohumunun açılışı (0.20 -> 0.52)
-              final sproutT = AppMotion.arrive.transform(
-                ((v - 0.20) / 0.32).clamp(0.0, 1.0),
+              // 2) Amblemin hafif nefes ölçeği + parlak ışık geçişi (0.0 -> 0.56)
+              final emblemT = AppMotion.arrive.transform(
+                (v / 0.42).clamp(0.0, 1.0),
               );
-              // 3) Dış organik halkanın yayılışı (0.14 -> 0.68)
+              // 3) Dış organik dalga halkası (0.12 -> 0.68)
               final rippleT = AppMotion.arrive.transform(
-                ((v - 0.14) / 0.54).clamp(0.0, 1.0),
+                ((v - 0.12) / 0.56).clamp(0.0, 1.0),
               );
-              // 4) "Nörogelişim" Spectral başlığının belirmesi (0.28 -> 0.58)
+              // 4) "Nörogelişim" Spectral başlığının belirmesi (0.24 -> 0.56)
               final textT = AppMotion.arrive.transform(
-                ((v - 0.28) / 0.30).clamp(0.0, 1.0),
+                ((v - 0.24) / 0.32).clamp(0.0, 1.0),
               );
-              // 5) Açılış katmanının yukarı zarifçe süzülerek Ana Panel'i açması (0.74 -> 1.00)
+              // 5) Açılış katmanının yukarı zarifçe süzülerek Ana Panel'i açması (0.76 -> 1.00)
               final exitT = AppMotion.exit.transform(
-                ((v - 0.74) / 0.26).clamp(0.0, 1.0),
+                ((v - 0.76) / 0.24).clamp(0.0, 1.0),
               );
 
               return IgnorePointer(
@@ -193,17 +256,54 @@ class _BrandLaunchRevealState extends State<BrandLaunchReveal>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             SizedBox(
-                              width: 148,
-                              height: 148,
-                              child: CustomPaint(
-                                painter: _BrandEmblemPainter(
-                                  arcProgress: arcT,
-                                  sproutProgress: sproutT,
-                                  rippleProgress: rippleT,
-                                ),
+                              width: 158,
+                              height: 158,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Positioned.fill(
+                                    child: CustomPaint(
+                                      painter: _BrandOrbitPainter(
+                                        arcProgress: arcT,
+                                        rippleProgress: rippleT,
+                                      ),
+                                    ),
+                                  ),
+                                  Transform.scale(
+                                    scale: 0.94 + 0.06 * emblemT,
+                                    child: Container(
+                                      width: 98,
+                                      height: 98,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: AppColors.forestDeep,
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: AppColors.forestDeep
+                                                .withValues(alpha: 0.18),
+                                            blurRadius: 24,
+                                            offset: const Offset(0, 10),
+                                          ),
+                                        ],
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: Image.asset(
+                                        'assets/branding/app_mark.png',
+                                        width: 98,
+                                        height: 98,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, _, _) => const Icon(
+                                          Icons.eco_rounded,
+                                          color: Color(0xFFF8FBFA),
+                                          size: 42,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 20),
                             Opacity(
                               opacity: textT,
                               child: Transform.translate(
@@ -213,7 +313,7 @@ class _BrandLaunchRevealState extends State<BrandLaunchReveal>
                                     Text(
                                       'Nörogelişim',
                                       style: AppTheme.display(
-                                        fontSize: 32,
+                                        fontSize: 33,
                                         color: AppColors.forestDeep,
                                         fontWeight: FontWeight.w600,
                                         letterSpacing: -0.55,
@@ -221,13 +321,13 @@ class _BrandLaunchRevealState extends State<BrandLaunchReveal>
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
-                                      '12–36 AY · D01–D10 GÖZLEM PLATFORMU',
+                                      '12–36 AY · D01–D10 KLİNİK GÖZLEM',
                                       style: TextStyle(
                                         fontFamily: AppTheme.fontFamily,
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w800,
                                         letterSpacing: 1.45,
-                                        color: AppColors.amber
+                                        color: AppColors.sky
                                             .withValues(alpha: 0.92),
                                       ),
                                     ),
@@ -250,91 +350,72 @@ class _BrandLaunchRevealState extends State<BrandLaunchReveal>
   }
 }
 
-class _BrandEmblemPainter extends CustomPainter {
-  const _BrandEmblemPainter({
+class _BrandOrbitPainter extends CustomPainter {
+  const _BrandOrbitPainter({
     required this.arcProgress,
-    required this.sproutProgress,
     required this.rippleProgress,
   });
 
   final double arcProgress;
-  final double sproutProgress;
   final double rippleProgress;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width * 0.5, size.height * 0.5);
-    final medallionRadius = size.width * 0.34;
+    final baseR = size.width * 0.36;
 
-    // 0. Dışarı yayılan zarif adaçayı organik dalga halkası
+    // 0. İnce hassas klinik koordinat kılavuz halkası
+    final reticlePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.85
+      ..color = AppColors.sapphireDeep.withValues(alpha: 0.11 * arcProgress);
+    canvas.drawCircle(center, baseR * 1.24, reticlePaint);
+
+    // 1. Dışarı genişleyen zarif safir-buz telemetri halkası
     if (rippleProgress > 0.01 && rippleProgress < 0.99) {
-      final r = medallionRadius * (1.05 + 0.42 * rippleProgress);
-      final ripplePaint = Paint()
+      final r = baseR * (1.04 + 0.40 * rippleProgress);
+      final ripple = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.4
-        ..color = AppColors.forestDeep
-            .withValues(alpha: 0.22 * (1.0 - rippleProgress));
-      canvas.drawCircle(center, r, ripplePaint);
+        ..color = AppColors.sky
+            .withValues(alpha: 0.28 * (1.0 - rippleProgress));
+      canvas.drawCircle(center, r, ripple);
     }
 
-    // 1. Derin botanik orman madalyon zemini (Android açılış logosuyla birebir devamlılık)
-    final discPaint = Paint()
-      ..style = PaintingStyle.fill
-      ..color = AppColors.forestDeep;
-    canvas.drawCircle(center, medallionRadius, discPaint);
-
-    // 2. Sıcak fildişi koruyucu kavis (çizilerek sarılır)
-    final arcRadius = medallionRadius * 0.62;
+    // 2. Birincil derin safir yörünge yayı
     if (arcProgress > 0.01) {
-      final arcPaint = Paint()
+      final primaryArc = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 8.2
+        ..strokeWidth = 2.2
         ..strokeCap = StrokeCap.round
-        ..color = const Color(0xFFFAF8F4);
-      final rect = Rect.fromCircle(center: center, radius: arcRadius);
-      const startAngle = -math.pi * 0.62;
-      final sweep = -math.pi * 1.24 * arcProgress;
-      canvas.drawArc(rect, startAngle, sweep, false, arcPaint);
-    }
+        ..color = AppColors.sapphireDeep.withValues(alpha: 0.45);
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: baseR * 1.07),
+        -math.pi * 0.72,
+        math.pi * 1.35 * arcProgress,
+        false,
+        primaryArc,
+      );
 
-    // 3. Sıcak toprak-kehribar filiz tohumu + yaprak
-    if (sproutProgress > 0.01) {
-      canvas.save();
-      final seedCenter = Offset(center.dx + 3, center.dy + 3);
-      canvas.translate(seedCenter.dx, seedCenter.dy);
-      final s = 0.45 + 0.55 * sproutProgress;
-      canvas.scale(s, s);
-
-      final seedPaint = Paint()
-        ..style = PaintingStyle.fill
-        ..color = AppColors.amberGlow.withValues(alpha: sproutProgress);
-      canvas.drawCircle(Offset.zero, 9.0, seedPaint);
-
-      final stemPaint = Paint()
+      // 3. Karşıt buz-mavisi klinik telemetri vurgu yayı
+      final accentArc = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.6
+        ..strokeWidth = 2.1
         ..strokeCap = StrokeCap.round
-        ..color = AppColors.amberGlow.withValues(alpha: sproutProgress);
-      final stem = Path()
-        ..moveTo(1.5, -7)
-        ..quadraticBezierTo(4, -15, 9.5, -19.5);
-      canvas.drawPath(stem, stemPaint);
-
-      final leaf = Path()
-        ..moveTo(4, -14)
-        ..quadraticBezierTo(14, -25, 18.5, -18.5)
-        ..quadraticBezierTo(15, -9.5, 4, -14)
-        ..close();
-      canvas.drawPath(leaf, seedPaint);
-
-      canvas.restore();
+        ..color = AppColors.sky.withValues(alpha: 0.86);
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: baseR * 1.16),
+        math.pi * 0.22,
+        -math.pi * 0.72 * arcProgress,
+        false,
+        accentArc,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _BrandEmblemPainter oldDelegate) =>
+  bool shouldRepaint(covariant _BrandOrbitPainter oldDelegate) =>
       oldDelegate.arcProgress != arcProgress ||
-      oldDelegate.sproutProgress != sproutProgress ||
       oldDelegate.rippleProgress != rippleProgress;
 }
 
@@ -467,7 +548,7 @@ class _ScanSweepPainter extends CustomPainter {
     final bar = Paint()
       ..shader = const LinearGradient(
         colors: [
-          Color(0x00163D2E),
+          Color(0x000B1F3A),
           AppColors.forestDeep,
           AppColors.amberGlow,
           Color(0x00E8A46C),
