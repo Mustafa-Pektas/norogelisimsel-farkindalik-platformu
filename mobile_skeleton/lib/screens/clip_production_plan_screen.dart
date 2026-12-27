@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/scenario_clip_plan.dart';
+import '../models/scenario_generation_request.dart';
 import '../models/reusable_video.dart';
 import '../models/scenario_graph.dart';
 import '../services/clip_video_store.dart';
@@ -425,7 +426,7 @@ class _ClipProductionPlanScreenState extends State<ClipProductionPlanScreen> {
           final data = snapshot.data!;
           if (widget.catalogScenario) return _catalogView(data);
           final durationTarget = _productionTarget(widget.sourceContext);
-          final clipLimit = _productionClipLimit(widget.sourceContext);
+          final clipLimit = _productionClipLimit(widget.sourceContext, data.plan);
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -797,13 +798,16 @@ int? _productionTarget(Map<String, dynamic>? sourceContext) {
   return target is int && target > 0 ? target : null;
 }
 
-int _productionClipLimit(Map<String, dynamic>? sourceContext) {
+int _productionClipLimit(Map<String, dynamic>? sourceContext, ScenarioClipPlan plan) {
+  final fallback = plan.profileMaxClipDurationS;
   final request = sourceContext?['request'];
-  if (request is! Map) return 8;
+  if (request is! Map) return fallback;
   final production = request['production'];
-  if (production is! Map) return 8;
+  if (production is! Map) return fallback;
+  final profile = production['clipProfile'];
+  final profileCap = profile == ScenarioProductionSettings.segment45sClipProfile ? 45 : 8;
   final limit = production['maxClipDurationS'];
-  return limit is int && limit > 0 && limit <= 8 ? limit : 8;
+  return limit is int && limit > 0 && limit <= profileCap ? limit : profileCap;
 }
 
 List<_PathDuration> _pathDurations(ScenarioGraph graph, ScenarioClipPlan plan) {

@@ -51,11 +51,15 @@ function validateRequest(body) {
     if(body.eventStructureVersion==='2.0'&&hasBehavior(body,'D01')&&p?.maxClipDurationS<2) {
       throw new InputError('D01 action contract keeps the 2-second call slot; choose a clip limit of at least 2 seconds.');
     }
-    if (p != null && (!object(p) || Object.keys(p).some(key => !['structure','targetDurationS','maxClipDurationS','targetSceneCount','acceptedDurationRangeS'].includes(key)) ||
+    const supportedClipProfiles = ['short_8s', 'segment_45s'];
+    const clipProfile = p?.clipProfile ?? 'short_8s';
+    const maxAllowedClip = clipProfile === 'segment_45s' ? 45 : 8;
+    if (p != null && (!object(p) || Object.keys(p).some(key => !['structure','targetDurationS','maxClipDurationS','targetSceneCount','acceptedDurationRangeS','clipProfile'].includes(key)) ||
+        (p.clipProfile != null && !supportedClipProfiles.includes(p.clipProfile)) ||
         !['branched','linear','linear26'].includes(p.structure) || !Number.isInteger(p.targetDurationS) || p.targetDurationS <= 0 ||
-        !Number.isInteger(p.maxClipDurationS) || p.maxClipDurationS <= 0 || p.maxClipDurationS > 8 ||
+        !Number.isInteger(p.maxClipDurationS) || p.maxClipDurationS <= 0 || p.maxClipDurationS > maxAllowedClip ||
         (p.structure === 'linear26' ? p.targetSceneCount !== 26 : 'targetSceneCount' in p))) {
-      throw new InputError('Üretim hedefi geçersiz; klip üst sınırı 8 saniyedir.');
+      throw new InputError(`Üretim hedefi geçersiz; klip üst sınırı ${maxAllowedClip} saniyedir.`);
     }
     if (p?.acceptedDurationRangeS != null) {
       const r = p.acceptedDurationRangeS;
@@ -276,7 +280,7 @@ function validateNarrative(raw, request, card) {
         value.alternatives.some(a=>!object(a)||Object.keys(a).some(k=>!['title','continuation','ending','behaviorIds','events'].includes(k))||
           !['title','continuation','ending'].every(k=>text(a[k])) || !binding(a.behaviorIds))) throw new InputError('Yapılandırılmış senaryo sözleşmesi eksik/geçersiz.',502);
       try {
-        const g=validateEvents(value,selected);
+        const g=validateEvents(value,selected,{maxClipDurationS:request.production?.maxClipDurationS,targetDurationS:request.production?.targetDurationS});
         if(request.eventStructureVersion==='2.0') {
           const window=selected.includes('D01') ? require('./scenario_clip_generation').requiredD01ObservationSeconds(card) : null;
           require('./scenario_duration_draft').createDurationDraft({graph:g,request},{d01WindowS:window});

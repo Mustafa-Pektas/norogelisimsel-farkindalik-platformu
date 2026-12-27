@@ -3,7 +3,7 @@ const {eventPaths}=require('./scenario_events');
 
 // Production allocation over explicit events. No narrative parsing or new events.
 function createEventDurationDraft(input,{d01WindowS}={}) {
-  const g=input.graph,p=input.request.production,paths=eventPaths(g);
+  const g=input.graph,p=input.request.production,paths=eventPaths(g,{maxClipDurationS:p?.maxClipDurationS,targetDurationS:p?.targetDurationS});
   if(g.eventStructureVersion==='2.0') return require('./scenario_action_duration').createActionDurationDraft(input,paths,{d01WindowS});
   const fail=m=>{throw new Error('Duration draft: '+m);};
   const limit=p.maxClipDurationS||8,callMs=Math.min(2,limit)*1000;
@@ -48,7 +48,7 @@ function createEventDurationDraft(input,{d01WindowS}={}) {
   for(const id of g.endSceneIds.slice(1)) eq('out:'+g.endSceneIds[0],'out:'+id,0);
   const end='out:'+g.endSceneIds[0],early=bounds('zero');
   const target=p.targetDurationS,bounded=target>=120&&target<=180;
-  const lo=p.acceptedDurationRangeS?.min??(bounded?Math.max(120,target-limit):target-limit);
+  const lo=p.acceptedDurationRangeS?.min??(bounded?Math.max(120,target-limit):Math.max(1,target-limit));
   const hi=p.acceptedDurationRangeS?.max??(bounded?Math.min(180,target+limit):target+limit);
   const total=Math.max(target*1000,lo*1000,early.get(end));
   if(!Number.isFinite(total)||total>hi*1000) fail('event/call/observation minimum exceeds accepted range.');
@@ -75,8 +75,8 @@ function createEventDurationDraft(input,{d01WindowS}={}) {
       clipCount:clips.filter(c=>sceneIds.includes(c.sceneId)).length}))}};
 }
 
-function validateEventResponseTiming(plan,graph,requiredWindow) {
-  const paths=eventPaths(graph),calls=new Map((plan.d01CallTiming||[]).map(c=>[c.clipId,c.callEndS]));
+function validateEventResponseTiming(plan,graph,requiredWindow,options={}) {
+  const paths=eventPaths(graph,options),calls=new Map((plan.d01CallTiming||[]).map(c=>[c.clipId,c.callEndS]));
   const fail=m=>{throw new Error('Structured response timing: '+m);};
   let alignedCallEnd;
   const tolerance=Number.EPSILON*Math.max(1,plan.clips.reduce((n,c)=>n+c.targetDurationS,0))*plan.clips.length;

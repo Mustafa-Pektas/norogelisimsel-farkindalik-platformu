@@ -39,7 +39,7 @@ function createDurationDraft(input, { d01WindowS } = {}) {
   const limitMs = limit * 1000;
   const target = production.targetDurationS;
   const bounded = target >= 120 && target <= 180;
-  const minimum = production.acceptedDurationRangeS?.min ?? (bounded ? Math.max(120, target-limit) : target-limit);
+  const minimum = production.acceptedDurationRangeS?.min ?? (bounded ? Math.max(120, target-limit) : Math.max(1, target-limit));
   const maximum = production.acceptedDurationRangeS?.max ?? (bounded ? Math.min(180, target+limit) : target+limit);
   const scenes = new Map(graph.scenes.map(scene => [scene.id, scene]));
   const outgoing = id => graph.transitions.filter(edge => edge.fromSceneId === id).map(edge => edge.toSceneId);

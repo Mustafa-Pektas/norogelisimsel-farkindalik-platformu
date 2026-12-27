@@ -165,7 +165,7 @@ class ScenarioInput {
     required List<ScenarioInputAlternative> alternatives,
     List<ScenarioBehaviorRef>? behaviors, this.structure = 'branched', List<String>? commonBehaviorIds,
     List<ScenarioNarrativeScene> linearScenes = const [],
-    List<ScenarioStage>? stages, this.eventStructureVersion, this.commonEvents, this.closingEvents, this.continuity,
+    List<ScenarioStage>? stages, this.eventStructureVersion, this.commonEvents, this.closingEvents, this.continuity, this.clipProfile,
   }) : alternatives = List.unmodifiable(alternatives), linearScenes = List.unmodifiable(linearScenes),
        commonBehaviorIds = commonBehaviorIds == null ? null : List.unmodifiable(commonBehaviorIds),
        stages = stages == null ? null : List.unmodifiable(stages),
@@ -280,7 +280,7 @@ class ScenarioInput {
 
     return ScenarioGraph(schemaVersion:schemaVersion,scenarioId:scenarioId,title:title,language:language,
       ageMonths:ageMonths,ageGroup:ageGroup,behaviorId:behaviorId,cardVersion:cardVersion,behaviors:behaviors,
-      eventStructureVersion:eventStructureVersion,continuity:continuity,startSceneId:commonEvents!.first.id,scenes:scenes,
+      eventStructureVersion:eventStructureVersion,continuity:continuity,clipProfile:clipProfile,startSceneId:commonEvents!.first.id,scenes:scenes,
       transitions:transitions,endSceneIds:endIds,
       authoringNote:'Kaynak: ${source.name}; açık olay sıralarından dönüştürülen üretim taslağı. Gözlenmiş video değildir.');
   }
@@ -303,7 +303,7 @@ class ScenarioInput {
       'commonStart',
       'alternatives',
       'behaviors', 'structure', 'commonBehaviorIds', 'linearScenes',
-      'stages', 'eventStructureVersion', 'commonEvents', 'closingEvents', 'continuity',
+      'stages', 'eventStructureVersion', 'commonEvents', 'closingEvents', 'continuity', 'clipProfile',
     }, 'Senaryo girdisi');
     final age = json['ageMonths'];
     final ageGroup = schemaVersion == '1.2' ? ScenarioAgeGroup.fromJson(json['ageGroup']) : null;
@@ -363,6 +363,7 @@ class ScenarioInput {
       linearScenes: [for (final entry in json['linearScenes'] as List? ?? [])
         ScenarioNarrativeScene.fromJson(_object(entry, 'Anlatı sahnesi'))],
       stages: stages, eventStructureVersion: json['eventStructureVersion'] as String?,continuity:actions.freezeActionMap(json['continuity']),
+      clipProfile: json['clipProfile'] == null ? null : _readText(json, 'clipProfile'),
       commonEvents: readEvents(json['commonEvents']), closingEvents: readEvents(json['closingEvents']),
     );
   }
@@ -395,6 +396,7 @@ class ScenarioInput {
   final List<ScenarioStage>? stages;
   final String? eventStructureVersion;
   final Map<String,dynamic>? continuity;
+  final String? clipProfile;
   final List<ScenarioScene>? commonEvents, closingEvents;
 }
 

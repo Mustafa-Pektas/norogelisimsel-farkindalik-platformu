@@ -696,9 +696,11 @@ class _ScenarioGraphImportScreenState extends State<ScenarioGraphImportScreen> {
     if (p == null) return 'Yas grubu: $age | Sure hedefi/araligi: belirtilmedi';
     final target = p.targetDurationS, pad = p.maxClipDurationS;
     final bounded = target >= 120 && target <= 180;
-    final min = p.acceptedDurationMinS ?? (bounded && target-pad < 120 ? 120 : target-pad);
+    final rawMin = target - pad < 1 ? 1 : target - pad;
+    final min = p.acceptedDurationMinS ?? (bounded && target-pad < 120 ? 120 : rawMin);
     final max = p.acceptedDurationMaxS ?? (bounded && target+pad > 180 ? 180 : target+pad);
-    return 'Yas grubu: $age | Hedef: $target sn | Kabul: $min-$max sn';
+    final profile = p.isSegment45s ? ' | Klip ust: $pad sn (45 sn segment)' : '';
+    return 'Yas grubu: $age | Hedef: $target sn | Kabul: $min-$max sn$profile';
   }
 
   bool _acceptWeeklyRange = false;

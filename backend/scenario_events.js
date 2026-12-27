@@ -6,7 +6,7 @@ const eventSchema = (ids,version='1.0') => ({type:'array',items:{type:'object',p
   eventPhase:{type:'string',enum:phases,...(version==='2.0'?{description:'Narrative phase, NOT actionKind. preparation is a short initial prefix and can contain change actions; closure is a terminal sequence and can contain change actions. name_call requires name_call kind; response_observation requires observe kind.'}:{})},behaviorIds:ids,
   ...(version==='2.0'?{production:require('./scenario_action_contract').productionSchema}:{}),
 },required:['id','title','description','eventPhase','behaviorIds',...(version==='2.0'?['production']:[])]}});
-function validateEvents(value, selected) {
+function validateEvents(value, selected, options = {}) {
   const fail = m => { throw new Error('Structured events: '+m); };
   const ids = new Set();
   const groups = [value.commonEvents, ...value.alternatives.map(a=>a.events), value.closingEvents];
@@ -35,10 +35,10 @@ function validateEvents(value, selected) {
   const graph = {eventStructureVersion:value.eventStructureVersion,scenes,transitions,startSceneId:value.commonEvents[0].id,
     ...(value.continuity?{continuity:value.continuity}:{}),
     endSceneIds:value.closingEvents.length?[value.closingEvents.at(-1).id]:value.alternatives.map(a=>a.events.at(-1).id)};
-  eventPaths(graph); // also enforces single call and response order per path
+  eventPaths(graph, options); // also enforces single call and response order per path
   return graph;
 }
-function eventPaths(graph) {
+function eventPaths(graph, options = {}) {
   const fail=m=>{throw new Error('Structured events: '+m);};
   if(!['1.0','2.0'].includes(graph.eventStructureVersion)) fail('unsupported version.');
   const scenes=new Map(graph.scenes.map(s=>[s.id,s]));
@@ -67,7 +67,7 @@ function eventPaths(graph) {
   }
   walk(graph.startSceneId,[]);
   if(new Set(paths.flat()).size!==scenes.size) fail('unreachable events.');
-  if(graph.eventStructureVersion==='2.0') require('./scenario_action_contract').validateActionGraph(graph,paths);
+  if(graph.eventStructureVersion==='2.0') require('./scenario_action_contract').validateActionGraph(graph,paths,options);
   return paths;
 }
 module.exports={eventSchema,validateEvents,eventPaths,phases};

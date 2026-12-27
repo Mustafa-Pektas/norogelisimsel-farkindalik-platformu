@@ -38,7 +38,7 @@ function createActionDurationDraft(input,paths,{d01WindowS,budgetOnly=false}={})
   }
   const end='out:'+g.endSceneIds[0],lower=bounds('zero').get(end),upper=-bounds(end).get('zero');
   const target=p.targetDurationS,pad=p.maxClipDurationS||8,boundedTarget=target>=120&&target<=180;
-  const range=p.acceptedDurationRangeS??{min:boundedTarget?Math.max(120,target-pad):target-pad,max:boundedTarget?Math.min(180,target+pad):target+pad};
+  const range=p.acceptedDurationRangeS??{min:boundedTarget?Math.max(120,target-pad):Math.max(1,target-pad),max:boundedTarget?Math.min(180,target+pad):target+pad};
   const lo=Math.max(ms(range.min),lower),hi=Math.min(ms(range.max),upper);
   if(lo>hi) fail(`insufficient concrete action capacity or excessive minimum: feasible ${lower/1000}–${upper/1000}s, accepted ${range.min}–${range.max}s. Generate adequate structured actions; do not stretch static setup or invent repetitions.`);
   const total=Math.max(lo,Math.min(ms(target),hi));eq('zero',end,total);

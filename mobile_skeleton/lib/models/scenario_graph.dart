@@ -106,6 +106,7 @@ class ScenarioGraph {
     required List<ScenarioTransition> transitions,
     required List<String> endSceneIds,
     this.authoringNote, this.eventStructureVersion, Map<String,dynamic>? continuity,
+    this.clipProfile,
     List<ScenarioBehaviorRef>? behaviors,
   }) : continuity=actions.freezeActionMap(continuity), scenes = List.unmodifiable(scenes),
        behaviors = List.unmodifiable(behaviors ?? [ScenarioBehaviorRef(behaviorId: behaviorId, cardVersion: cardVersion)]),
@@ -163,6 +164,7 @@ class ScenarioGraph {
           _readStringValue(rawEnds[i], 'endSceneIds[$i]'),
       ],
       authoringNote: note as String?, eventStructureVersion: json['eventStructureVersion'] as String?, continuity: actions.freezeActionMap(json['continuity']),
+      clipProfile: _readOptionalString(json, 'clipProfile'),
     );
   }
 
@@ -199,9 +201,12 @@ class ScenarioGraph {
   final String? authoringNote;
   final String? eventStructureVersion;
   final Map<String,dynamic>? continuity;
+  final String? clipProfile;
+  bool get isSegment45s => clipProfile == 'segment_45s';
+  int get profileMaxClipDurationS => isSegment45s ? 45 : 8;
 
   /// Explicit event paths only; no prose inference. Legacy graphs retain their rules.
-  List<List<String>> eventPaths() {
+  List<List<String>> eventPaths({int? maxClipDurationS}) {
     const phases = ['preparation','play','name_call','response_observation','continuation','closure'];
     if (!['1.0','2.0'].contains(eventStructureVersion) || scenes.any((s) => !phases.contains(s.eventPhase))) {
       throw const FormatException('Yapılandırılmış olay sürümü/fazı geçersiz.');
@@ -238,7 +243,7 @@ class ScenarioGraph {
     }
     walk(startSceneId,[]);
     if (result.expand((p) => p).toSet().length != scenes.length) throw const FormatException('Erişilemeyen/tekrarlı olay.');
-    if(eventStructureVersion=='2.0') actions.validateActionGraph(toJson(),result);
+    if(eventStructureVersion=='2.0') actions.validateActionGraph(toJson(),result,maxClipDurationS:maxClipDurationS??profileMaxClipDurationS);
     return result;
   }
 
@@ -340,6 +345,9 @@ class ScenarioGraph {
         'Bir bitişe ulaşamayan sahneler: ${trapped.join(', ')}.',
       );
     }
+    if (clipProfile != null && clipProfile != 'short_8s' && clipProfile != 'segment_45s') {
+      throw FormatException('Desteklenmeyen klip profili: $clipProfile.');
+    }
     if (eventStructureVersion != null) {
       eventPaths();
     } else if (scenes.any((s) => s.eventPhase != null)) {
@@ -366,6 +374,7 @@ class ScenarioGraph {
     if (authoringNote != null) 'authoringNote': authoringNote,
     if (eventStructureVersion != null) 'eventStructureVersion': eventStructureVersion,
     if (continuity != null) 'continuity': continuity,
+    if (clipProfile == 'segment_45s') 'clipProfile': clipProfile,
   };
 
   String toJsonString({bool pretty = false}) =>

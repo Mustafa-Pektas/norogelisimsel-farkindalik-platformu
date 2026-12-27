@@ -6,24 +6,44 @@ import 'scenario_behavior_ref.dart';
 import 'scenario_age_group.dart';
 
 class ScenarioProductionSettings {
-  ScenarioProductionSettings({required this.structure, required this.targetDurationS, required this.maxClipDurationS, this.acceptedDurationMinS, this.acceptedDurationMaxS}) {
+  static const shortClipProfile = 'short_8s';
+  static const segment45sClipProfile = 'segment_45s';
+  static const supportedClipProfiles = <String>[shortClipProfile, segment45sClipProfile];
+
+  ScenarioProductionSettings({
+    required this.structure,
+    required this.targetDurationS,
+    required this.maxClipDurationS,
+    this.acceptedDurationMinS,
+    this.acceptedDurationMaxS,
+    this.clipProfile,
+  }) {
+    if (clipProfile != null && !supportedClipProfiles.contains(clipProfile)) {
+      throw const FormatException('Üretim klip profili geçersiz.');
+    }
+    final maxAllowedClip = profileMaxClipDurationS;
     if (!['branched', 'linear', 'linear26'].contains(structure) || targetDurationS <= 0 ||
-        maxClipDurationS <= 0 || maxClipDurationS > 8 ||
+        maxClipDurationS <= 0 || maxClipDurationS > maxAllowedClip ||
         (acceptedDurationMinS == null) != (acceptedDurationMaxS == null) ||
         (acceptedDurationMinS != null && (acceptedDurationMinS! <= 0 ||
           acceptedDurationMinS! > targetDurationS || acceptedDurationMaxS! < targetDurationS))) {
-      throw const FormatException('Üretim hedefi geçersiz; klipler en fazla 8 saniye olabilir.');
+      throw FormatException('Üretim hedefi geçersiz; klipler en fazla $maxAllowedClip saniye olabilir.');
     }
   }
   final String structure;
   final int targetDurationS, maxClipDurationS;
   final int? acceptedDurationMinS, acceptedDurationMaxS;
+  final String? clipProfile;
+  bool get isSegment45s => clipProfile == segment45sClipProfile;
+  int get profileMaxClipDurationS => isSegment45s ? 45 : 8;
   Map<String, dynamic> toJson() => {'structure': structure, 'targetDurationS': targetDurationS,
     'maxClipDurationS': maxClipDurationS,
+    if (clipProfile == segment45sClipProfile) 'clipProfile': clipProfile,
     if (acceptedDurationMinS != null) 'acceptedDurationRangeS': {'min': acceptedDurationMinS, 'max': acceptedDurationMaxS}, if (structure == 'linear26') 'targetSceneCount': 26};
   factory ScenarioProductionSettings.fromJson(Map<String, dynamic> value) {
     if (value['structure'] is! String || value['targetDurationS'] is! int || value['maxClipDurationS'] is! int ||
-        value.keys.any((key) => !['structure','targetDurationS','maxClipDurationS','targetSceneCount','acceptedDurationRangeS'].contains(key)) ||
+        (value.containsKey('clipProfile') && value['clipProfile'] is! String) ||
+        value.keys.any((key) => !['structure','targetDurationS','maxClipDurationS','targetSceneCount','acceptedDurationRangeS','clipProfile'].contains(key)) ||
         (value['structure'] == 'linear26' ? value['targetSceneCount'] != 26 : value.containsKey('targetSceneCount'))) {
       throw const FormatException('Üretim hedefi alanları geçersiz.');
     }
@@ -34,7 +54,8 @@ class ScenarioProductionSettings {
     }
     return ScenarioProductionSettings(acceptedDurationMinS: range?['min'] as int?,
       acceptedDurationMaxS: range?['max'] as int?, structure: value['structure'] as String,
-      targetDurationS: value['targetDurationS'] as int, maxClipDurationS: value['maxClipDurationS'] as int);
+      targetDurationS: value['targetDurationS'] as int, maxClipDurationS: value['maxClipDurationS'] as int,
+      clipProfile: value['clipProfile'] as String?);
   }
 }
 
@@ -181,6 +202,7 @@ class ScenarioGenerationRequest {
       'language': 'tr', 'behaviorId': behaviorId,
       'cardVersion': cardVersion,
       if (ageGroup != null) 'ageGroup': ageGroup!.toJson() else 'ageMonths': ageMonths!,
+      if (production?.isSegment45s == true) 'clipProfile': ScenarioProductionSettings.segment45sClipProfile,
     };
     if (extended) {
       final expected = behaviors.map((ref) => ref.toJson()).toList();

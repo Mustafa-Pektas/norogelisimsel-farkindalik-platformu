@@ -168,6 +168,7 @@ class ScenarioGraphConverter {
       behaviorId: input.behaviorId,
       cardVersion: input.cardVersion,
       behaviors: input.behaviors,
+      clipProfile: input.clipProfile,
       startSceneId: startId,
       scenes: scenes,
       transitions: transitions,

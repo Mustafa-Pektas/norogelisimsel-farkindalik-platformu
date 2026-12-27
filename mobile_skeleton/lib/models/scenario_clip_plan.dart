@@ -19,6 +19,7 @@ class PlannedClip {
     required this.productionPrompt,
     this.voiceoverInstructions,
     this.extraStimulusStartS,
+    double maxAllowedDurationS = 8,
   }) {
     for (final entry in {
       'Klip kimliği': id,
@@ -39,14 +40,17 @@ class PlannedClip {
     }
     if (!targetDurationS.isFinite ||
         targetDurationS <= 0 ||
-        targetDurationS > 8) {
+        targetDurationS > maxAllowedDurationS) {
+      final maxText = maxAllowedDurationS == maxAllowedDurationS.roundToDouble()
+          ? maxAllowedDurationS.round().toString()
+          : maxAllowedDurationS.toString();
       throw FormatException(
-        'Klip süresi 0’dan büyük, en fazla 8 saniye olmalıdır ($id).',
+        'Klip süresi 0’dan büyük, en fazla $maxText saniye olmalıdır ($id).',
       );
     }
   }
 
-  factory PlannedClip.fromJson(Map<String, dynamic> json) {
+  factory PlannedClip.fromJson(Map<String, dynamic> json, {double maxAllowedDurationS = 8}) {
     final order = json['orderInScene'];
     final duration = json['targetDurationS'];
     if (order is! int) {
@@ -66,6 +70,7 @@ class PlannedClip {
       productionPrompt: _string(json, 'productionPrompt'),
       extraStimulusStartS: (json['extraStimulusStartS'] as num?)?.toDouble(),
       voiceoverInstructions: json['voiceoverInstructions'] == null ? null : _string(json, 'voiceoverInstructions'),
+      maxAllowedDurationS: maxAllowedDurationS,
     );
   }
 
@@ -129,6 +134,7 @@ class ScenarioClipPlan {
     required this.continuityNotes,
     this.visualSuggestions,
     this.ageGroup,
+    this.clipProfile,
     List<D01PlannedCall>? d01CallTiming,
     required List<PlannedClip> clips,
   }) : d01CallTiming = d01CallTiming == null ? null : List.unmodifiable(d01CallTiming),
@@ -137,6 +143,9 @@ class ScenarioClipPlan {
       throw FormatException(
         'Desteklenmeyen klip planı şema sürümü: $schemaVersion.',
       );
+    }
+    if (clipProfile != null && !ScenarioProductionSettings.supportedClipProfiles.contains(clipProfile)) {
+      throw FormatException('Desteklenmeyen klip profili: $clipProfile.');
     }
     _text(planId, 'Plan kimliği');
     _text(scenarioId, 'Senaryo kimliği');
@@ -153,7 +162,13 @@ class ScenarioClipPlan {
     }
     final ids = <String>{};
     final orders = <String, Set<int>>{};
+    final maxAllowedClipS = profileMaxClipDurationS;
     for (final clip in clips) {
+      if (clip.targetDurationS > maxAllowedClipS) {
+        throw FormatException(
+          'Klip süresi 0’dan büyük, en fazla $maxAllowedClipS saniye olmalıdır (${clip.id}).',
+        );
+      }
       if (!ids.add(clip.id)) {
         throw FormatException('Tekrarlı klip kimliği: ${clip.id}.');
       }
@@ -184,6 +199,11 @@ class ScenarioClipPlan {
     if (timing != null && timing is! List) {
       throw const FormatException('d01CallTiming liste olmalıdır.');
     }
+    final clipProfile = json['clipProfile'] == null ? null : _string(json, 'clipProfile');
+    if (clipProfile != null && !ScenarioProductionSettings.supportedClipProfiles.contains(clipProfile)) {
+      throw FormatException('Desteklenmeyen klip profili: $clipProfile.');
+    }
+    final maxClipDurationS = clipProfile == ScenarioProductionSettings.segment45sClipProfile ? 45.0 : 8.0;
     return ScenarioClipPlan(
       d01CallTiming: timing == null ? null : [for (final call in timing as List)
         D01PlannedCall.fromJson(_object(call, 'D01 çağrı'))],
@@ -194,9 +214,10 @@ class ScenarioClipPlan {
       continuityNotes: _string(json, 'continuityNotes'),
       visualSuggestions: json['visualSuggestions'] == null ? null : _string(json, 'visualSuggestions'),
       ageGroup: json['ageGroup'] == null ? null : ScenarioAgeGroup.fromJson(json['ageGroup']),
+      clipProfile: clipProfile,
       clips: [
         for (var i = 0; i < raw.length; i++)
-          PlannedClip.fromJson(_object(raw[i], 'clips[$i]')),
+          PlannedClip.fromJson(_object(raw[i], 'clips[$i]'), maxAllowedDurationS: maxClipDurationS),
       ],
     );
   }
@@ -220,6 +241,9 @@ class ScenarioClipPlan {
   final String continuityNotes;
   final String? visualSuggestions;
   final ScenarioAgeGroup? ageGroup;
+  final String? clipProfile;
+  bool get isSegment45s => clipProfile == ScenarioProductionSettings.segment45sClipProfile;
+  int get profileMaxClipDurationS => isSegment45s ? 45 : 8;
   final List<PlannedClip> clips;
   final List<D01PlannedCall>? d01CallTiming;
 
@@ -310,7 +334,10 @@ class ScenarioClipPlan {
   }
 
   Map<String, double> validateProduction(ScenarioGraph graph, ScenarioProductionSettings? production) {
-    if(graph.eventStructureVersion=='2.0') actions.validateActionPlan(graph.toJson(),toJson(),graph.eventPaths(),maxClipDurationS:production?.maxClipDurationS??8,targetDurationS:production?.targetDurationS);
+    if (production != null && isSegment45s && !production.isSegment45s) {
+      throw const FormatException('45 sn segment planı 8 sn klip profiliyle uyuşmuyor.');
+    }
+    if(graph.eventStructureVersion=='2.0') actions.validateActionPlan(graph.toJson(),toJson(),graph.eventPaths(),maxClipDurationS:production?.maxClipDurationS??profileMaxClipDurationS,targetDurationS:production?.targetDurationS);
     final result = <String, double>{};
     void walk(String id, List<String> prefix) {
       if (prefix.contains(id)) throw const FormatException('Cyclic production path.');
@@ -327,7 +354,8 @@ class ScenarioClipPlan {
       final target = production.targetDurationS;
       final pad = production.maxClipDurationS;
       final bounded = target >= 120 && target <= 180;
-      final lower = production.acceptedDurationMinS ?? (bounded && target-pad < 120 ? 120 : target-pad);
+      final rawLower = target - pad < 1 ? 1 : target - pad;
+      final lower = production.acceptedDurationMinS ?? (bounded && target-pad < 120 ? 120 : rawLower);
       final upper = production.acceptedDurationMaxS ?? (bounded && target+pad > 180 ? 180 : target+pad);
       final tolerance = 2.220446049250313e-16 * (seconds.abs() > target ? seconds.abs() : target) * clips.length;
       if (seconds+tolerance < lower || seconds-tolerance > upper) {
@@ -410,7 +438,7 @@ class ScenarioClipPlan {
   }
 
   void validateAgainst(ScenarioGraph graph) {
-    if(graph.eventStructureVersion=='2.0') actions.validateActionPlan(graph.toJson(),toJson(),graph.eventPaths());
+    if(graph.eventStructureVersion=='2.0') actions.validateActionPlan(graph.toJson(),toJson(),graph.eventPaths(),maxClipDurationS:profileMaxClipDurationS);
     if (scenarioId != graph.scenarioId) {
       throw FormatException('Klip planı başka senaryoya ait: $scenarioId.');
     }
@@ -559,6 +587,7 @@ class ScenarioClipPlan {
     'planId': planId,
     'scenarioId': scenarioId,
     if (ageGroup != null) 'ageGroup': ageGroup!.toJson(),
+    if (clipProfile == ScenarioProductionSettings.segment45sClipProfile) 'clipProfile': clipProfile,
     'authoringNote': authoringNote,
     'continuityNotes': continuityNotes,
     if (visualSuggestions != null) 'visualSuggestions': visualSuggestions,

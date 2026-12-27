@@ -26,7 +26,8 @@ class ScenarioNarrativeCards extends StatelessWidget {
           Text('Oluşturulan: ${graph.scenes.length} sahne · ${graph.transitions.length} bağlantı',
             key: const ValueKey('narrative-scene-count')),
           if (request?.production != null) Text('Hedef: ${request!.production!.targetDurationS} sn'
-            '${request!.linear26 ? ' · 26 sahne' : request!.linear ? ' · dinamik tek yol' : ''} · klip başına en fazla ${request!.production!.maxClipDurationS} sn'),
+            '${request!.linear26 ? ' · 26 sahne' : request!.linear ? ' · dinamik tek yol' : ''} · klip başına en fazla ${request!.production!.maxClipDurationS} sn'
+            '${request!.production!.isSegment45s ? ' · 45 sn segment' : ''}'),
           const Text('Sahneler planlanan olaylardır. Süre, görsel prompt ve ayrı seslendirme sonraki klip planında hazırlanır.'),
         ]))),
       if (isLinear) Padding(padding: const EdgeInsets.all(12), child: SelectableText(input.commonStart)),

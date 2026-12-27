@@ -323,6 +323,8 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
   ScenarioGenerationResult? _normalResult;
   bool _openingWorkspace = false;
   String _productionStructure = 'branched';
+  String _clipProfile = ScenarioProductionSettings.shortClipProfile;
+  bool get _isSegment45sProfile => _clipProfile == ScenarioProductionSettings.segment45sClipProfile;
   bool _productionGoals = false, _productionAttempted = false;
   bool _productionWeeklyRange = true;
   bool _openingComparison = false;
@@ -346,13 +348,13 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
     return (_isGenerating && _selectedEngine == 'server') || _normalResult != null || _normalErrorRaw != null ||
       _productionContext.text.isNotEmpty || _productionInstructions.text.isNotEmpty ||
       _selectedProductionAgeGroup != null ||
-      _productionGoals || _productionStructure != 'branched' ||
+      _productionGoals || _productionStructure != 'branched' || _isSegment45sProfile ||
       _selectedOntologies.length != initial.length || !initial.every(_selectedOntologies.contains);
   }
   bool get _isLinearStructure => _productionStructure == 'linear' || _productionStructure == 'linear26';
   String get _currentProductionSignature => jsonEncode([
     _selectedOntologies.toList(), _selectedProductionAgeGroup?.toJson(), _productionContext.text, _productionInstructions.text,
-    _productionStructure, _productionGoals, _productionWeeklyRange, if (_productionGoals || _isLinearStructure) ...[_selectedTotalSec, _selectedDuration]]);
+    _productionStructure, _clipProfile, _productionGoals, _productionWeeklyRange, if (_productionGoals || _isLinearStructure) ...[_selectedTotalSec, _selectedDuration]]);
   String? get _productionAgeError {
     if (_selectedProductionAgeGroup != null || !_productionAttempted) return null;
     return 'Üretime devam etmek için bir yaş grubu seçin.';
@@ -386,6 +388,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         additionalInstructions: _productionInstructions.text.trim().isEmpty ? null : _productionInstructions.text,
         production: _productionGoals || _isLinearStructure ? ScenarioProductionSettings(
           structure: _productionStructure, targetDurationS: _selectedTotalSec, maxClipDurationS: _selectedDuration,
+          clipProfile: _isSegment45sProfile ? _clipProfile : null,
           acceptedDurationMinS:_productionWeeklyRange&&_productionStructure=='branched'&&_selectedTotalSec>=120&&_selectedTotalSec<=180?120:null,
           acceptedDurationMaxS:_productionWeeklyRange&&_productionStructure=='branched'&&_selectedTotalSec>=120&&_selectedTotalSec<=180?180:null) : null);
       final signature = _currentProductionSignature;
@@ -559,15 +562,67 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           title: const Text('Süre hedefi belirt'), value: _productionGoals,
           onChanged: _isGenerating ? null : (value) => setState(() { _productionGoals = value; _productionRequest = null; _productionError = null; })),
         if (_productionGoals || _isLinearStructure) ...[
+          const Padding(
+            padding: EdgeInsets.only(top: 6, bottom: 4),
+            child: Text('Klip süresi profili', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                key: const ValueKey('studio-clip-profile-8s'),
+                label: const Text('8 sn · Kısa klip'),
+                selectedColor: AppColors.primarySoft,
+                labelStyle: const TextStyle(color: AppColors.ink),
+                selected: !_isSegment45sProfile,
+                onSelected: _isGenerating ? null : (_) => setState(() {
+                  _clipProfile = ScenarioProductionSettings.shortClipProfile;
+                  if (_selectedDuration > 8) _selectedDuration = 8;
+                  _productionRequest = null;
+                  _productionSignature = null;
+                  _productionError = null;
+                }),
+              ),
+              ChoiceChip(
+                key: const ValueKey('studio-clip-profile-45s'),
+                label: const Text('45 sn · HappyWan segment'),
+                selectedColor: AppColors.primarySoft,
+                labelStyle: const TextStyle(color: AppColors.ink),
+                selected: _isSegment45sProfile,
+                onSelected: _isGenerating ? null : (_) => setState(() {
+                  _clipProfile = ScenarioProductionSettings.segment45sClipProfile;
+                  _selectedDuration = 45;
+                  if (_selectedTotalSec < 45 || _selectedTotalSec == 210) {
+                    _selectedTotalSec = 135;
+                  }
+                  _productionRequest = null;
+                  _productionSignature = null;
+                  _productionError = null;
+                }),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 8),
+            child: Text(
+              _isSegment45sProfile
+                  ? 'HappyWan 45 sn uzun segment modu: her klip en fazla 45 sn planlanır (ör. 3×45 sn = 135 sn dallı veya doğrusal graf).'
+                  : 'Kısa klip modu (varsayılan): her klip en fazla 8 sn planlanır.',
+              style: const TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
+            ),
+          ),
           if(_productionStructure=='branched'&&_selectedTotalSec>=120&&_selectedTotalSec<=180)
             CheckboxListTile(title:const Text('120–180 sn kabul aralığı'),value:_productionWeeklyRange,
               onChanged:_isGenerating?null:(value)=>setState((){_productionWeeklyRange=value??false;_productionRequest=null;_productionSignature=null;})),
-          _buildTimePickerField(title: 'Toplam süre hedefi', currentValue: _selectedTotalSec, options: const [30,60,120,150,180,210],
+          _buildTimePickerField(title: 'Toplam süre hedefi', currentValue: _selectedTotalSec,
+            options: _isSegment45sProfile ? const [45,90,135,180] : const [30,60,120,150,180,210],
             minCustomSec: 1, maxCustomSec: 3600, onSelected: (value) {
               if (!_isGenerating) setState(() { _selectedTotalSec = value; _productionRequest = null; _productionError = null; });
             }),
-          _buildTimePickerField(title: 'Klip başına zorunlu üst sınır', currentValue: _selectedDuration, options: const [4,6,8],
-            minCustomSec: 1, maxCustomSec: 8, onSelected: (value) {
+          _buildTimePickerField(title: 'Klip başına zorunlu üst sınır', currentValue: _selectedDuration,
+            options: _isSegment45sProfile ? const [15,30,45] : const [4,6,8],
+            minCustomSec: 1, maxCustomSec: _isSegment45sProfile ? 45 : 8, onSelected: (value) {
               if (!_isGenerating) setState(() { _selectedDuration = value; _productionRequest = null; _productionError = null; });
             }),
           const Text('Toplam süre bir hedeftir; klip başına üst sınır zorunludur. Sahne veya klip sayısı hedef süreyi garanti etmez. Planlanan yol süreleri sonuçta ayrı gösterilir; video süresi değildir.'),
