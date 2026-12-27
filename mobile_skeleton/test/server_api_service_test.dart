@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -154,5 +155,86 @@ void main() {
       contains('350 MB'),
     );
     expect(ServerApiService.uploadTimeout, greaterThanOrEqualTo(const Duration(minutes: 5)));
+  });
+
+  group('analyzeVideo bağlantı kopması', () {
+    late Directory dir;
+    late File video;
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('analiz_kopma_');
+      video = File('${dir.path}/v.mp4')..writeAsBytesSync([1, 2, 3]);
+      await ServerApiService.setBaseUrl('https://api.example.com');
+    });
+    tearDown(() => dir.delete(recursive: true));
+
+    Future<Map<String, dynamic>> run(
+      http.Response Function(String path) onPoll, {
+      List<String>? stages,
+      Duration maxWait = const Duration(seconds: 30),
+    }) {
+      final client = MockClient((req) async {
+        if (req.url.path == '/health') {
+          return http.Response(jsonEncode({'status': 'online'}), 200);
+        }
+        if (req.method == 'POST') return http.Response(jsonEncode({'jobId': 'j1'}), 202);
+        return onPoll(req.url.path);
+      });
+      return http.runWithClient(
+        () => ServerApiService.analyzeVideo(
+          video,
+          onStage: stages?.add,
+          pollInterval: const Duration(milliseconds: 1),
+          maxWait: maxWait,
+        ),
+        () => client,
+      );
+    }
+
+    test('uzun kopmadan ve sonuç alınırken kopmadan sonra sonucu getirir', () async {
+      var polls = 0;
+      var results = 0;
+      final stages = <String>[];
+      final res = await run((path) {
+        if (path.endsWith('/result')) {
+          if (++results <= 5) throw const SocketException('Failed host lookup');
+          return http.Response(jsonEncode({'ok': true}), 200);
+        }
+        if (++polls <= 20) throw const SocketException('Failed host lookup');
+        return http.Response(jsonEncode({'status': 'completed'}), 200);
+      }, stages: stages);
+      expect(res['ok'], isTrue);
+      expect(stages.where((s) => s == 'reconnecting').length, 25);
+    });
+
+    test('süre dolduktan sonra da son bir kez sorar', () async {
+      final res = await run(
+        (path) => http.Response(
+          jsonEncode(path.endsWith('/result') ? {'ok': true} : {'status': 'completed'}),
+          200,
+        ),
+        maxWait: Duration.zero,
+      );
+      expect(res['ok'], isTrue);
+    });
+
+    test('bağlantı hiç gelmezse anlaşılır mesajla durur', () async {
+      await expectLater(
+        run((_) => throw const SocketException('Failed host lookup'),
+            maxWait: const Duration(milliseconds: 50)),
+        throwsA(predicate((e) => e.toString().contains('yeniden bağlanılamadı'))),
+      );
+    });
+
+    test('sunucunun bildirdiği hatada beklemeden durur', () async {
+      var polls = 0;
+      await expectLater(
+        run((_) {
+          polls++;
+          return http.Response(jsonEncode({'status': 'failed', 'error': 'bozuk video'}), 200);
+        }),
+        throwsA(predicate((e) => e.toString().contains('bozuk video'))),
+      );
+      expect(polls, 1);
+    });
   });
 }

@@ -455,10 +455,32 @@ class ServerApiService {
     }
     onJobCreated?.call(jobId);
 
+    // Analiz sunucuda sürerken telefonun interneti kesilebilir (ekran kapanması,
+    // arka plana geçme, zayıf çekim). İş kaybolmasın diye süre dolana kadar
+    // yeniden denenir. Süre denemeden SONRA kontrol edilir: uygulama arka planda
+    // uzun kalsa bile dönünce en az bir kez daha sorulur.
     final deadline = DateTime.now().add(maxWait);
-    var consecutiveTransientErrors = 0;
-    const maxTransientErrors = 3;
-    while (DateTime.now().isBefore(deadline)) {
+    Future<http.Response?> getOrNull(String path, Duration timeout) async {
+      try {
+        final res = await http
+            .get(Uri.parse('$activeBaseUrl$path'), headers: headers)
+            .timeout(timeout);
+        return res.statusCode >= 502 && res.statusCode <= 504 ? null : res;
+      } on Exception {
+        return null;
+      }
+    }
+
+    void waitForReconnect() {
+      if (DateTime.now().isAfter(deadline)) {
+        throw Exception(
+          'Sunucuya yeniden bağlanılamadı. İnternet bağlantınızı kontrol edip analizi tekrar başlatın.',
+        );
+      }
+      onStage?.call('reconnecting');
+    }
+
+    while (true) {
       if (isCancelled?.call() == true) {
         await cancelAnalysisJob(jobId);
         throw Exception('Analiz iptal edildi.');
@@ -468,28 +490,13 @@ class ServerApiService {
         await cancelAnalysisJob(jobId);
         throw Exception('Analiz iptal edildi.');
       }
-      http.Response statusRes;
-      try {
-        statusRes = await http
-            .get(
-              Uri.parse('$activeBaseUrl/api/analysis/jobs/$jobId'),
-              headers: headers,
-            )
-            .timeout(const Duration(seconds: 20));
-      } catch (pollErr) {
-        consecutiveTransientErrors += 1;
-        if (consecutiveTransientErrors > maxTransientErrors) {
-          rethrow;
-        }
-        onStage?.call('reconnecting');
+      final statusRes = await getOrNull(
+        '/api/analysis/jobs/$jobId',
+        const Duration(seconds: 20),
+      );
+      if (statusRes == null) {
+        waitForReconnect();
         continue;
-      }
-      if (statusRes.statusCode >= 502 && statusRes.statusCode <= 504) {
-        consecutiveTransientErrors += 1;
-        if (consecutiveTransientErrors <= maxTransientErrors) {
-          onStage?.call('reconnecting');
-          continue;
-        }
       }
       if (statusRes.statusCode != 200) {
         throw Exception(
@@ -499,18 +506,19 @@ class ServerApiService {
           ),
         );
       }
-      consecutiveTransientErrors = 0;
       final statusJson = jsonDecode(utf8.decode(statusRes.bodyBytes)) as Map<String, dynamic>;
       final status = statusJson['status']?.toString() ?? '';
       onStage?.call(statusJson['stage']?.toString() ?? status);
 
       if (status == 'completed') {
-        final resultRes = await http
-            .get(
-              Uri.parse('$activeBaseUrl/api/analysis/jobs/$jobId/result'),
-              headers: headers,
-            )
-            .timeout(const Duration(seconds: 30));
+        final resultRes = await getOrNull(
+          '/api/analysis/jobs/$jobId/result',
+          const Duration(seconds: 30),
+        );
+        if (resultRes == null) {
+          waitForReconnect();
+          continue;
+        }
         if (resultRes.statusCode != 200) {
           throw Exception(
             extractErrorMessage(
@@ -524,8 +532,9 @@ class ServerApiService {
       if (status == 'failed' || status == 'cancelled') {
         throw Exception(statusJson['error'] ?? 'Video analizi tamamlanamadı ($status).');
       }
+      if (DateTime.now().isAfter(deadline)) {
+        throw Exception('Otonom video analizi zaman aşımına uğradı.');
+      }
     }
-
-    throw Exception('Otonom video analizi zaman aşımına uğradı.');
   }
 }
