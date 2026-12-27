@@ -2074,10 +2074,21 @@ class TestAnalyzeVideoCliValidation(unittest.TestCase):
         self.assertEqual(res["metrics"]["evidence_frames_s"], [])
 
     def test_asr_model_load_failure_reports_error_not_no_audio(self):
+        import sys
         import tempfile
+        import types
         from pathlib import Path
         from unittest.mock import patch
         from research.analysis.audio_events import extract_speech_events
+
+        fake_fw = types.ModuleType("faster_whisper")
+        fake_fw_audio = types.ModuleType("faster_whisper.audio")
+
+        def _broken_whisper(*args, **kwargs):
+            raise RuntimeError("corrupt model weights")
+
+        fake_fw.WhisperModel = _broken_whisper
+        fake_fw_audio.decode_audio = lambda *a, **k: None
 
         with tempfile.TemporaryDirectory() as td:
             model_dir = Path(td) / "whisper"
@@ -2085,7 +2096,10 @@ class TestAnalyzeVideoCliValidation(unittest.TestCase):
             (model_dir / "model.bin").write_bytes(b"fake")
             vid = Path(td) / "dummy.mp4"
             vid.write_bytes(b"fake")
-            with patch("faster_whisper.WhisperModel", side_effect=RuntimeError("corrupt model weights")):
+            with patch.dict(
+                sys.modules,
+                {"faster_whisper": fake_fw, "faster_whisper.audio": fake_fw_audio},
+            ):
                 res = extract_speech_events(vid, model_dir, duration_s=10.0, device="cpu", refine_onsets=False)
             self.assertEqual(res["status"], "error")
 
