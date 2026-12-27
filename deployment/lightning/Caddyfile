@@ -1,0 +1,53 @@
+# GPU'suz VDS için Caddy ayarı: video analizini Lightning'deki GPU sunucusuna iletir,
+# kalan her şeyi VDS'teki backend'e verir.
+# DURUM: henüz gerçek bir VDS üzerinde denenmedi.
+#
+# Kurulum (VDS'te):
+#   1. Bu dosyayı /etc/caddy/Caddyfile konumuna kopyalayın.
+#   2. `api.alanadiniz.com` yerine VDS'e yönlendirilmiş alan adınızı yazın.
+#   3. `ORNEK-AD.ngrok-free.dev` geçen iki yere kendi ngrok adresinizi yazın.
+#   4. sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+#
+# İki sunucudaki backend/.env içinde TEAM_ACCESS_KEY aynı olmalıdır.
+
+api.alanadiniz.com {
+	encode zstd gzip
+
+	request_body {
+		max_size 380MB
+	}
+
+	handle /api/analysis/* {
+		reverse_proxy https://ORNEK-AD.ngrok-free.dev {
+			header_up Host ORNEK-AD.ngrok-free.dev
+			header_up ngrok-skip-browser-warning 1
+
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 420s
+			}
+
+			# Lightning kapalıyken ngrok kendi hata sayfasını döndürür; uygulamaya anlaşılır yanıt ver.
+			@gpu_kapali header Ngrok-Error-Code *
+			handle_response @gpu_kapali {
+				header Content-Type "application/json; charset=utf-8"
+				respond `{"success":false,"code":"analysis_gpu_offline","error":"Video analizi sunucusu şu an kapalı. Lütfen daha sonra tekrar deneyin."}` 503
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:18088 {
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 420s
+			}
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+}

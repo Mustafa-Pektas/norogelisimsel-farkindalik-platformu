@@ -101,7 +101,7 @@ Aşağıdaki modellerin tamamı sunucuda tek bir komutla (`setup_local_models.py
 
 ## Bölüm 3 — Hangi Sunucuyu Seçmelisiniz? (Karşılaştırma)
 
-İşletim sistemi olarak mutlaka **Ubuntu 24.04 LTS (64-bit x86_64)** seçin. Üç farklı bütçe senaryosu vardır:
+İşletim sistemi olarak mutlaka **Ubuntu 24.04 LTS (64-bit x86_64)** seçin. Dört senaryo vardır:
 
 ### Senaryo A — GPU'lu Bulut Sunucu (Demo ve Teslim İçin EN ÖNERİLEN)
 - **Ne zaman seçin?** Telefondan yüklenen 90 saniyelik videonun GPU hızlandırmayla *(RTX 4050 referans ölçümünde ~2–3 dk)* analiz edilmesini ve **10/10 kartın tamamının** (`D04` Ollama VLM + `PaGE` bakış + `Grounding DINO` dahil) çalışmasını istiyorsanız.
@@ -136,6 +136,13 @@ Aşağıdaki modellerin tamamı sunucuda tek bir komutla (`setup_local_models.py
   cloudflared tunnel --url http://127.0.0.1:18088
   ```
   *(Üretim için kalıcı Linux sunucu önerilir; bu yalnızca acil demo yedeğidir.)*
+
+### Senaryo D — GPU'suz VDS + Lightning AI GPU
+- **Ne zaman seçin?** Sürekli açık bir VDS istiyor, ancak GPU'lu sunucunun aylık ücretini ödemek istemiyorsanız.
+- **Nasıl çalışır?** Senaryo B'deki VDS uygulamanın tek adresi olur. Caddy yalnızca video analizi isteklerini (`/api/analysis/*`) Lightning AI üzerindeki T4 GPU'ya iletir; kalan her şey VDS'te çalışır.
+- **Sınırı:** Lightning Studio kapalıyken video analizi yapılamaz, diğer özellikler çalışır. İki sunucuda `TEAM_ACCESS_KEY` aynı olmalıdır.
+- **Durum:** Lightning'e telefondan doğrudan bağlanarak analiz 27 Aralık 2026'da denendi. VDS üzerinden iletim hazırlandı, gerçek bir VDS'te henüz denenmedi.
+- **Kurulum:** VDS için Bölüm 4'ü `--cpu` ile uygulayın, GPU tarafı için [deployment/lightning/README.md](../deployment/lightning/README.md) belgesini izleyin.
 
 ---
 
@@ -204,7 +211,7 @@ Otomatik betik yerine her adımı kendiniz görmek isterseniz aşağıdaki blokl
 ```bash
 # 1) Sistem güncelleme ve temel araçlar (OpenCV, MediaPipe, Türkçe font ve Ollama için gerekli paketler dahil)
 sudo apt-get update && sudo apt-get full-upgrade -y
-sudo apt-get install -y ca-certificates curl git gnupg nano zstd openssl ffmpeg fonts-dejavu-core python3 python3-venv python3-pip ufw libgl1
+sudo apt-get install -y ca-certificates curl git gnupg nano zstd openssl ffmpeg fonts-dejavu-core python3 python3-venv python3-pip ufw libgl1 libgles2 libegl1
 sudo apt-get install -y libglib2.0-0t64 || sudo apt-get install -y libglib2.0-0
 
 # 2) Node.js 24 LTS kurulumu
@@ -547,6 +554,7 @@ Sunumdan önce telefonun galerisine **2 hazır test videosu** (1 **Tipik** refer
 | **HTTP 413 (`Video dosyası boyut sınırını aşıyor`)** | Proxy yükleme boyutu düşük kalmış. | `/etc/caddy/Caddyfile` içinde `request_body { max_size 380MB }` (Nginx ise `client_max_body_size 380M;`) tanımlayıp proxy'yi yeniden yükleyin. |
 | **HTTP 504 (`Sunucu geçici olarak yanıt veremedi`)** | Proxy yanıt zaman aşımı kısa. | `Caddyfile` içinde `response_header_timeout 420s` olduğunu doğrulayın. |
 | **Analiz çok yavaş veya `Ollama erişilemiyor`** | GPU sürücüsü eksik veya Ollama servisi çalışmıyor. | Sunucuda `nvidia-smi` ve `sudo systemctl status ollama` kontrol edin; başlatmak için `sudo systemctl enable --now ollama`. |
+| **`libGLESv2.so.2: cannot open shared object file`** | MediaPipe'ın kullandığı sistem kütüphaneleri eksik. | `sudo apt-get install -y libgles2 libegl1` çalıştırıp analizi yeniden başlatın. |
 | **Analiz `CUDA out of memory` hatası** | 6–8 GB VRAM'li GPU'da aynı anda başka bir ağır işlem çalışıyor. | `ollama ps` ile gereksiz modelleri kontrol edin; sunucuda yalnızca tek analiz işi (sistem bunu otomatik kilitler) çalıştığından emin olun. |
 | **Video üretiminde `reliable_price_required` veya `price_expired` hatası** | Fal.ai manifesti henüz oluşturulmamış veya 24 saatlik fiyat geçerlilik süresi dolmuş. | Sunucuda `sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm run video:prepare"` çalıştırıp `sudo systemctl restart norogelisim-api` yapın. |
 | **APK telefona yüklenmiyor (`Uygulama yüklenmedi`)** | Telefonda farklı imzalı eski bir sürüm kurulu. | Telefondaki eski `neuro_awareness_app` uygulamasını kaldırıp yeni `app-release.apk` dosyasını tekrar kurun. |

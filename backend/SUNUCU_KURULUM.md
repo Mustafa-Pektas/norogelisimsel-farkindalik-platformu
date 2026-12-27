@@ -1,5 +1,8 @@
 # İlk uzak backend kurulumu
 
+> **Eski belge:** Ekim 2026'daki Docker düzenini anlatır ve kayıt amacıyla saklanır.
+> Güncel kurulum için [Genel Devreye Alma ve Sunucuya Taşıma Kılavuzu](../docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md) belgesini kullanın.
+
 ## Durum ve kapsam
 
 Bu belge tekrarlanabilir kurulum ve iki ayrı erişim biçimini açıklar: ekip için
