@@ -1,75 +1,62 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Merkezi renk token'ları — sıcak kâğıt yüzeyi, derin botanik orman-adaçayı
-/// vurgu yüzeyleri ve sıcak toprak-kehribar ikincil tonlarıyla editoryal tasarım sistemi.
+/// İsviçre-Editoryal Klinik Alan Defteri renk sistemi (impeccable.style craft-floor uyumlu):
+/// Sakin mat kâğıt zemini (#F7F5F0), tek otoriter derin orman aksiyon rengi (#163D2E),
+/// ölçülü pişmiş toprak vurgusu (#C05A2B) ve yüksek AA/AAA kontrastlı mürekkep tonları.
 abstract final class AppColors {
-  static const Color canvas = Color(0xFFF5F2EB);
+  static const Color canvas = Color(0xFFF7F5F0);
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceMuted = Color(0xFFECE7DC);
-  static const Color surfaceSubtle = Color(0xFFFAF8F3);
+  static const Color surfaceMuted = Color(0xFFEEEAE1);
+  static const Color surfaceSubtle = Color(0xFFFAF8F4);
 
-  static const Color ink = Color(0xFF13221C);
-  static const Color inkSecondary = Color(0xFF42524A);
-  static const Color inkMuted = Color(0xFF6B7971);
+  static const Color ink = Color(0xFF111C17);
+  static const Color inkSecondary = Color(0xFF3E4C45);
+  static const Color inkMuted = Color(0xFF5A6861); // >= 5.5:1 AA on #F7F5F0
 
-  static const Color border = Color(0xFFE6E0D4);
-  static const Color borderStrong = Color(0xFFD0C8B8);
+  static const Color border = Color(0xFFE5E0D5);
+  static const Color borderStrong = Color(0xFFCDC6B7);
 
-  /// Derin botanik orman — ana eylemler, editoryal hero ve yüzer alt çubuk.
-  static const Color forestDeep = Color(0xFF122B22);
-  static const Color forestMid = Color(0xFF1E4939);
-  static const Color primary = Color(0xFF1B4332);
-  static const Color primarySoft = Color(0xFFE6F0EA);
-  static const Color primaryInk = Color(0xFF122E23);
+  static const Color forestDeep = Color(0xFF163D2E);
+  static const Color forestMid = Color(0xFF1F513E);
+  static const Color primary = Color(0xFF163D2E);
+  static const Color primarySoft = Color(0xFFE7F0EC);
+  static const Color primaryInk = Color(0xFF102E22);
 
-  static const Color teal = Color(0xFF215E53);
-  static const Color tealSoft = Color(0xFFE8F3EF);
+  static const Color teal = Color(0xFF1F5E53);
+  static const Color tealSoft = Color(0xFFE9F3F0);
 
-  static const Color emerald = Color(0xFF1D6B46);
-  static const Color emeraldSoft = Color(0xFFE7F5EC);
+  static const Color emerald = Color(0xFF1B6A44);
+  static const Color emeraldSoft = Color(0xFFE9F5EE);
 
-  /// Sıcak toprak / kehribar — amblem tohumu ve ikincil yaratıcı akış vurgusu.
-  static const Color amber = Color(0xFFB35C28);
-  static const Color amberGlow = Color(0xFFE9A065);
-  static const Color amberSoft = Color(0xFFFCF1E6);
-  static const Color amberBorder = Color(0xFFEDD0B3);
+  static const Color amber = Color(0xFFB55327);
+  static const Color amberGlow = Color(0xFFE8A46C);
+  static const Color amberSoft = Color(0xFFFDF3EA);
+  static const Color amberBorder = Color(0xFFEBD2B9);
 
-  static const Color rose = Color(0xFFB53B48);
-  static const Color roseSoft = Color(0xFFFDEFF0);
+  static const Color rose = Color(0xFFB23846);
+  static const Color roseSoft = Color(0xFFFDF0F1);
 }
 
 abstract final class AppShadows {
-  static List<BoxShadow> get card => [
+  /// Yalnız gerçek yüzer öğeler için fısıltı gölge (yüzer alt çubuk ve sinematik video).
+  static List<BoxShadow> get floating => [
     BoxShadow(
-      color: AppColors.forestDeep.withValues(alpha: 0.05),
-      blurRadius: 18,
-      offset: const Offset(0, 6),
+      color: AppColors.ink.withValues(alpha: 0.08),
+      blurRadius: 24,
+      offset: const Offset(0, 8),
     ),
     BoxShadow(
-      color: AppColors.forestDeep.withValues(alpha: 0.025),
-      blurRadius: 4,
-      offset: const Offset(0, 1),
-    ),
-  ];
-
-  static List<BoxShadow> get hero => [
-    BoxShadow(
-      color: AppColors.forestDeep.withValues(alpha: 0.20),
-      blurRadius: 28,
-      offset: const Offset(0, 12),
-    ),
-    BoxShadow(
-      color: AppColors.forestDeep.withValues(alpha: 0.08),
-      blurRadius: 8,
-      offset: const Offset(0, 3),
+      color: AppColors.ink.withValues(alpha: 0.03),
+      blurRadius: 6,
+      offset: const Offset(0, 2),
     ),
   ];
 
-  static List<BoxShadow> get dock => [
+  static List<BoxShadow> get media => [
     BoxShadow(
-      color: AppColors.forestDeep.withValues(alpha: 0.28),
-      blurRadius: 26,
+      color: AppColors.ink.withValues(alpha: 0.14),
+      blurRadius: 22,
       offset: const Offset(0, 10),
     ),
   ];
@@ -80,17 +67,23 @@ abstract final class AppTheme {
   static const String displayFont = 'EditorialSerif';
 
   static TextStyle display({
-    double fontSize = 22,
+    double fontSize = 24,
     Color color = AppColors.ink,
-    double height = 1.18,
-    double letterSpacing = -0.35,
+    FontWeight fontWeight = FontWeight.w600,
+    double height = 1.16,
+    double letterSpacing = -0.45,
   }) => TextStyle(
     fontFamily: displayFont,
     fontSize: fontSize,
-    fontWeight: FontWeight.w400,
+    fontWeight: fontWeight,
     color: color,
     height: height,
     letterSpacing: letterSpacing,
+  );
+
+  static const TextStyle tabularMono = TextStyle(
+    fontFamily: fontFamily,
+    fontFeatures: [FontFeature.tabularFigures()],
   );
 
   static ThemeData get light {
@@ -102,7 +95,7 @@ abstract final class AppTheme {
       surface: AppColors.surface,
       brightness: Brightness.light,
     ).copyWith(
-      onPrimary: Colors.white,
+      onPrimary: const Color(0xFFFAF8F4),
       primaryContainer: AppColors.primarySoft,
       onPrimaryContainer: AppColors.primaryInk,
       secondaryContainer: AppColors.tealSoft,
@@ -129,14 +122,14 @@ abstract final class AppTheme {
           statusBarIconBrightness: Brightness.dark,
           statusBarBrightness: Brightness.light,
         ),
-        iconTheme: IconThemeData(color: AppColors.ink, size: 21),
-        actionsIconTheme: IconThemeData(color: AppColors.ink, size: 20),
+        iconTheme: IconThemeData(color: AppColors.ink, size: 22),
+        actionsIconTheme: IconThemeData(color: AppColors.inkSecondary, size: 21),
         titleTextStyle: TextStyle(
-          fontFamily: displayFont,
+          fontFamily: fontFamily,
           color: AppColors.ink,
-          fontSize: 19.5,
-          fontWeight: FontWeight.w400,
-          letterSpacing: -0.3,
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.35,
         ),
       ),
       cardTheme: CardThemeData(
@@ -145,29 +138,30 @@ abstract final class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           side: const BorderSide(color: AppColors.border),
         ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: AppColors.surface,
         surfaceTintColor: Colors.transparent,
-        elevation: 8,
+        elevation: 6,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           side: const BorderSide(color: AppColors.border),
         ),
       ),
       dividerTheme: const DividerThemeData(
         color: AppColors.border,
-        thickness: 0.75,
+        thickness: 0.8,
         space: 1,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.forestDeep,
-          foregroundColor: const Color(0xFFFAF7F0),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14.5),
+          foregroundColor: const Color(0xFFFAF8F4),
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13.5),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -183,8 +177,9 @@ abstract final class AppTheme {
         style: ElevatedButton.styleFrom(
           elevation: 0,
           backgroundColor: AppColors.forestDeep,
-          foregroundColor: const Color(0xFFFAF7F0),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14.5),
+          foregroundColor: const Color(0xFFFAF8F4),
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13.5),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -200,6 +195,7 @@ abstract final class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.ink,
           backgroundColor: AppColors.surface,
+          minimumSize: const Size(0, 48),
           side: const BorderSide(color: AppColors.borderStrong),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           shape: RoundedRectangleBorder(
@@ -216,6 +212,7 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: AppColors.primary,
+          minimumSize: const Size(48, 44),
           textStyle: const TextStyle(
             fontFamily: fontFamily,
             fontSize: 13.5,
@@ -226,18 +223,18 @@ abstract final class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: AppColors.surfaceSubtle,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(13),
           borderSide: const BorderSide(color: AppColors.borderStrong),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(13),
           borderSide: const BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.6),
+          borderRadius: BorderRadius.circular(13),
+          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
         ),
         labelStyle: const TextStyle(fontSize: 13, color: AppColors.inkSecondary),
         hintStyle: const TextStyle(fontSize: 13, color: AppColors.inkMuted),
@@ -247,7 +244,7 @@ abstract final class AppTheme {
         selectedColor: AppColors.primarySoft,
         side: const BorderSide(color: AppColors.border),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(10),
         ),
         labelStyle: const TextStyle(
           fontFamily: fontFamily,
@@ -266,7 +263,7 @@ abstract final class AppTheme {
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.selected)) {
-              return const Color(0xFFFAF7F0);
+              return const Color(0xFFFAF8F4);
             }
             return AppColors.inkSecondary;
           }),
@@ -274,7 +271,7 @@ abstract final class AppTheme {
             const BorderSide(color: AppColors.borderStrong),
           ),
           shape: WidgetStateProperty.all(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
           ),
         ),
       ),
@@ -288,15 +285,15 @@ abstract final class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.forestDeep,
+        backgroundColor: AppColors.ink,
         contentTextStyle: const TextStyle(
           fontFamily: fontFamily,
-          color: Color(0xFFFAF7F0),
+          color: Color(0xFFFAF8F4),
           fontSize: 13,
           fontWeight: FontWeight.w500,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
         ),
       ),
     );

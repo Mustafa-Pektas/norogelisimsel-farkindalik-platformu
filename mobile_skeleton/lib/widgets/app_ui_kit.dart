@@ -1,8 +1,9 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../models/behavior_cards.dart';
 import '../theme/app_theme.dart';
 
-/// Yumuşak renkli, yüksek okunurluklu durum / kategori rozeti.
+/// Ölçülü, yalnızca anlamlı durumlar için kullanılan sade rozet.
 class AppStatusBadge extends StatelessWidget {
   const AppStatusBadge({
     super.key,
@@ -24,17 +25,16 @@ class AppStatusBadge extends StatelessWidget {
       softWrap: true,
       style: TextStyle(
         fontSize: 11,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w600,
         color: foreground,
-        letterSpacing: -0.1,
+        letterSpacing: -0.05,
       ),
     );
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 3.5),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: foreground.withValues(alpha: 0.14)),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: icon == null
           ? textWidget
@@ -50,7 +50,7 @@ class AppStatusBadge extends StatelessWidget {
   }
 }
 
-/// AppBar ve üst araç çubuğu için beyaz dairesel dokunsal simge düğmesi.
+/// AppBar için sakin, 48x48 dokunma hedefli, çerçevesiz simge düğmesi.
 class AppCircleIconButton extends StatelessWidget {
   const AppCircleIconButton({
     super.key,
@@ -67,39 +67,69 @@ class AppCircleIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: Center(
-        child: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            shape: BoxShape.circle,
-            border: Border.all(color: AppColors.border),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.forestDeep.withValues(alpha: 0.05),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: IconButton(
-            key: iconKey,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
-            icon: Icon(icon, size: 19, color: AppColors.ink),
-            tooltip: tooltip,
-            onPressed: onPressed,
-          ),
+    return IconButton(
+      key: iconKey,
+      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      icon: Icon(icon, size: 21, color: AppColors.ink),
+      tooltip: tooltip,
+      onPressed: onPressed,
+    );
+  }
+}
+
+/// İnce dokunsal basma geri bildirimi (90ms yumuşak ölçek + isteğe bağlı haptik).
+class TactileScaleTap extends StatefulWidget {
+  const TactileScaleTap({
+    super.key,
+    required this.child,
+    required this.onTap,
+    this.borderRadius = const BorderRadius.all(Radius.circular(18)),
+    this.haptic = true,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final BorderRadius borderRadius;
+  final bool haptic;
+
+  @override
+  State<TactileScaleTap> createState() => _TactileScaleTapState();
+}
+
+class _TactileScaleTapState extends State<TactileScaleTap> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedScale(
+      scale: _pressed ? 0.985 : 1.0,
+      duration: const Duration(milliseconds: 90),
+      curve: Curves.easeOutCubic,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: widget.borderRadius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: widget.borderRadius,
+          onTapDown: widget.onTap == null ? null : (_) => setState(() => _pressed = true),
+          onTapCancel: () => setState(() => _pressed = false),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTap: widget.onTap == null
+              ? null
+              : () {
+                  if (widget.haptic) {
+                    HapticFeedback.lightImpact();
+                  }
+                  widget.onTap!();
+                },
+          child: widget.child,
         ),
       ),
     );
   }
 }
 
-/// Ekran içi editoryal serif bölüm başlığı.
+/// Ekran içi sakin editoryal bölüm başlığı (başlık üstü boşluğu altından fazla olacak ritim).
 class AppSectionHeader extends StatelessWidget {
   const AppSectionHeader({
     super.key,
@@ -115,24 +145,29 @@ class AppSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(
-                title,
-                style: AppTheme.display(
-                  fontSize: 19.5,
-                  color: AppColors.ink,
-                  letterSpacing: -0.3,
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTheme.display(
+                    fontSize: 21,
+                    color: AppColors.ink,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.35,
+                  ),
                 ),
               ),
-              ?badge,
+              if (badge != null) ...[
+                const SizedBox(width: 8),
+                badge!,
+              ],
             ],
           ),
           if (subtitle != null) ...[
@@ -140,9 +175,9 @@ class AppSectionHeader extends StatelessWidget {
             Text(
               subtitle!,
               style: const TextStyle(
-                fontSize: 12.5,
+                fontSize: 12.8,
                 color: AppColors.inkMuted,
-                height: 1.42,
+                height: 1.44,
               ),
             ),
           ],
@@ -178,7 +213,7 @@ class AppGroupLabel extends StatelessWidget {
         label,
         style: TextStyle(
           fontSize: 10.5,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           color: accentColor,
           letterSpacing: 0.9,
         ),
@@ -187,8 +222,130 @@ class AppGroupLabel extends StatelessWidget {
   }
 }
 
-/// Ana panel ve stüdyo üstü için derin botanik orman mimari vitrin yüzeyi.
-/// Uygulama logosundaki koruyucu kavis ve güneş ışığı tohumunu özel çizimle taşır.
+/// İMZA BİLEŞEN (Signature Move): D01–D10 Gelişimsel Gözlem Spektrum Şeridi.
+/// 10 davranış kartını gelişim kümesine göre tek bakışta görselleştirir; her birine dokununca
+/// ilgili gözlem kartını doğrudan açar.
+class DevelopmentalSpectrumStrip extends StatelessWidget {
+  const DevelopmentalSpectrumStrip({
+    super.key,
+    required this.cards,
+    required this.videoReadyIds,
+    required this.onSelectCard,
+  });
+
+  final List<BehaviorCard> cards;
+  final Set<String> videoReadyIds;
+  final ValueChanged<BehaviorCard> onSelectCard;
+
+  Color _barColor(String id) {
+    if (videoReadyIds.contains(id)) return AppColors.forestDeep;
+    if (id == 'D03' || id == 'D05') return AppColors.teal;
+    if (id == 'D04' || id == 'D07') return AppColors.amber;
+    return const Color(0xFF9C9688);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            for (var i = 0; i < cards.length; i++) ...[
+              if (i > 0) const SizedBox(width: 4),
+              Expanded(
+                child: Tooltip(
+                  message: '${cards[i].id} · ${cards[i].title}',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      onSelectCard(cards[i]);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        children: [
+                          Container(
+                            height: videoReadyIds.contains(cards[i].id) ? 10 : 6,
+                            margin: EdgeInsets.only(
+                              top: videoReadyIds.contains(cards[i].id) ? 0 : 2,
+                              bottom: videoReadyIds.contains(cards[i].id) ? 0 : 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _barColor(cards[i].id),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            cards[i].id.substring(1),
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: videoReadyIds.contains(cards[i].id)
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                              color: videoReadyIds.contains(cards[i].id)
+                                  ? AppColors.forestDeep
+                                  : AppColors.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 4),
+        const Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            _SpectrumLegendDot(color: AppColors.forestDeep, label: 'Videolu örnek (01–02)'),
+            _SpectrumLegendDot(color: AppColors.teal, label: 'Ortak dikkat'),
+            _SpectrumLegendDot(color: AppColors.amber, label: 'Oyun & etkileşim'),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SpectrumLegendDot extends StatelessWidget {
+  const _SpectrumLegendDot({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11,
+            color: AppColors.inkMuted,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Guided Video vb. alt ekranlar için sade, mat derin orman editoryal üst yüzey (parıltısız).
 class AppHeroBanner extends StatelessWidget {
   const AppHeroBanner({
     super.key,
@@ -209,147 +366,59 @@ class AppHeroBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF10281F),
-            Color(0xFF1A4032),
-            Color(0xFF214E3D),
-          ],
-          stops: [0.0, 0.58, 1.0],
-        ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: AppShadows.hero,
+        color: AppColors.forestDeep,
+        borderRadius: BorderRadius.circular(20),
       ),
-      child: Stack(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: CustomPaint(painter: _BotanicalHeroPainter()),
+          if (eyebrow != null && eyebrow!.isNotEmpty) ...[
+            Text(
+              eyebrow!.toUpperCase(),
+              style: const TextStyle(
+                color: AppColors.amberGlow,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.1,
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          Text(
+            title,
+            style: AppTheme.display(
+              fontSize: 24,
+              color: const Color(0xFFFAF8F4),
+              fontWeight: FontWeight.w600,
+              height: 1.15,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (eyebrow != null && eyebrow!.isNotEmpty) ...[
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: AppColors.amberGlow,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 7),
-                      Flexible(
-                        child: Text(
-                          eyebrow!.toUpperCase(),
-                          style: const TextStyle(
-                            color: AppColors.amberGlow,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.15,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                Text(
-                  title,
-                  style: AppTheme.display(
-                    fontSize: 25,
-                    color: const Color(0xFFFAF7F0),
-                    height: 1.16,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    color: const Color(0xFFFAF7F0).withValues(alpha: 0.80),
-                    fontSize: 13,
-                    height: 1.48,
-                  ),
-                ),
-                if (chips.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Wrap(spacing: 8, runSpacing: 7, children: chips),
-                ],
-                if (action != null) ...[
-                  const SizedBox(height: 16),
-                  action!,
-                ],
-              ],
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            style: TextStyle(
+              color: const Color(0xFFFAF8F4).withValues(alpha: 0.80),
+              fontSize: 13,
+              height: 1.46,
             ),
           ),
+          if (chips.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Wrap(spacing: 8, runSpacing: 6, children: chips),
+          ],
+          if (action != null) ...[
+            const SizedBox(height: 14),
+            action!,
+          ],
         ],
       ),
     );
   }
 }
 
-class _BotanicalHeroPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    // 1. Yumuşak sıcak kehribar gün ışığı parıltısı (sağ üst)
-    final sunCenter = Offset(size.width * 0.92, size.height * 0.14);
-    final sunGlow = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          AppColors.amberGlow.withValues(alpha: 0.28),
-          AppColors.amberGlow.withValues(alpha: 0.0),
-        ],
-      ).createShader(Rect.fromCircle(center: sunCenter, radius: size.width * 0.42));
-    canvas.drawCircle(sunCenter, size.width * 0.42, sunGlow);
-
-    // 2. İnce organik koruyucu kavis halkaları (uygulama ambleminin mimari yansıması)
-    final arcPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
-      ..color = const Color(0xFFFAF7F0).withValues(alpha: 0.10);
-
-    final arcCenter = Offset(size.width * 0.96, size.height * 0.86);
-    for (final r in [size.width * 0.24, size.width * 0.36, size.width * 0.48]) {
-      canvas.drawArc(
-        Rect.fromCircle(center: arcCenter, radius: r),
-        math.pi * 0.95,
-        math.pi * 0.72,
-        false,
-        arcPaint,
-      );
-    }
-
-    // 3. Zarif kehribar vurgulu organik yaprak/tohum eğrisi
-    final accentArc = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0
-      ..strokeCap = StrokeCap.round
-      ..color = AppColors.amberGlow.withValues(alpha: 0.36);
-    canvas.drawArc(
-      Rect.fromCircle(center: sunCenter, radius: 52),
-      math.pi * 0.45,
-      math.pi * 0.65,
-      false,
-      accentArc,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-/// Derin botanik hero üzerinde yarı saydam cam kapsül etiketi.
+/// Derin orman yüzey üzerinde yalın özet etiketi.
 class AppHeroChip extends StatelessWidget {
   const AppHeroChip({super.key, required this.icon, required this.label});
 
@@ -359,26 +428,24 @@ class AppHeroChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10.5, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13.5, color: AppColors.amberGlow),
-          const SizedBox(width: 6),
+          Icon(icon, size: 13, color: AppColors.amberGlow),
+          const SizedBox(width: 5.5),
           Flexible(
             child: Text(
               label,
               softWrap: true,
               style: const TextStyle(
-                color: Color(0xFFFAF7F0),
+                color: Color(0xFFFAF8F4),
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                letterSpacing: -0.1,
               ),
             ),
           ),
@@ -388,56 +455,16 @@ class AppHeroChip extends StatelessWidget {
   }
 }
 
-/// Bento kartları için köşe organik doku boyayıcısı.
-class BentoCornerArtPainter extends CustomPainter {
-  const BentoCornerArtPainter({required this.color, this.style = 0});
-
-  final Color color;
-  final int style;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
-      ..color = color.withValues(alpha: 0.14);
-
-    if (style == 0) {
-      // Odak / bakış halkaları (Video Analizi)
-      final c = Offset(size.width * 0.88, size.height * 0.18);
-      for (final r in [24.0, 44.0, 64.0]) {
-        canvas.drawCircle(c, r, p);
-      }
-    } else {
-      // Organik dallanma kavisleri (Simülasyon Stüdyosu)
-      final c = Offset(size.width * 0.92, size.height * 0.84);
-      for (final r in [28.0, 50.0, 72.0]) {
-        canvas.drawArc(
-          Rect.fromCircle(center: c, radius: r),
-          math.pi * 0.92,
-          math.pi * 0.72,
-          false,
-          p,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant BentoCornerArtPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.style != style;
-}
-
-/// Sakin, kutusuz görünümlü etik bilgilendirme ve sorumluluk reddi kapsülü.
+/// Sakin, kutu kalabalığı yaratmayan ince çizgili bilgilendirme şeridi.
 class AppNoticeBanner extends StatelessWidget {
   const AppNoticeBanner({
     super.key,
     required this.text,
     this.title,
     this.icon = Icons.info_outline_rounded,
-    this.accentColor = AppColors.amber,
-    this.backgroundColor = AppColors.amberSoft,
-    this.borderColor = AppColors.amberBorder,
+    this.accentColor = AppColors.inkSecondary,
+    this.backgroundColor = AppColors.surfaceMuted,
+    this.borderColor = AppColors.border,
   });
 
   final String text;
@@ -451,25 +478,19 @@ class AppNoticeBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor.withValues(alpha: 0.8)),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: accentColor.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: accentColor, size: 15.5),
+          Padding(
+            padding: const EdgeInsets.only(top: 1.5),
+            child: Icon(icon, color: accentColor, size: 16),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 9),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -491,7 +512,7 @@ class AppNoticeBanner extends StatelessWidget {
                     fontSize: 12,
                     color: accentColor,
                     fontWeight: FontWeight.w500,
-                    height: 1.42,
+                    height: 1.44,
                   ),
                 ),
               ],

@@ -99,11 +99,11 @@ flutter:
           weight: 800
     - family: EditorialSerif
       fonts:
-        - asset: assets/fonts/YoungSerif-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/YoungSerif-Regular.ttf
+        - asset: assets/fonts/Spectral-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Spectral-SemiBold.ttf
           weight: 600
-        - asset: assets/fonts/YoungSerif-Regular.ttf
+        - asset: assets/fonts/Spectral-Bold.ttf
           weight: 700
 
   # An image asset can refer to one or more resolution-specific "variants", see

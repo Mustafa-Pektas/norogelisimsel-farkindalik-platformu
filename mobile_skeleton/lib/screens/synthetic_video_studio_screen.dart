@@ -1332,59 +1332,41 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                 subtitle: _showDeveloperTools
                     ? 'Kayıtlı D01/D02 dallı videolarını hemen oynatın veya aktif fal.ai planını açın.'
                     : 'Kayıtlı D01/D02 dallı eğitim videolarını hemen oynatın.',
-                badge: const AppStatusBadge(
-                  label: 'Hazır',
-                  background: AppColors.emeraldSoft,
-                  foreground: AppColors.emerald,
-                ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Container(
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF10281F), Color(0xFF1F4B3B)],
-                  ),
-                  borderRadius: BorderRadius.circular(22),
-                  boxShadow: AppShadows.hero,
+                  color: AppColors.forestDeep,
+                  borderRadius: BorderRadius.circular(20),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Material(
                   color: Colors.transparent,
                   child: ListTile(
                     key: const ValueKey('open-catalog-scenario'),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    leading: Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: AppColors.amberGlow.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.amberGlow.withValues(alpha: 0.35)),
-                      ),
-                      child: const Icon(Icons.video_library_rounded, color: AppColors.amberGlow, size: 22),
-                    ),
-                    title: Wrap(
-                      spacing: 8,
-                      runSpacing: 5,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    title: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Kayıtlı videolarla D01 senaryosu',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: Color(0xFFFAF7F0)),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(20),
+                        Text(
+                          'Otomatik Eşleme',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.amberGlow,
+                            letterSpacing: 0.35,
                           ),
-                          child: const Text(
-                            'Otomatik Eşleme',
-                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.amberGlow),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          'Kayıtlı videolarla D01 senaryosu',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15.5,
+                            color: Color(0xFFFAF8F4),
+                            letterSpacing: -0.25,
                           ),
                         ),
                       ],
@@ -1393,17 +1375,17 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
                         'Senaryoyu seçin; videolar kategoriye göre eşlensin. Dalı seçerek sonuna kadar oynatın.',
-                        style: TextStyle(fontSize: 12, color: const Color(0xFFFAF7F0).withValues(alpha: 0.78), height: 1.38),
+                        style: TextStyle(fontSize: 12.2, color: const Color(0xFFFAF8F4).withValues(alpha: 0.78), height: 1.4),
                       ),
                     ),
                     trailing: Container(
-                      width: 34,
-                      height: 34,
+                      width: 38,
+                      height: 38,
                       decoration: const BoxDecoration(
-                        color: Color(0xFFFAF7F0),
+                        color: Color(0xFFFAF8F4),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.play_arrow_rounded, color: AppColors.forestDeep, size: 20),
+                      child: const Icon(Icons.play_arrow_rounded, color: AppColors.forestDeep, size: 22),
                     ),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                       builder: (_) => CatalogScenarioScreen(videoStore: widget.playbackVideoStore,
@@ -1417,7 +1399,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               color: Colors.white,
               clipBehavior: Clip.antiAlias,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(18),
                 side: const BorderSide(color: AppColors.border),
               ),
               child: Column(
@@ -1425,57 +1407,59 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                 children: [
                   const AppGroupLabel(
                     label: 'İNTERAKTİF VİDEO OYNATMA',
-                    accentColor: AppColors.teal,
+                    accentColor: AppColors.inkMuted,
                   ),
                   ListTile(
                     key: const ValueKey('open-d01-name-turning-playback'),
                     enabled: !_openingD01Playback,
                     dense: true,
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: AppColors.tealSoft,
-                        borderRadius: BorderRadius.circular(9),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    leading: const Text(
+                      'D01',
+                      style: TextStyle(
+                        fontFamily: AppTheme.displayFont,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                        color: AppColors.forestDeep,
                       ),
-                      child: const Icon(Icons.account_tree_outlined, color: AppColors.teal, size: 19),
                     ),
-                    title: const Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    title: const Text('D01 örneği: İsme yönelme', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: AppColors.ink)),
+                    subtitle: const Text('Ortak başlangıç ve seçilebilir üç kısa devam.', style: TextStyle(fontSize: 12, color: AppColors.inkMuted)),
+                    trailing: const Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('D01 örneği: İsme yönelme', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        AppStatusBadge(label: '3 Dal', background: AppColors.surfaceMuted, foreground: AppColors.inkSecondary),
+                        Text('3 dal', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.inkMuted)),
+                        SizedBox(width: 4),
+                        Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.inkMuted),
                       ],
                     ),
-                    subtitle: const Text('Ortak başlangıç ve seçilebilir üç kısa devam.', style: TextStyle(fontSize: 12)),
-                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                     onTap: _openingD01Playback ? null : () => _openBundledExample(d01NameTurningExample),
                   ),
-                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  const Divider(height: 1, indent: 60, endIndent: 16),
                   ListTile(
                     key: const ValueKey('open-d02-pointing-playback'),
                     enabled: !_openingD01Playback,
                     dense: true,
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: AppColors.tealSoft,
-                        borderRadius: BorderRadius.circular(9),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    leading: const Text(
+                      'D02',
+                      style: TextStyle(
+                        fontFamily: AppTheme.displayFont,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                        color: AppColors.forestDeep,
                       ),
-                      child: const Icon(Icons.assistant_direction_outlined, color: AppColors.teal, size: 19),
                     ),
-                    title: const Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    title: const Text('D02 örneği: İşaret yönü', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: AppColors.ink)),
+                    subtitle: const Text('Ortak başlangıç ve seçilebilir iki kısa devam.', style: TextStyle(fontSize: 12, color: AppColors.inkMuted)),
+                    trailing: const Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('D02 örneği: İşaret yönü', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        AppStatusBadge(label: '2 Dal', background: AppColors.surfaceMuted, foreground: AppColors.inkSecondary),
+                        Text('2 dal', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.inkMuted)),
+                        SizedBox(width: 4),
+                        Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.inkMuted),
                       ],
                     ),
-                    subtitle: const Text('Ortak başlangıç ve seçilebilir iki kısa devam.', style: TextStyle(fontSize: 12)),
-                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                     onTap: _openingD01Playback ? null : () => _openBundledExample(d02PointingDirectionExample),
                   ),
                   if (_showDeveloperTools) ...[
@@ -1601,7 +1585,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
 
             // BÖLÜM 2: SENARYO VE PROMPT ÜRETME STÜDYOSU
             KeyedSubtree(
@@ -1609,11 +1593,6 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               child: const AppSectionHeader(
                 title: '1. Hazırla',
                 subtitle: 'Davranış, yaş grubu ve ortamı seçip dinamik dallı veya tek yol senaryo üretin.',
-                badge: AppStatusBadge(
-                  label: 'Dinamik Üretim',
-                  background: AppColors.primarySoft,
-                  foreground: AppColors.primary,
-                ),
               ),
             ),
 
@@ -2248,9 +2227,8 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.border),
-        boxShadow: AppShadows.card,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

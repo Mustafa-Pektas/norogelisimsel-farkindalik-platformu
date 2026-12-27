@@ -80,28 +80,39 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-          const AppNoticeBanner(
-            icon: Icons.verified_user_outlined,
-            accentColor: AppColors.primaryInk,
-            backgroundColor: AppColors.primarySoft,
-            borderColor: Color(0xFFCFE0D6),
-            text:
-                'Bu uygulama konum izni istemez. Harita ve arama bağlantıları telefonunuzdaki ilgili '
-                'uygulamayı açar; güncel poliklinik ve randevu bilgisini başvurmadan önce MHRS veya '
-                'kurumdan doğrulayın.',
+          const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: 1.5),
+                child: Icon(
+                  Icons.verified_user_outlined,
+                  size: 16,
+                  color: AppColors.inkMuted,
+                ),
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Bu uygulama konum izni istemez. Harita ve arama bağlantıları telefonunuzdaki ilgili '
+                  'uygulamayı açar; güncel poliklinik ve randevu bilgisini başvurmadan önce MHRS veya '
+                  'kurumdan doğrulayın.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.inkMuted,
+                    height: 1.44,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           Container(
             width: double.infinity,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF10281F), Color(0xFF1F4B3B)],
-              ),
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: AppShadows.hero,
+              color: AppColors.forestDeep,
+              borderRadius: BorderRadius.circular(20),
             ),
             child: Padding(
               padding: const EdgeInsets.all(18),
@@ -111,8 +122,9 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
                   Text(
                     'Resmi Başvuru ve Harita',
                     style: AppTheme.display(
-                      fontSize: 20,
-                      color: const Color(0xFFFAF7F0),
+                      fontSize: 22,
+                      color: const Color(0xFFFAF8F4),
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -255,9 +267,8 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
             Container(
               decoration: BoxDecoration(
                 color: AppColors.surface,
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: AppColors.border),
-                boxShadow: AppShadows.card,
               ),
               clipBehavior: Clip.antiAlias,
               child: Column(

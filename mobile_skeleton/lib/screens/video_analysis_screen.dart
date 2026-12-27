@@ -1126,14 +1126,11 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
             Container(
               key: _previewKey,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: AppColors.forestDeep.withValues(alpha: 0.14),
-                ),
-                boxShadow: AppShadows.hero,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: AppShadows.media,
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(21),
+                borderRadius: BorderRadius.circular(20),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: _toggleControls,
@@ -1314,20 +1311,26 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
             ],
             const SizedBox(height: 12),
 
-            // VİDEO YÜKLEME VE KAYNAK SEÇİMİ
+            // VİDEO YÜKLEME VE KAYNAK SEÇİMİ (DURUMA DUYARLI BİRİNCİL VURGU)
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
                     key: const ValueKey('video-source-button'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.ink,
-                      backgroundColor: AppColors.surface,
-                      side: const BorderSide(color: AppColors.borderStrong),
+                      foregroundColor: _isCustomVideo
+                          ? AppColors.ink
+                          : const Color(0xFFFAF8F4),
+                      backgroundColor: _isCustomVideo
+                          ? AppColors.surface
+                          : AppColors.forestDeep,
+                      side: _isCustomVideo
+                          ? const BorderSide(color: AppColors.borderStrong)
+                          : BorderSide.none,
+                      minimumSize: const Size(double.infinity, 50),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
                     onPressed: _showVideoSourceSheet,
                     icon: Icon(
@@ -1335,13 +1338,15 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                           ? Icons.sync_rounded
                           : Icons.upload_file_outlined,
                       size: 18,
-                      color: AppColors.primary,
+                      color: _isCustomVideo
+                          ? AppColors.forestDeep
+                          : const Color(0xFFFAF8F4),
                     ),
                     label: Text(
                       _isCustomVideo ? 'Video Değiştir' : 'Video seç',
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
-                        fontSize: 13.5,
+                        fontSize: 14,
                       ),
                     ),
                   ),
@@ -1646,39 +1651,58 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 const SizedBox(height: 16),
               ],
 
-              // YETKİLİ MERKEZLER BUTONU
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: AppShadows.card,
+              // BOŞ ALANI ANLAMLI KILAN 3 ADIMLI OTONOM ANALİZ ÖZETİ (SONUÇ ÖNCESİ)
+              if (!hasServerResult && !_isAnalyzing) ...[
+                const SizedBox(height: 8),
+                const Divider(height: 1),
+                const SizedBox(height: 14),
+                const _AnalysisPipelineStep(
+                  step: '01',
+                  title: 'Sahne ve kişi takibi',
+                  detail: 'Çocuk ve yetişkin yüzleri elle işaretleme olmadan ayrıştırılır.',
                 ),
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 52),
-                    backgroundColor: AppColors.surface,
-                    side: const BorderSide(color: AppColors.borderStrong),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
+                const SizedBox(height: 10),
+                const _AnalysisPipelineStep(
+                  step: '02',
+                  title: 'Seslenme ve bakış doğrulaması',
+                  detail: 'Türkçe çağrılar, baş yönelimi ve hedef bakış çizgisi ölçülür.',
+                ),
+                const SizedBox(height: 10),
+                const _AnalysisPipelineStep(
+                  step: '03',
+                  title: 'Kanıtlı farkındalık özeti',
+                  detail: 'Her D01–D10 bulgusu zaman damgası ve işaretli video ile sunulur.',
+                ),
+                const SizedBox(height: 20),
+              ],
+
+              // YETKİLİ MERKEZLER BUTONU
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 50),
+                  backgroundColor: AppColors.surface,
+                  side: const BorderSide(color: AppColors.borderStrong),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const InstitutionsScreen(),
-                      ),
-                    );
-                  },
-                  icon: const Icon(
-                    Icons.local_hospital_outlined,
-                    color: AppColors.forestDeep,
-                  ),
-                  label: const Text(
-                    'Kurum bilgileri',
-                    style: TextStyle(
-                      color: AppColors.ink,
-                      fontWeight: FontWeight.w700,
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const InstitutionsScreen(),
                     ),
+                  );
+                },
+                icon: const Icon(
+                  Icons.local_hospital_outlined,
+                  color: AppColors.forestDeep,
+                ),
+                label: const Text(
+                  'Kurum bilgileri',
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -1754,37 +1778,25 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Colors.white, cardBg],
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: borderColor, width: 1.2),
-        boxShadow: AppShadows.card,
+        color: cardBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: cardColor.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(iconData, color: cardColor, size: 22),
-              ),
-              const SizedBox(width: 12),
+              Icon(iconData, color: cardColor, size: 22),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   _friendlyResultTitle(level),
                   style: AppTheme.display(
-                    fontSize: 18,
+                    fontSize: 20,
                     color: cardColor,
-                    letterSpacing: -0.25,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.3,
                   ),
                 ),
               ),
@@ -2109,5 +2121,64 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
       case AwarenessLevel.inconclusive:
         return 'Değerlendirilemedi — Yeterli Görsel/Ses Kanıtı Yok';
     }
+  }
+}
+
+class _AnalysisPipelineStep extends StatelessWidget {
+  const _AnalysisPipelineStep({
+    required this.step,
+    required this.title,
+    required this.detail,
+  });
+
+  final String step;
+  final String title;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 28,
+          child: Text(
+            step,
+            style: TextStyle(
+              fontFamily: AppTheme.displayFont,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: AppColors.amber,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                detail,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.inkMuted,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
