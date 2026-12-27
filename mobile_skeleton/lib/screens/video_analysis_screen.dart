@@ -1642,7 +1642,7 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                         height: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Colors.white,
+                          color: AppColors.primary,
                         ),
                       )
                     : const Icon(Icons.auto_graph_rounded),

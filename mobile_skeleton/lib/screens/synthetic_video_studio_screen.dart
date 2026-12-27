@@ -2484,12 +2484,12 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                     ),
               onPressed: _isGenerating ? null : () => _generateScenario(incrementSeed: true),
               icon: _isGenerating
-                  ? SizedBox(
+                  ? const SizedBox(
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: _selectedEngine == 'server' ? AppColors.ink : Colors.white,
+                        color: AppColors.primary,
                       ),
                     )
                   : Icon(
