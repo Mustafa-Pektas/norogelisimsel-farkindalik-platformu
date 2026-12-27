@@ -21,6 +21,7 @@ Bu `README.md`, **27 Aralık 2026** itibarıyla platformun tamamlanmış teslim-
 | **[Kullanım Rehberi (Mobil)](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/blob/entegrasyon/mobile_skeleton/docs/KULLANIM_REHBERI.md)** | Mobil ekranların amacı, kullanım akışları ve mevcut sınırlar |
 | **[Haftalık Raporlar (1–10. Hafta)](Haftal%C4%B1k%20Raporlar/)** | Proje sürecinin haftalık ilerleme kayıtları |
 | **[Deney Raporları](Deney%20Raporlar%C4%B1/)** | Model karşılaştırma ve stres testi deney sonuçları |
+| **[CORDIS Benzer Proje Araştırması](CORDIS%20Ara%C5%9Ft%C4%B1rmas%C4%B1/)** | Avrupa Komisyonu CORDIS veri tabanında 58 AB projesinin incelenmesi, en yakın 12 projenin karşılaştırması ve özgünlük raporu (Word `.docx`) |
 | **[Literatür Taraması](literatur/README.md)** | Akademik kaynaklar, tıklanabilir bağlantılar ve projeyle ilişkileri |
 | **[RAG Kaynak ve Klinik Dayanaklar](RAG_KAYNAK_VE_KLINIK_DAYANAKLAR.md)** | Davranış kartlarının referans temelleri |
 
