@@ -63,8 +63,49 @@ class GuidedPlanGraphConverter {
 
   static String _fmtSec(Object? raw) {
     if (raw is! num || !raw.isFinite) return '?';
-    if (raw == raw.roundToDouble()) return raw.round().toString();
-    return raw.toStringAsFixed(1);
+    final rounded1 = (raw * 10).round() / 10;
+    if (rounded1 == rounded1.roundToDouble()) return rounded1.round().toString();
+    return rounded1.toStringAsFixed(1);
+  }
+
+  static const _targetTranslations = <String, String>{
+    'mother': 'Anne',
+    'mom': 'Anne',
+    'father': 'Baba',
+    'dad': 'Baba',
+    'aunt': 'Teyze',
+    'uncle': 'Amca',
+    'grandmother': 'Anneanne',
+    'grandma': 'Anneanne',
+    'grandfather': 'Dede',
+    'grandpa': 'Dede',
+    'teacher': 'Öğretmen',
+    'caregiver': 'Bakım veren',
+    'parent': 'Ebeveyn',
+    'adult': 'Yetişkin',
+    'adult face': 'Yetişkin yüzü',
+    'mother face': 'Annenin yüzü',
+    'father face': 'Babanın yüzü',
+    'aunt face': 'Teyzenin yüzü',
+    'child': 'Çocuk',
+    'toy': 'Oyuncak',
+    'blocks': 'Bloklar',
+    'wooden blocks': 'Ahşap bloklar',
+    'cup': 'Bardak',
+    'doll': 'Oyuncak bebek',
+    'ball': 'Top',
+    'car': 'Oyuncak araba',
+    'paper': 'Kâğıt',
+    'crayon': 'Boya kalemi',
+    'bucket': 'Kova',
+    'box': 'Kutu',
+    'basket': 'Sepet',
+  };
+
+  static String _localizeTarget(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    return _targetTranslations[trimmed.toLowerCase()] ?? trimmed;
   }
 
   static String _resolveProfile(
@@ -227,7 +268,7 @@ class GuidedPlanGraphConverter {
       final endS = _fmtSec(cue['end']);
       final observeUntilS = _fmtSec(cue['observeUntil']);
       final dialogue = (cue['dialogue'] as String?)?.trim() ?? '';
-      final target = (cue['target'] as String?)?.trim() ?? '';
+      final target = _localizeTarget((cue['target'] as String?) ?? '');
       final action = (cue['action'] as String?)?.trim() ?? '';
       final response = (cue['response'] as String?)?.trim() ?? '';
 

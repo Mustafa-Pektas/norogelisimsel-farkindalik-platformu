@@ -160,6 +160,29 @@ void main() {
       expect(repeated.highlight.activeSceneIds, containsAll(['cue_1', 'step_1_yes', 'cue_2', 'step_2_uncertain', 'completed']));
       expect(repeated.highlight.stoppedSceneIds, containsAll(['step_1_no', 'step_2_yes', 'step_2_no']));
     });
+
+    test('Küsuratlı tam saniyeleri (.0) temizler ve İngilizce hedef rollerini Türkçeleştirir', () {
+      final payload = _sampleGuidedPayload(
+        cues: [
+          {
+            'behaviorId': 'D07',
+            'profile': 'atipik',
+            'start': 49.98,
+            'end': 52.01,
+            'observeUntil': 62.02,
+            'target': 'aunt',
+            'dialogue': '',
+          },
+        ],
+      );
+      (payload['plan'] as Map<String, dynamic>)['duration'] = 89.98;
+      final bundle = GuidedPlanGraphConverter.convert(payload)!;
+      expect(bundle.sourceLabel, contains('90 sn'));
+      expect(bundle.sourceLabel, isNot(contains('90.0')));
+      final cueNode = bundle.graph.scenes.firstWhere((s) => s.id == 'cue_1');
+      expect(cueNode.summary, '50–62 sn · Teyze');
+      expect(cueNode.description, contains('Hedef: Teyze'));
+    });
   });
 
   group('ScenarioGraphScreen yeşil yol vurgusu ve adım adım akış', () {

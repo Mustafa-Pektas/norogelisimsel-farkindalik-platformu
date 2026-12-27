@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/scenario_graph.dart';
+import '../theme/app_theme.dart';
 
 /// Aktif izlenen yol, duran yan dallar ve adım adım ilerleme vurgusu.
 class ScenarioGraphHighlight {
@@ -93,7 +94,7 @@ class _ScenarioGraphScreenState extends State<ScenarioGraphScreen> {
     backgroundColor: Colors.white,
     appBar: AppBar(
       title: const Text('Senaryo Grafı'),
-      backgroundColor: const Color(0xFF142540),
+      backgroundColor: AppColors.ink,
       foregroundColor: Colors.white,
     ),
     body: SafeArea(

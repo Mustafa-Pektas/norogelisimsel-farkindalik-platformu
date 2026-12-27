@@ -66,23 +66,21 @@ sudo bash /tmp/norogelisim-setup/deployment/unified-server/install_ubuntu.sh --g
 sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm run video:prepare && npm run server:check"
 
 # 3) Fiziksel Android telefon için Release APK derleme (Windows/macOS/Linux PC'de, Flutter 3.47.5)
+#    Not: Kalıcı erişim anahtarını APK'ya gömmek yerine kurulum sonrası uygulama içindeki
+#    "Sunucu Bağlantı Ayarları" ekranından girin.
 cd mobile_skeleton
 flutter build apk --release \
-  --dart-define=SCENARIO_SERVER_URL=https://api.alanadiniz.com \
-  --dart-define=TEAM_ACCESS_KEY=<en-az-24-karakter-ekip-anahtari> \
-  --dart-define=VIDEO_ACCESS_TOKEN=<en-az-24-karakter-ekip-anahtari>
+  --dart-define=SCENARIO_SERVER_URL=https://api.alanadiniz.com
 ```
 
 ---
 
 ## Doğrulama ve Test Durumu
 
-GitHub Actions CI (`Project checks`), her push işleminde üç ayrı işi otomatik çalıştırır:
-- **`backend`**: Node.js birim ve entegrasyon test paketi (`node --test test/*.test.js` — **291 test**)
-- **`analysis-evaluation`**: D01 etiket uyumu, hareket adayı, seslenme ve zaman ilişkileri değerlendirme testleri (`research/d01`)
-- **`mobile`**: Flutter statik analiz (`flutter analyze --no-pub`) + widget/birim testleri (**516 test**)
-
-Ayrıca tam Python otonom analiz test paketi (`research/analysis/test_autonomous_analysis.py` — **71 test**) yerel/sunucu Python ortamında `python -m unittest research.analysis.test_autonomous_analysis` ile doğrulanır.
+GitHub Actions CI (`Project checks`), her push işleminde üç ayrı işi otomatik çalıştırır (toplam **965 test**):
+- **`backend`**: Node.js birim ve entegrasyon test paketi (`node --test test/*.test.js` — **294 test**)
+- **`analysis-evaluation`**: D01 değerlendirme testleri (`research/d01` — **54 test**), kafa pozu testleri (`headpose_benchmark` — **11 test**) ve Python otonom analiz testleri (`research.analysis.test_autonomous_analysis` — **71 test**)
+- **`mobile`**: Flutter statik analiz (`flutter analyze --no-pub`) + widget/birim testleri (**535 test**)
 
 ---
 

@@ -1988,7 +1988,7 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
                     AppSectionHeader(
                       title: '2. Başlangıç Görseli Onayı',
                       subtitle:
-                          'Onaylamadan kontrol edin: yüzler ve eller net, omuz/dirsek ve arka plan hedefleri kenarlardan kesilmemiş, oyuncaklarda fazladan kopya yok ve çocuğun dokunacağı nesneler doğrudan önünde olmalı.',
+                          'Yüzler, eller ve tüm nesneler net ve kadraj içinde olmalı; gerekiyorsa düzeltme notuyla yenileyin.',
                       badge: hasImage
                           ? const AppStatusBadge(
                               label: 'Görsel Hazır',

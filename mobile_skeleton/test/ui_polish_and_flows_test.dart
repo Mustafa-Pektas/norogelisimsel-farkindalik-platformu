@@ -201,9 +201,14 @@ void main() {
     expect(find.byKey(const ValueKey('open-catalog-scenario')), findsOneWidget);
     expect(find.byKey(const ValueKey('open-d01-name-turning-playback')), findsOneWidget);
     expect(find.byKey(const ValueKey('open-d02-pointing-playback')), findsOneWidget);
-    expect(find.byKey(const ValueKey('open-scenario-content')), findsOneWidget);
     expect(find.byKey(const ValueKey('studio-guided-video')), findsOneWidget);
+    expect(find.byKey(const ValueKey('studio-generate-scenario')), findsOneWidget);
     expect(find.byKey(const ValueKey('studio-appbar-server-settings')), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-scenario-content')), findsNothing);
+    expect(find.byKey(const ValueKey('scenario-request-validate')), findsNothing);
+    expect(find.byKey(const ValueKey('studio-open-video-archive')), findsNothing);
+    expect(find.text('Aşamalı çalışmaya devam et'), findsNothing);
+    expect(find.textContaining('aktif fal.ai planını açın'), findsNothing);
     expect(find.byKey(const ValueKey('open-codex-rag-en8-plan')), findsNothing);
     expect(find.textContaining('Codex tarafından yazıldı'), findsNothing);
     expect(find.byKey(const ValueKey('open-d01-playback')), findsNothing);
@@ -242,7 +247,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('open-codex-rag-en8-plan')), findsNothing);
     expect(find.byKey(const ValueKey('studio-advanced-research-card')), findsNothing);
+    expect(find.byKey(const ValueKey('open-scenario-content')), findsNothing);
+    expect(find.byKey(const ValueKey('scenario-request-validate')), findsNothing);
     expect(find.byTooltip('Sunucu ham cevabını kopyala'), findsNothing);
     expect(find.byKey(const ValueKey('studio-guided-video')), findsOneWidget);
+  });
+
+  testWidgets('ServerSettingsDialog HTTPS olmayan uzak adresi Kaydet sırasında yakalayıp diyalog içinde uyarır', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => ElevatedButton(
+              onPressed: () => ServerSettingsDialog.show(ctx),
+              child: const Text('Ayarları Aç'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Ayarları Aç'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'http://uzak-sunucu.ornek.com');
+    await tester.tap(find.text('Kaydet'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Sunucu Bağlantı Ayarları'), findsOneWidget);
+    expect(find.textContaining('HTTPS'), findsWidgets);
+    await tester.tap(find.text('Kapat'));
+    await tester.pumpAndSettle();
   });
 }

@@ -94,10 +94,41 @@ class _ServerSettingsDialogContentState
   }
 
   Future<void> _save() async {
-    final text = _urlController.text.trim();
-    if (text.isEmpty) return;
-    await ServerApiService.setBaseUrl(text);
-    await ServerApiService.setAccessKey(_keyController.text.trim());
+    final candidate = ServerApiService.normalizeServerUrl(_urlController.text);
+    final uri = Uri.tryParse(candidate);
+    if (candidate.isEmpty || uri == null || !uri.hasAuthority || uri.host.trim().isEmpty) {
+      setState(() {
+        _testOk = false;
+        _testMessage = 'Lütfen geçerli bir sunucu adresi girin (örn. https://sunucu.ornek.com).';
+      });
+      return;
+    }
+    if (uri.scheme.toLowerCase() != 'https' && !ServerApiService.isLocalHost(uri.host)) {
+      setState(() {
+        _testOk = false;
+        _testMessage = 'Uzak sunucular için HTTPS adresi zorunludur (yalnız yerel geliştirme adresleri HTTP kullanabilir).';
+      });
+      return;
+    }
+    try {
+      await ServerApiService.setBaseUrl(candidate);
+      await ServerApiService.setAccessKey(_keyController.text.trim());
+    } on ArgumentError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _testOk = false;
+        _testMessage = e.message?.toString() ??
+            'Geçersiz sunucu adresi. Uzak sunucular için HTTPS kullanın.';
+      });
+      return;
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _testOk = false;
+        _testMessage = 'Sunucu ayarları kaydedilemedi: $e';
+      });
+      return;
+    }
     if (!mounted) return;
     Navigator.of(context).pop(true);
   }

@@ -634,10 +634,14 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         const Text('Ek yönerge kart kurallarını değiştirmez. Seçilebilir kartlar doğrulanmış analiz desteği değildir. '
           'Eski gözlem profili ve Doktor/Video türü çevrimdışı şablona aittir. Anahtarsız gizli admin girişi yetkilendirme değildir.'),
       ]),
-      OutlinedButton(key: const ValueKey('scenario-request-validate'),
-        onPressed: _isGenerating ? null : _validatedProductionRequest,
-        child: const Text('Üretim isteğini doğrula')),
-      FilledButton(key: const ValueKey('studio-guided-video'), onPressed: _isGenerating ? null : () {
+      if (_showDeveloperTools) ...[
+        const SizedBox(height: 6),
+        OutlinedButton(key: const ValueKey('scenario-request-validate'),
+          onPressed: _isGenerating ? null : _validatedProductionRequest,
+          child: const Text('Üretim isteğini doğrula')),
+      ],
+      const SizedBox(height: 10),
+      FilledButton.icon(key: const ValueKey('studio-guided-video'), onPressed: _isGenerating ? null : () {
         final request = _validatedProductionRequest();
         if (request == null) return;
         final input = Map<String, dynamic>.from(request.toJson())
@@ -648,13 +652,16 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           accessKey: _teamAccessKeyController.text.trim(),
           initialProfilePreset: _selectedSceneProfilePreset,
         )));
-      }, child: const Text('Senaryodan video hazırla')),
-      OutlinedButton.icon(
-        key: const ValueKey('studio-open-video-archive'),
-        onPressed: _isGenerating ? null : _openVideoArchive,
-        icon: const Icon(Icons.video_library_outlined, size: 18),
-        label: const Text('Üretilen Videolarım'),
-      ),
+      }, icon: const Icon(Icons.movie_creation_outlined, size: 18), label: const Text('Senaryodan video hazırla')),
+      if (_showDeveloperTools) ...[
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('studio-open-video-archive'),
+          onPressed: _isGenerating ? null : _openVideoArchive,
+          icon: const Icon(Icons.video_library_outlined, size: 18),
+          label: const Text('Üretilen Videolarım'),
+        ),
+      ],
       if (_productionError != null && _productionAgeError == null && _productionContextError == null)
         Text(_productionError!, key: const ValueKey('scenario-request-error')),
       if (_productionRequest != null && _productionSignature == _currentProductionSignature)
@@ -678,17 +685,18 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
   }
 
   Widget _normalResultView() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    TextButton(onPressed:_isGenerating?null:() async {
-      try {
-        final request=await StagedScenarioWorkspace.latestRequest();
-        if(!mounted)return;
-        if(request==null){setState(()=>_normalError='Kayıtlı aşamalı çalışma yok.');return;}
-        final service=widget.generationService??widget.comparisonService??const HttpScenarioGenerationService();
-        if(service is! HttpScenarioGenerationService)throw StateError('HTTP hizmeti gerekli.');
-        await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>StagedScenarioScreen(request:request,
-          videoStore:widget.playbackVideoStore,send:service.withAccessKey(()=>_teamAccessKeyController.text.trim()).stagedCall)));
-      }catch(e){if(mounted)setState(()=>_normalError=e.toString());}
-    },child:const Text('Aşamalı çalışmaya devam et')),
+    if (_showDeveloperTools)
+      TextButton(onPressed:_isGenerating?null:() async {
+        try {
+          final request=await StagedScenarioWorkspace.latestRequest();
+          if(!mounted)return;
+          if(request==null){setState(()=>_normalError='Kayıtlı aşamalı çalışma yok.');return;}
+          final service=widget.generationService??widget.comparisonService??const HttpScenarioGenerationService();
+          if(service is! HttpScenarioGenerationService)throw StateError('HTTP hizmeti gerekli.');
+          await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>StagedScenarioScreen(request:request,
+            videoStore:widget.playbackVideoStore,send:service.withAccessKey(()=>_teamAccessKeyController.text.trim()).stagedCall)));
+        }catch(e){if(mounted)setState(()=>_normalError=e.toString());}
+      },child:const Text('Aşamalı çalışmaya devam et')),
     if (_isGenerating && _selectedEngine == 'server')
       const Text('Senaryo yanıtı bekleniyor…', key: ValueKey('scenario-generation-status')),
     if (_normalError != null) Text(_normalError!, key: const ValueKey('scenario-generation-error')),
@@ -1110,10 +1118,10 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
                 Text(
-                  _selectedEngine == 'server' ? 'Senaryo hazırlama' : _scenarioType == 'doctor'
+                  _selectedEngine == 'server' ? 'Simülasyon ve Eğitim' : _scenarioType == 'doctor'
                       ? 'Doktor Klinik Protokolü'
                       : 'Sentetik Video Stüdyosu',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16.5),
                 ),
               if (_isAdminMode) ...[
                 const SizedBox(height: 4),
@@ -1209,16 +1217,9 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // HIZLI GEZİNME ŞERİDİ (3 NET ALAN)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
-              ),
+            // HIZLI GEZİNME ŞERİDİ (KOMPAKT, EK KART KALABALIĞI OLMADAN)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
               child: Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -1226,10 +1227,11 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                   OutlinedButton.icon(
                     key: const ValueKey('studio-jump-ready'),
                     style: OutlinedButton.styleFrom(
-                      backgroundColor: AppColors.tealSoft.withValues(alpha: 0.45),
+                      backgroundColor: AppColors.tealSoft.withValues(alpha: 0.55),
                       foregroundColor: AppColors.teal,
-                      side: BorderSide(color: AppColors.teal.withValues(alpha: 0.25)),
+                      side: BorderSide(color: AppColors.teal.withValues(alpha: 0.28)),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      visualDensity: VisualDensity.compact,
                     ),
                     icon: const Icon(Icons.play_circle_outline_rounded, size: 16),
                     label: const Text('Hazır Videolar'),
@@ -1243,6 +1245,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                         foregroundColor: AppColors.primary,
                         side: BorderSide(color: AppColors.primary.withValues(alpha: 0.25)),
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        visualDensity: VisualDensity.compact,
                       ),
                       icon: const Icon(Icons.movie_creation_outlined, size: 16),
                       label: const Text('Video Üretimi'),
@@ -1251,10 +1254,11 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                   OutlinedButton.icon(
                     key: const ValueKey('studio-jump-builder'),
                     style: OutlinedButton.styleFrom(
-                      backgroundColor: AppColors.surfaceMuted,
+                      backgroundColor: AppColors.surface,
                       foregroundColor: AppColors.inkSecondary,
                       side: const BorderSide(color: AppColors.border),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      visualDensity: VisualDensity.compact,
                     ),
                     icon: const Icon(Icons.tune_rounded, size: 16),
                     label: const Text('Senaryo Stüdyosu'),
@@ -1310,10 +1314,12 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
             // BÖLÜM 1: EĞİTİM, HAZIR VİDEOLAR VE AKTİF VİDEO ÜRETİMİ
             KeyedSubtree(
               key: _readyVideosSectionKey,
-              child: const AppSectionHeader(
+              child: AppSectionHeader(
                 title: 'Eğitim ve Hazır Simülasyonlar',
-                subtitle: 'Kayıtlı D01/D02 dallı videolarını hemen oynatın veya aktif fal.ai planını açın.',
-                badge: AppStatusBadge(
+                subtitle: _showDeveloperTools
+                    ? 'Kayıtlı D01/D02 dallı videolarını hemen oynatın veya aktif fal.ai planını açın.'
+                    : 'Kayıtlı D01/D02 dallı eğitim videolarını hemen oynatın.',
+                badge: const AppStatusBadge(
                   label: 'Hazır',
                   background: AppColors.emeraldSoft,
                   foreground: AppColors.emerald,
@@ -1497,27 +1503,27 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                       ))),
                     ),
                   ],
-                  const AppGroupLabel(
-                    label: 'SENARYO VE PLAN ARAÇLARI',
-                    accentColor: AppColors.inkSecondary,
-                  ),
-                  ListTile(
-                    key: const ValueKey('open-scenario-content'),
-                    dense: true,
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: AppColors.emeraldSoft,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: const Icon(Icons.input_rounded, color: AppColors.emerald, size: 19),
-                    ),
-                    title: const Text('Dallı senaryo → graf → klip planı', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                    subtitle: const Text('Yeni taslaklar sabit D01 videolarına bağlı değildir.', style: TextStyle(fontSize: 12)),
-                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-                    onTap: () => _openWorkspace(),
-                  ),
                   if (_showDeveloperTools) ...[
+                    const AppGroupLabel(
+                      label: 'SENARYO VE PLAN ARAÇLARI',
+                      accentColor: AppColors.inkSecondary,
+                    ),
+                    ListTile(
+                      key: const ValueKey('open-scenario-content'),
+                      dense: true,
+                      leading: Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: AppColors.emeraldSoft,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: const Icon(Icons.input_rounded, color: AppColors.emerald, size: 19),
+                      ),
+                      title: const Text('Dallı senaryo → graf → klip planı', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      subtitle: const Text('Yeni taslaklar sabit D01 videolarına bağlı değildir.', style: TextStyle(fontSize: 12)),
+                      trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                      onTap: () => _openWorkspace(),
+                    ),
                     const Divider(height: 1, indent: 16, endIndent: 16),
                     ListTile(
                       key: const ValueKey('open-clip-production-plan'),
@@ -2219,40 +2225,36 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // 1. YAŞ SEÇİCİ
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.child_care_rounded, size: 18, color: Color(0xFF0F172A)),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(
-                    _selectedEngine == 'server' ? 'Yaş grubu' : 'Çocuğun yaşı',
-                    style: const TextStyle(fontSize: 13.5, color: Color(0xFF1E293B), fontWeight: FontWeight.bold),
-                  )),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0F172A),
-                  borderRadius: BorderRadius.circular(8),
-                ),
+              const Icon(Icons.child_care_rounded, size: 18, color: AppColors.ink),
+              const SizedBox(width: 6),
+              Expanded(
                 child: Text(
-                  _selectedEngine == 'server'
-                    ? (_selectedProductionAgeGroup?.label ?? 'Grup seçilmedi')
-                    : '$_selectedAge Ay',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5),
+                  _selectedEngine == 'server' ? 'Yaş grubu (zorunlu)' : 'Çocuğun yaşı',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    color: AppColors.ink,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
+              ),
+              const SizedBox(width: 8),
+              AppStatusBadge(
+                label: _selectedEngine == 'server'
+                    ? (_selectedProductionAgeGroup?.label ?? 'Seçilmedi')
+                    : '$_selectedAge Ay',
+                background: _selectedEngine == 'server' && _selectedProductionAgeGroup == null
+                    ? AppColors.surfaceMuted
+                    : AppColors.primarySoft,
+                foreground: _selectedEngine == 'server' && _selectedProductionAgeGroup == null
+                    ? AppColors.inkMuted
+                    : AppColors.primaryInk,
               ),
             ],
           ),
           if (_selectedEngine == 'server') ...[
-            const SizedBox(height: 16),
-            const Text('Yaş grubu (zorunlu)', style: TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
             Wrap(key: const ValueKey('scenario-request-age'), spacing: 8, runSpacing: 6,
               children: [for (final group in ScenarioAgeGroup.values)
                 ChoiceChip(
@@ -2411,27 +2413,44 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
             const SizedBox(height: 14),
             _buildAdminVideoSlicingCard(),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
 
-          // SENARYOYU YENİLE / ÜRET BUTONU (TÜM PARAMETRELERİN ALTINDA)
+          // METİN SENARYO ÜRETİMİ (İKİNCİL AKSİYON — TEK KOYU CTA VİDEO HAZIRLAMADA KALIR)
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
               key: const ValueKey('studio-generate-scenario'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0F172A),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
+              style: _selectedEngine == 'server'
+                  ? ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: AppColors.ink,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: const BorderSide(color: AppColors.borderStrong),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    )
+                  : ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0F172A),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
               onPressed: _isGenerating ? null : () => _generateScenario(incrementSeed: true),
               icon: _isGenerating
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: _selectedEngine == 'server' ? AppColors.ink : Colors.white,
+                      ),
                     )
-                  : const Icon(Icons.refresh_rounded, size: 18),
+                  : Icon(
+                      _selectedEngine == 'server'
+                          ? Icons.description_outlined
+                          : Icons.refresh_rounded,
+                      size: 18,
+                    ),
               label: Text(
                 _isGenerating
                     ? (_selectedEngine == 'server'
@@ -2439,12 +2458,12 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                         : 'Promptlar Yenileniyor...')
                     : (_scenarioType == 'doctor'
                         ? (_selectedEngine == 'server'
-                            ? 'Senaryo üret'
+                            ? 'Metin senaryo üret'
                             : 'Klinik Protokolü Yenile')
                         : (_selectedEngine == 'server'
-                            ? 'Senaryo üret'
+                            ? 'Metin senaryo üret'
                             : 'Sentetik Video Promptlarını Yenile')),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
               ),
             ),
           ),
