@@ -72,14 +72,15 @@ class _ExpandableFindingCardState extends State<ExpandableFindingCard> {
     };
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: _isExpanded ? accentRailColor.withValues(alpha: 0.45) : AppColors.border,
         ),
+        boxShadow: AppShadows.card,
       ),
       child: DecoratedBox(
         decoration: BoxDecoration(

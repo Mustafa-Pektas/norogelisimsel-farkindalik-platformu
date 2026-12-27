@@ -96,12 +96,11 @@ class OntologyDetailScreen extends StatelessWidget {
           Text(
             card.title,
             key: const ValueKey('behavior-detail-title'),
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
+            style: AppTheme.display(
+              fontSize: 22,
               color: AppColors.ink,
               letterSpacing: -0.35,
-              height: 1.25,
+              height: 1.22,
             ),
           ),
           const SizedBox(height: 12),

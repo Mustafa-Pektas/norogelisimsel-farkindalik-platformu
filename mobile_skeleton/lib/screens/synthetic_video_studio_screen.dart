@@ -1148,16 +1148,16 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
           ),
         ),
         actions: [
-          IconButton(
-            key: const ValueKey('studio-appbar-video-archive'),
+          AppCircleIconButton(
+            iconKey: const ValueKey('studio-appbar-video-archive'),
             tooltip: 'Üretilen Videolarım',
-            icon: const Icon(Icons.video_library_outlined, size: 20),
+            icon: Icons.video_library_outlined,
             onPressed: _openVideoArchive,
           ),
-          IconButton(
-            key: const ValueKey('studio-appbar-server-settings'),
+          AppCircleIconButton(
+            iconKey: const ValueKey('studio-appbar-server-settings'),
             tooltip: 'Sunucu Bağlantı Ayarları',
-            icon: const Icon(Icons.dns_outlined, size: 20),
+            icon: Icons.dns_outlined,
             onPressed: () async {
               final saved = await ServerSettingsDialog.show(
                 context,
@@ -1170,6 +1170,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               setState(() {});
             },
           ),
+          const SizedBox(width: 6),
           if (_showDeveloperTools && _selectedEngine == 'server')
             IconButton(icon: const Icon(Icons.copy_all_outlined, size: 20), tooltip: 'Sunucu ham cevabını kopyala',
               onPressed: _normalResult == null ? null : () => _copyToClipboard(_normalResult!.rawResponse, 'Tam ham cevap kopyalandı.'))
@@ -1221,23 +1222,29 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // HIZLI GEZİNME ŞERİDİ (KOMPAKT, EK KART KALABALIĞI OLMADAN)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
+            // HIZLI GEZİNME ŞERİDİ (GÖMÜLÜ KUMTAŞI KAPSÜL)
+            Container(
+              margin: const EdgeInsets.only(bottom: 18),
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceMuted,
+                borderRadius: BorderRadius.circular(16),
+              ),
               child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   OutlinedButton.icon(
                     key: const ValueKey('studio-jump-ready'),
                     style: OutlinedButton.styleFrom(
-                      backgroundColor: AppColors.tealSoft.withValues(alpha: 0.55),
-                      foregroundColor: AppColors.teal,
-                      side: BorderSide(color: AppColors.teal.withValues(alpha: 0.28)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      backgroundColor: AppColors.forestDeep,
+                      foregroundColor: const Color(0xFFFAF7F0),
+                      side: BorderSide.none,
+                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       visualDensity: VisualDensity.compact,
                     ),
-                    icon: const Icon(Icons.play_circle_outline_rounded, size: 16),
+                    icon: const Icon(Icons.play_circle_outline_rounded, size: 16, color: AppColors.amberGlow),
                     label: const Text('Hazır Videolar'),
                     onPressed: () => _scrollToSection(_readyVideosSectionKey),
                   ),
@@ -1245,10 +1252,11 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                     OutlinedButton.icon(
                       key: const ValueKey('studio-jump-video-production'),
                       style: OutlinedButton.styleFrom(
-                        backgroundColor: AppColors.primarySoft.withValues(alpha: 0.55),
-                        foregroundColor: AppColors.primary,
-                        side: BorderSide(color: AppColors.primary.withValues(alpha: 0.25)),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        backgroundColor: AppColors.surface,
+                        foregroundColor: AppColors.ink,
+                        side: const BorderSide(color: AppColors.border),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         visualDensity: VisualDensity.compact,
                       ),
                       icon: const Icon(Icons.movie_creation_outlined, size: 16),
@@ -1259,12 +1267,13 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
                     key: const ValueKey('studio-jump-builder'),
                     style: OutlinedButton.styleFrom(
                       backgroundColor: AppColors.surface,
-                      foregroundColor: AppColors.inkSecondary,
+                      foregroundColor: AppColors.ink,
                       side: const BorderSide(color: AppColors.border),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       visualDensity: VisualDensity.compact,
                     ),
-                    icon: const Icon(Icons.tune_rounded, size: 16),
+                    icon: const Icon(Icons.tune_rounded, size: 16, color: AppColors.amber),
                     label: const Text('Senaryo Stüdyosu'),
                     onPressed: () => _scrollToSection(_studioBuilderSectionKey),
                   ),
@@ -1331,51 +1340,75 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               ),
             ),
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Card(
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: AppColors.teal.withValues(alpha: 0.35), width: 1.2),
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF10281F), Color(0xFF1F4B3B)],
+                  ),
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: AppShadows.hero,
                 ),
-                child: ListTile(
-                  key: const ValueKey('open-catalog-scenario'),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  leading: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.tealSoft,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.video_library_outlined, color: AppColors.teal, size: 22),
-                  ),
-                  title: const Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        'Kayıtlı videolarla D01 senaryosu',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.ink),
+                clipBehavior: Clip.antiAlias,
+                child: Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    key: const ValueKey('open-catalog-scenario'),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    leading: Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: AppColors.amberGlow.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.amberGlow.withValues(alpha: 0.35)),
                       ),
-                      AppStatusBadge(
-                        label: 'Otomatik Eşleme',
-                        background: AppColors.tealSoft,
-                        foreground: AppColors.teal,
-                      ),
-                    ],
-                  ),
-                  subtitle: const Padding(
-                    padding: EdgeInsets.only(top: 3),
-                    child: Text(
-                      'Senaryoyu seçin; videolar kategoriye göre eşlensin. Dalı seçerek sonuna kadar oynatın.',
-                      style: TextStyle(fontSize: 12, color: AppColors.inkMuted, height: 1.35),
+                      child: const Icon(Icons.video_library_rounded, color: AppColors.amberGlow, size: 22),
                     ),
+                    title: Wrap(
+                      spacing: 8,
+                      runSpacing: 5,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text(
+                          'Kayıtlı videolarla D01 senaryosu',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: Color(0xFFFAF7F0)),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Text(
+                            'Otomatik Eşleme',
+                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.amberGlow),
+                          ),
+                        ),
+                      ],
+                    ),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Senaryoyu seçin; videolar kategoriye göre eşlensin. Dalı seçerek sonuna kadar oynatın.',
+                        style: TextStyle(fontSize: 12, color: const Color(0xFFFAF7F0).withValues(alpha: 0.78), height: 1.38),
+                      ),
+                    ),
+                    trailing: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFAF7F0),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.play_arrow_rounded, color: AppColors.forestDeep, size: 20),
+                    ),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => CatalogScenarioScreen(videoStore: widget.playbackVideoStore,
+                        createPlaybackPlayer: widget.createPlaybackPlayer))),
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.teal),
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => CatalogScenarioScreen(videoStore: widget.playbackVideoStore,
-                      createPlaybackPlayer: widget.createPlaybackPlayer))),
                 ),
               ),
             ),
@@ -2212,11 +2245,12 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
     final allScenarios = ScenariosRepository.allScenarios;
 
     return _buildCardSurface(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: AppColors.border),
+        boxShadow: AppShadows.card,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

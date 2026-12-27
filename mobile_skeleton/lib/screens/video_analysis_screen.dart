@@ -1077,17 +1077,20 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
     return Scaffold(
       backgroundColor: AppColors.canvas,
       appBar: AppBar(
+        toolbarHeight: 60,
         title: Text(
           widget.experimentalD01 ? 'D01 pilot' : 'Video Analizi',
         ),
         actions: [
-          if (!widget.experimentalD01)
-            IconButton(
-              key: const ValueKey('video-analysis-server-settings'),
+          if (!widget.experimentalD01) ...[
+            AppCircleIconButton(
+              iconKey: const ValueKey('video-analysis-server-settings'),
               tooltip: 'Sunucu Bağlantı Ayarları',
-              icon: const Icon(Icons.dns_outlined, size: 21),
+              icon: Icons.dns_outlined,
               onPressed: _showServerSettingsDialog,
             ),
+            const SizedBox(width: 10),
+          ],
         ],
       ),
       body: SingleChildScrollView(
@@ -1119,24 +1122,18 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                 ),
               ),
 
-            // VİDEO EKRANI & YÜZEN KONTROLLER
+            // VİDEO EKRANI & YÜZEN KONTROLLER (SİNEMATİK ÇERÇEVE)
             Container(
               key: _previewKey,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(22),
                 border: Border.all(
-                  color: AppColors.ink.withValues(alpha: 0.12),
+                  color: AppColors.forestDeep.withValues(alpha: 0.14),
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
+                boxShadow: AppShadows.hero,
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: BorderRadius.circular(21),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: _toggleControls,
@@ -1206,6 +1203,58 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
                                 ),
                               ),
                       ),
+
+                      // ÜST-SOL YÜZEN DURUM ETİKETİ
+                      if (!widget.experimentalD01)
+                        Positioned(
+                          top: 10,
+                          left: 10,
+                          child: IgnorePointer(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.forestDeep.withValues(alpha: 0.72),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: _showAnnotatedVideo
+                                          ? const Color(0xFF4ADE80)
+                                          : _isCustomVideo
+                                          ? AppColors.amberGlow
+                                          : const Color(0xFFCBD5E1),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    _showAnnotatedVideo
+                                        ? 'İşaretli Analiz'
+                                        : _isCustomVideo
+                                        ? 'Seçili Kayıt'
+                                        : 'Örnek Önizleme',
+                                    style: const TextStyle(
+                                      color: Color(0xFFFAF7F0),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
 
                       // DİNAMİK YÜZEN BİLDİRİM KAPSÜLÜ (KONTROLLER VARKEN YUKARIDA, YOKKEN EN ALTA İNER)
                       AnimatedPositioned(
@@ -1494,11 +1543,11 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
             ] else ...[
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(double.infinity, 48),
+                  backgroundColor: AppColors.forestDeep,
+                  foregroundColor: const Color(0xFFFAF7F0),
+                  minimumSize: const Size(double.infinity, 52),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   elevation: 0,
                 ),
@@ -1598,32 +1647,38 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
               ],
 
               // YETKİLİ MERKEZLER BUTONU
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(double.infinity, 48),
-                  backgroundColor: AppColors.surface,
-                  side: const BorderSide(color: AppColors.borderStrong),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: AppShadows.card,
                 ),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const InstitutionsScreen(),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 52),
+                    backgroundColor: AppColors.surface,
+                    side: const BorderSide(color: AppColors.borderStrong),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
                     ),
-                  );
-                },
-                icon: const Icon(
-                  Icons.local_hospital_outlined,
-                  color: AppColors.primary,
-                ),
-                label: const Text(
-                  'Kurum bilgileri',
-                  style: TextStyle(
-                    color: AppColors.ink,
-                    fontWeight: FontWeight.w700,
+                  ),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const InstitutionsScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(
+                    Icons.local_hospital_outlined,
+                    color: AppColors.forestDeep,
+                  ),
+                  label: const Text(
+                    'Kurum bilgileri',
+                    style: TextStyle(
+                      color: AppColors.ink,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
@@ -1697,26 +1752,39 @@ class _VideoAnalysisScreenState extends State<VideoAnalysisScreen>
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Colors.white, cardBg],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: borderColor, width: 1.2),
+        boxShadow: AppShadows.card,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(iconData, color: cardColor, size: 24),
-              const SizedBox(width: 8),
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: cardColor.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(iconData, color: cardColor, size: 22),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   _friendlyResultTitle(level),
-                  style: TextStyle(
+                  style: AppTheme.display(
+                    fontSize: 18,
                     color: cardColor,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14.5,
+                    letterSpacing: -0.25,
                   ),
                 ),
               ),

@@ -91,22 +91,50 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
                 'kurumdan doğrulayın.',
           ),
           const SizedBox(height: 16),
-          const AppSectionHeader(
-            title: 'Resmi Başvuru ve Harita',
-            subtitle:
-                'Devlet ve şehir hastanelerinde Çocuk ve Ergen Ruh Sağlığı veya Gelişimsel Pediatri '
-                'polikliniği için MHRS / Alo 182 üzerinden randevu alabilirsiniz.',
-          ),
-          Card(
+          Container(
+            width: double.infinity,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF10281F), Color(0xFF1F4B3B)],
+              ),
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: AppShadows.hero,
+            ),
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Text(
+                    'Resmi Başvuru ve Harita',
+                    style: AppTheme.display(
+                      fontSize: 20,
+                      color: const Color(0xFFFAF7F0),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Devlet ve şehir hastanelerinde Çocuk ve Ergen Ruh Sağlığı veya Gelişimsel Pediatri '
+                    'polikliniği için MHRS / Alo 182 üzerinden randevu alabilirsiniz.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: const Color(0xFFFAF7F0).withValues(alpha: 0.78),
+                      height: 1.44,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
                       key: const ValueKey('inst-open-maps-nearby'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFFAF7F0),
+                        foregroundColor: AppColors.forestDeep,
+                        minimumSize: const Size(double.infinity, 48),
+                      ),
                       onPressed: () => _openExternal(
                         buildNearbyMapsSearchUri(
                           city: hasCityFilter ? _selectedCity : null,
@@ -124,20 +152,30 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
                     children: [
                       OutlinedButton.icon(
                         key: const ValueKey('inst-open-mhrs'),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.white.withValues(alpha: 0.10),
+                          foregroundColor: const Color(0xFFFAF7F0),
+                          side: BorderSide(color: Colors.white.withValues(alpha: 0.22)),
+                        ),
                         onPressed: () => _openExternal(
                           mhrsAppointmentUri,
                           'MHRS (mhrs.gov.tr)',
                         ),
-                        icon: const Icon(Icons.calendar_month_outlined, size: 17),
+                        icon: const Icon(Icons.calendar_month_outlined, size: 17, color: AppColors.amberGlow),
                         label: const Text('MHRS Randevu'),
                       ),
                       OutlinedButton.icon(
                         key: const ValueKey('inst-call-182'),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.white.withValues(alpha: 0.10),
+                          foregroundColor: const Color(0xFFFAF7F0),
+                          side: BorderSide(color: Colors.white.withValues(alpha: 0.22)),
+                        ),
                         onPressed: () => _openExternal(
                           alo182PhoneUri,
                           'Alo 182 telefon araması',
                         ),
-                        icon: const Icon(Icons.phone_outlined, size: 17),
+                        icon: const Icon(Icons.phone_outlined, size: 17, color: AppColors.amberGlow),
                         label: const Text('Alo 182 Ara'),
                       ),
                     ],
@@ -146,7 +184,7 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 22),
           const AppSectionHeader(
             title: 'Referans Sağlık Kurumları',
             subtitle:
@@ -214,7 +252,13 @@ class _InstitutionsScreenState extends State<InstitutionsScreen> {
           if (institutions.isEmpty)
             _buildEmptyCityFallbackCard(hasCityFilter)
           else
-            Card(
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: AppColors.border),
+                boxShadow: AppShadows.card,
+              ),
               clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [

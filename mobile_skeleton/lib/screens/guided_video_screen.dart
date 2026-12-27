@@ -1388,22 +1388,24 @@ class _GuidedVideoScreenState extends State<GuidedVideoScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 60,
         title: const Text('Senaryodan Video Üret'),
         actions: [
-          IconButton(
-            key: const ValueKey('guided-archive-button'),
+          AppCircleIconButton(
+            iconKey: const ValueKey('guided-archive-button'),
             tooltip: 'Üretilen Videolarım',
             onPressed: busy ? null : _openArchive,
-            icon: const Icon(Icons.video_library_outlined),
+            icon: Icons.video_library_outlined,
           ),
           if (_id != null)
-            IconButton(
+            AppCircleIconButton(
               tooltip: 'Durumu yenile',
               onPressed: busy
                   ? null
                   : () => _work('Durum yenileniyor…', _readProject),
-              icon: const Icon(Icons.refresh_rounded),
+              icon: Icons.refresh_rounded,
             ),
+          const SizedBox(width: 10),
         ],
       ),
       body: ListView(
