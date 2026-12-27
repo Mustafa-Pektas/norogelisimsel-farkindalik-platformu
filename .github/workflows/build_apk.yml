@@ -1,7 +1,13 @@
 name: Build Release APK
 
 on:
-  workflow_dispatch: # Sadece GitHub web arayüzünden "Run workflow" butonuna basıldığında çalışır
+  workflow_dispatch: # GitHub web arayüzünden "Run workflow" butonuna basıldığında çalışır
+    inputs:
+      server_url:
+        description: 'Opsiyonel uzak HTTPS sunucu adresi (ör. https://api.alanadiniz.com)'
+        required: false
+        default: ''
+        type: string
   push:
     tags:
       - 'v*' # İsteğe bağlı: Yalnızca 'v1.0.0' gibi resmi bir release etiketi atılırsa çalışır
@@ -24,6 +30,7 @@ jobs:
       - name: Flutter Ortamını Hazırla
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.47.5'
           channel: 'stable'
           cache: true
 
@@ -33,7 +40,14 @@ jobs:
 
       - name: Release APK Derle
         working-directory: mobile_skeleton
-        run: flutter build apk --release
+        env:
+          SERVER_URL: ${{ github.event.inputs.server_url }}
+        run: |
+          if [ -n "$SERVER_URL" ]; then
+            flutter build apk --release --dart-define="SCENARIO_SERVER_URL=$SERVER_URL"
+          else
+            flutter build apk --release
+          fi
 
       - name: APK'yı GitHub Actions Çıktısı Olarak Yükle
         uses: actions/upload-artifact@v4

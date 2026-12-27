@@ -1,7 +1,7 @@
 # Nörogelişimsel Farkındalık Platformu — Genel Devreye Alma ve Sunucuya Taşıma Kılavuzu
 
 **Bursa Uludağ Üniversitesi · Bilgisayar Mühendisliği · Tasarım Projesi**  
-**Son Güncelleme:** 26 Aralık 2026 · **Kaynak Dal:** `entegrasyon`  
+**Son Güncelleme:** 27 Aralık 2026 · **Kaynak Dal:** `main` *(teslim dalı; aktif geliştirme: `entegrasyon`)*  
 **Depo:** https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu
 
 > **Bilimsel ve Etik Sınır Notu:** Bu platform bir erken farkındalık, eğitim ve karar destek mühendislik prototipidir. **Klinik tanı koymaz** ve doğrulanmış tıbbi skor iddiası taşımaz; bulguları Yeşil / Sarı / Kırmızı / Değerlendirilemedi farkındalık düzeyleriyle sunar ve gerekli durumlarda uzman değerlendirmesine yönlendirir.
@@ -63,7 +63,7 @@ Kuruluma başlamadan önce aşağıdaki araç ve hesapların neler olduğunu bil
 | Servis | Ne İçin Gerekli? | Maliyet | Resmi Adres / Alma Adımı |
 |---|---|---|---|
 | **GitHub** | Proje kodunu sunucuya indirmek (`git clone`). | Ücretsiz | https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu |
-| **Alan Adı (Domain / DNS)** | Otomatik HTTPS (`https://api.alanadiniz.com`) sertifikası için zorunlu. | Ücretsiz (DuckDNS) veya ~\$2–\$10/yıl | Ücretsiz alt alan adı: https://www.duckdns.org · Ücretli alan adı: https://www.cloudflare.com/products/registrar/ veya https://www.namecheap.com |
+| **Alan Adı (Domain / DNS)** | Otomatik HTTPS (`https://api.alanadiniz.com`) sertifikası için zorunlu. | Ücretsiz (DuckDNS / `sslip.io`) veya ~\$2–\$10/yıl | Ücretsiz alt alan adı: https://www.duckdns.org veya IP tabanlı ücretsiz DNS (`<SUNUCU-IP>.sslip.io`, kayıt gerekmez: https://sslip.io) · Ücretli alan adı: https://www.cloudflare.com/products/registrar/ veya https://www.namecheap.com |
 | **Google AI Studio (`GEMINI_API_KEY`)** | Senaryo üretimi, video planlama ve analiz Türkçe özeti. | Ücretsiz katman + kullandıkça öde | https://aistudio.google.com/app/apikey → Google hesabıyla giriş → **Create API Key** → anahtarı kopyalayıp güvenli bir yere kaydedin. |
 | **Fal.ai (`FAL_KEY`)** | Açılış fotoğrafı (FLUX.2 Pro, ~\$0.05) ve 90 sn sentetik video üretimi (HappyWan, ~\$4.50). | Kullandıkça öde (kredi yüklemeli) | Anahtar: https://fal.ai/dashboard/keys → **Add Key** · Kredi: https://fal.ai/dashboard/billing |
 
@@ -107,6 +107,7 @@ Aşağıdaki modellerin tamamı sunucuda tek bir komutla (`setup_local_models.py
 - **Ne zaman seçin?** Telefondan yüklenen 90 saniyelik videonun GPU hızlandırmayla *(RTX 4050 referans ölçümünde ~2–3 dk)* analiz edilmesini ve **10/10 kartın tamamının** (`D04` Ollama VLM + `PaGE` bakış + `Grounding DINO` dahil) çalışmasını istiyorsanız.
 - **Önerilen donanım:** 1× NVIDIA GPU (**8–16 GB VRAM**, ör. L4, T4, RTX 4000 Ada, RTX A4000 veya RTX 3090), **16+ GB RAM**, **4+ vCPU**, **60+ GB SSD**.
 - **Sağlayıcı örnekleri (Tam Ubuntu 24.04 VM / VPS / Dedicated):**
+  - **TensorDock Core Compute (anında KVM Ubuntu 24.04 GPU VM · Dedicated IPv4 · saatlik ön ödemeli kullanım):** https://www.tensordock.com
   - **Google Cloud Compute Engine (L4 / T4 GPU VM — yeni hesapta ücretsiz deneme kredisi olabilir):** https://cloud.google.com/compute/docs/gpus
   - **Hetzner Dedicated GPU / Cloud:** https://www.hetzner.com/dedicated-rootserver/matrix-gpu/
   - **DigitalOcean GPU Droplets:** https://www.digitalocean.com/products/gpu-droplets
@@ -127,7 +128,7 @@ Aşağıdaki modellerin tamamı sunucuda tek bir komutla (`setup_local_models.py
   - **Hetzner Cloud (CX42 / CPX41):** https://www.hetzner.com/cloud
   - **DigitalOcean Droplets:** https://www.digitalocean.com/products/droplets
   - **Contabo / Yerli VDS (Lunhost vb.):** https://contabo.com
-- **Farkı nedir?** Sentetik video üretimi (Gemini + Fal.ai) bulutta çalıştığı için **%100 aynı hızda** çalışır. Otonom video analizi ise CPU modunda (`ANALYSIS_ASR_DEVICE=cpu`, `ANALYSIS_GAZE_DEVICE=cpu`, `ANALYSIS_OBJECT_DEVICE=cpu`, `ANALYSIS_VLM_BACKEND=off`) çalışır; 90 sn video analizi ~5–8 dk sürer ve `D04` yerel VLM devre dışı kalır.
+- **Farkı nedir?** Sentetik video üretimi (Gemini + Fal.ai) bulutta çalıştığı için **%100 aynı hızda** çalışır. Otonom video analizi ise CPU profilinde (`ANALYSIS_ASR_DEVICE=cpu`, `ANALYSIS_GAZE_DEVICE=off`, `ANALYSIS_OBJECT_DEVICE=off`, `ANALYSIS_VLM_BACKEND=off`) çalışır; 90 sn video analizi ~4–7 dk sürer, PaGE bakış, Grounding DINO nesne ve `D04` yerel VLM adımları devre dışı kalır *(tam 10/10 kart kapsamı için Senaryo A GPU sunucu önerilir)*.
 
 ### Senaryo C — Acil Durum / Yedek Plan (Kendi GPU'lu Windows PC + Cloudflare Quick Tunnel)
 - Uzak sunucu kiralanmadan önce veya sunum sırasında acil yedek gerekiyorsa, kendi RTX GPU'lu bilgisayarınızda backend'i başlatıp **Cloudflare Tunnel** (`https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/`) ile tek komutla geçici bir `https://....trycloudflare.com` adresi alabilirsiniz:
@@ -179,16 +180,15 @@ ssh root@203.0.113.45
 Repodaki hazır kurulum betiği Node.js 24, FFmpeg, Caddy, Git deposu, Python sanal ortamı, PyTorch, Ollama ve tüm yapay zekâ modellerini tek seferde kurar:
 
 ```bash
-# 1) Kodu geçici olarak çekip kurulum betiğini çalıştırın
+# 1) Kodu geçici olarak çekip kurulum betiğini çalıştırın (varsayılan dal: main)
 sudo apt-get update && sudo apt-get install -y git curl
-git clone --branch entegrasyon https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git /tmp/ng-setup
-chmod +x /tmp/ng-setup/deployment/unified-server/install_ubuntu.sh
+git clone https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git /tmp/ng-setup
 
 # NVIDIA GPU'lu sunucu ise:
-sudo /tmp/ng-setup/deployment/unified-server/install_ubuntu.sh --gpu
+sudo bash /tmp/ng-setup/deployment/unified-server/install_ubuntu.sh --gpu
 
 # Yalnız CPU sunucu ise:
-# sudo /tmp/ng-setup/deployment/unified-server/install_ubuntu.sh --cpu
+# sudo bash /tmp/ng-setup/deployment/unified-server/install_ubuntu.sh --cpu
 
 rm -rf /tmp/ng-setup
 ```
@@ -202,9 +202,10 @@ Betik bittiğinde doğrudan **Adım 4.4**'e geçebilirsiniz!
 Otomatik betik yerine her adımı kendiniz görmek isterseniz aşağıdaki blokları sırayla çalıştırın:
 
 ```bash
-# 1) Sistem güncelleme ve temel araçlar
+# 1) Sistem güncelleme ve temel araçlar (OpenCV, MediaPipe, Türkçe font ve Ollama için gerekli paketler dahil)
 sudo apt-get update && sudo apt-get full-upgrade -y
-sudo apt-get install -y ca-certificates curl git gnupg openssl ffmpeg python3 python3-venv python3-pip ufw
+sudo apt-get install -y ca-certificates curl git gnupg nano zstd openssl ffmpeg fonts-dejavu-core python3 python3-venv python3-pip ufw libgl1
+sudo apt-get install -y libglib2.0-0t64 || sudo apt-get install -y libglib2.0-0
 
 # 2) Node.js 24 LTS kurulumu
 curl -fsSL https://deb.nodesource.com/setup_24.x | sudo bash -
@@ -219,11 +220,12 @@ sudo apt-get update && sudo apt-get install -y caddy
 
 # 4) Uygulama kullanıcısı ve kalıcı klasörler
 sudo useradd --system --create-home --shell /bin/bash norogelisim
+sudo usermod -aG video,render norogelisim 2>/dev/null || true
 sudo mkdir -p /opt/norogelisim/{app,models,storage/video-production,tmp-analysis}
 sudo chown -R norogelisim:norogelisim /opt/norogelisim
 
 # 5) Projeyi GitHub'dan indirme ve Node bağımlılıkları
-sudo -u norogelisim git clone --branch entegrasyon https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git /opt/norogelisim/app
+sudo -u norogelisim git clone https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git /opt/norogelisim/app
 sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm ci --omit=dev"
 
 # 6) Python sanal ortamı ve yapay zekâ paketleri
@@ -237,6 +239,7 @@ sudo -u norogelisim /opt/norogelisim/venv/bin/pip install -r /opt/norogelisim/ap
 # 7) Ollama (GPU'lu sunucuda D04 Hayali Oyun VLM için)
 curl -fsSL https://ollama.com/install.sh | sh
 sudo systemctl enable --now ollama
+sleep 5 && curl -sf http://127.0.0.1:11434/api/tags >/dev/null && echo "Ollama hazir"
 
 # 8) Tüm yerel yapay zekâ modellerini tek komutla indir ve .env satırlarını yazdır
 sudo -u norogelisim /opt/norogelisim/venv/bin/python \
@@ -414,20 +417,18 @@ flutter doctor --android-licenses
 
 Depo bu bilgisayarda henüz indirilmediyse önce klonlayın:
 ```powershell
-git clone --branch entegrasyon https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git
+git clone https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git
 cd norogelisimsel-farkindalik-platformu\mobile_skeleton
 ```
 
-### Adım 5.2 — Sunucu Adresi ve Anahtarı Gömülü Release APK Derleyin
+### Adım 5.2 — Sunucu Adresi Gömülü Release APK Derleyin (Anahtar Gömmeden · ÖNERİLEN)
 
-Aşağıdaki komutu `mobile_skeleton` klasörü içinde **kendi gerçek alan adınız ve erişim anahtarınızla** çalıştırın. Böylece uygulama telefonda ilk açıldığı anda ek ayar gerektirmeden doğrudan uzak **HTTPS** sunucuya bağlanır *(Release APK'da dış alan adları için açık metin HTTP Android güvenlik yapılandırmasıyla otomatik kapalıdır)*:
+Aşağıdaki komutu `mobile_skeleton` klasörü içinde **kendi gerçek HTTPS alan adınızla** çalıştırın. Güvenlik gereği kalıcı erişim anahtarı APK dosyasına gömülmez; uygulama telefona kurulduktan sonra **Adım 5.4**'te cihazın güvenli depolamasına (`FlutterSecureStorage`) bir kez girilir *(Release APK'da dış alan adları için açık metin HTTP Android güvenlik yapılandırmasıyla otomatik kapalıdır)*:
 
 ```powershell
 flutter pub get
 flutter build apk --release `
-  --dart-define=SCENARIO_SERVER_URL=https://api.alanadiniz.com `
-  --dart-define=TEAM_ACCESS_KEY=BURAYA_EKIP_ANAHTARINIZ `
-  --dart-define=VIDEO_ACCESS_TOKEN=BURAYA_EKIP_ANAHTARINIZ
+  --dart-define=SCENARIO_SERVER_URL=https://api.alanadiniz.com
 ```
 
 İşlem ~1–2 dakika sürer. Bittiğinde APK dosyanız şurada oluşur:
@@ -457,7 +458,7 @@ flutter build apk --release `
 
 1. Telefonu **mobil veriye** (veya bilgisayarınızdan farklı bir Wi-Fi ağına) alın — böylece gerçekten uzak sunucuya bağlandığınızdan emin olun.
 2. Uygulamayı açın → **Video Analizi** sekmesine girin → sağ üstteki **Sunucu (DNS)** simgesine dokunun.
-3. **Sunucu Adresi** kutusunda `https://api.alanadiniz.com`, **Ekip Erişim Anahtarı** kutusunda anahtarınızın bulunduğunu görün.
+3. **Sunucu Adresi** kutusunda `https://api.alanadiniz.com` adresinin geldiğini görün; **Ekip Erişim Anahtarı** kutusuna Adım 4.4'te ürettiğiniz `TEAM_ACCESS_KEY` değerini yapıştırın *(bir kez kaydedildiğinde Android güvenli depolamasında şifreli saklanır)*.
 4. **Test Et** düğmesine dokunun → yeşil **`Bağlantı ve erişim anahtarı doğrulandı`** mesajını görün *(bu düğme hem sunucuyu hem de Ekip Erişim Anahtarınızı gerçekten test eder)* → **Kaydet**.
 
 ---
@@ -468,7 +469,7 @@ Hocanın veya başka bir ekip üyesinin projeyi uzak sunucu olmadan doğrudan Wi
 
 ```powershell
 # 1) Depoyu indir
-git clone --branch entegrasyon https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git
+git clone https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git
 cd norogelisimsel-farkindalik-platformu
 
 # 2) Backend kurulumu ve ortam dosyası
@@ -505,7 +506,7 @@ node --test --test-concurrency=4 test/*.test.js
 cd ..
 .\.venv_analysis\Scripts\python.exe -m unittest research.analysis.test_autonomous_analysis
 
-# Flutter statik analiz + mobil test paketi (537 test)
+# Flutter statik analiz + mobil test paketi (543 test)
 cd mobile_skeleton
 flutter analyze --no-pub
 flutter test
@@ -544,7 +545,7 @@ Sunumdan önce telefonun galerisine **2 hazır test videosu** (1 **Tipik** refer
 | **`Video üretimi için yerel veya HTTPS sunucu adresi gerekli`** | Uzak sunucu adresi `http://` ile girilmiş. | Alan adı + Caddy HTTPS kurulumunu (Adım 4.6) tamamlayıp adresi **`https://`** ile girin. |
 | **Caddy SSL sertifikası alamıyor** | DNS `A` kaydı henüz yayılmamış, 80/443 portu kapalı veya Cloudflare turuncu bulut açık. | `sudo ufw status` ile 80/443 açık olduğunu, `nslookup` ile IP'nin doğru döndüğünü kontrol edin; Cloudflare'de gri bulut (DNS Only) yapın ve `sudo systemctl reload caddy` çalıştırın. |
 | **HTTP 413 (`Video dosyası boyut sınırını aşıyor`)** | Proxy yükleme boyutu düşük kalmış. | `/etc/caddy/Caddyfile` içinde `request_body { max_size 380MB }` (Nginx ise `client_max_body_size 380M;`) tanımlayıp proxy'yi yeniden yükleyin. |
-| **HTTP 504 (`Sunucu geçici olarak yanıt veremedi`)** | Proxy yanıt zaman aşımı kısa. | `Caddyfile` içinde `response_header_timeout 300s` olduğunu doğrulayın. |
+| **HTTP 504 (`Sunucu geçici olarak yanıt veremedi`)** | Proxy yanıt zaman aşımı kısa. | `Caddyfile` içinde `response_header_timeout 420s` olduğunu doğrulayın. |
 | **Analiz çok yavaş veya `Ollama erişilemiyor`** | GPU sürücüsü eksik veya Ollama servisi çalışmıyor. | Sunucuda `nvidia-smi` ve `sudo systemctl status ollama` kontrol edin; başlatmak için `sudo systemctl enable --now ollama`. |
 | **Analiz `CUDA out of memory` hatası** | 6–8 GB VRAM'li GPU'da aynı anda başka bir ağır işlem çalışıyor. | `ollama ps` ile gereksiz modelleri kontrol edin; sunucuda yalnızca tek analiz işi (sistem bunu otomatik kilitler) çalıştığından emin olun. |
 | **Video üretiminde `reliable_price_required` veya `price_expired` hatası** | Fal.ai manifesti henüz oluşturulmamış veya 24 saatlik fiyat geçerlilik süresi dolmuş. | Sunucuda `sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm run video:prepare"` çalıştırıp `sudo systemctl restart norogelisim-api` yapın. |
@@ -561,7 +562,7 @@ sudo journalctl -u norogelisim-api -f
 sudo journalctl -u caddy -f
 
 # GitHub'dan yeni güncellemeleri alıp sunucuyu yenileme (Node + Python + systemd + sağlık kontrolü)
-sudo -u norogelisim git -C /opt/norogelisim/app pull --ff-only origin entegrasyon
+sudo -u norogelisim git -C /opt/norogelisim/app pull --ff-only origin main
 sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm ci --omit=dev"
 sudo -u norogelisim /opt/norogelisim/venv/bin/pip install -r /opt/norogelisim/app/research/analysis/requirements.txt
 sudo cp /opt/norogelisim/app/deployment/unified-server/norogelisim-api.service /etc/systemd/system/norogelisim-api.service

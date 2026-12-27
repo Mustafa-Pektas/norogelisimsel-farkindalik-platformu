@@ -79,16 +79,18 @@ node_modules/
 emulator_*.png
 incele/
 
-# OS generated
+# OS & Office temp lock files
 .DS_Store
 Thumbs.db
 desktop.ini
+~$*
 
 # Temporary scratch & large test videos
 scratch/
 vidyo.webm
 
 # Video production records, downloaded media and private live configuration
+backend/data/
 backend/data/video-production/
 backend/video_fal_manifest.local.json
 tmp-analysis/

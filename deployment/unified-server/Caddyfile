@@ -15,8 +15,8 @@ api.alanadiniz.com {
 	reverse_proxy 127.0.0.1:18088 {
 		transport http {
 			dial_timeout 5s
-			# Buyuk video yukleme ve yavas AI plan/gorsel yanitlari icin 300 sn pay
-			response_header_timeout 300s
+			# Buyuk video yukleme (Flutter 6 dk / Node 7 dk) ve yavas AI yanitlari icin 420 sn pay
+			response_header_timeout 420s
 		}
 	}
 

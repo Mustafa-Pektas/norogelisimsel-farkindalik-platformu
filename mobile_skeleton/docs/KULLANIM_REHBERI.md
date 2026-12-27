@@ -1,6 +1,34 @@
-# Kullanım rehberi
+# Mobil Uygulama Kullanım Rehberi
 
-## Kayıtlı D01 videolarını kategoriye göre eşleme — 20 Kasım 2026
+## Güncel Uygulama Akışları (27 Aralık 2026 — Teslim Sürümü)
+
+> **Bilimsel ve Etik Sınır:** Bu uygulama 12–36 aylık çocukların sosyal iletişim davranışlarını (`D01–D10`) gözlemlemeye yardımcı bir erken farkındalık prototipidir. **Klinik tanı koymaz, otizm risk puanı üretmez ve ADOS / M-CHAT-R değerlendirmesi yapmaz.**
+
+Uygulama alt gezinme çubuğunda **3 ana ekran** üzerinden kullanılır:
+
+1. **Ana Panel:**
+   - **D01–D10 Davranış Kartları:** Her kartın gözlem sorusunu, hazırlık koşullarını ve farkındalık sınırlarını inceleyin.
+   - **81 İl Sağlık Kurumları Rehberi:** Türkiye'deki 81 ilin tamamı seçilebilir (15 ilde 19 sabit hastane/ÇERS kaydı, diğer 66 ilde genel başvuru yönlendirmesi); konum izni istemeden Google Haritalar, Telefon, Alo 182 ve MHRS web bağlantıları sunar.
+2. **Video Analizi (Otonom D01–D10 Analizi):**
+   - Sağ üstteki **Sunucu** simgesinden uzak HTTPS sunucu adresinizi ve `TEAM_ACCESS_KEY` erişim anahtarınızı girip **Test Et → Kaydet** yapın *(cihazın güvenli depolamasında saklanır; sunucu adresi değiştirildiğinde eski anahtar yeni adrese taşınmaz)*.
+   - Galeriden en fazla **10 dakika / 350 MiB** boyutunda sabit kameralı bir MP4 video seçip **Analizi Başlat**'a dokunun.
+   - Sonuç geldiğinde:
+     - **Genel Farkındalık Göstergesi** (Yeşil / Sarı / Kırmızı / Değerlendirilemedi; tanısal ifade içermeyen Türkçe özet),
+     - **Önemli Anlar** zaman damgalarına dokunarak videoda doğrudan ilgili saniyeye atlama,
+     - **Orijinal Video / İşaretli Analiz** geçişiyle çocuk/yetişkin kutuları, baş açısı, PaGE 3B bakış oku ve algılanan Türkçe seslenme şeridini video üzerinde inceleme.
+3. **Simülasyon ve Eğitim:**
+   - **Otomatik Video Üretimi (Sentetik Stüdyo):** Seçilen `D01–D10` davranışları için kart bazında **Gözlendi (Tipik)**, **Gözlenmedi (Atipik)** veya **Belirsiz** profil seçerek Gemini çekim planı, FLUX.2 Pro onaylı açılış görseli ve HappyWan (45–180 sn, 480p/720p) sentetik gözlem videosu üretin; onaylı videoları **`Üretilen Videolarım`** arşivinden oynatın ve **Senaryo Grafını Göster** ile adım adım graf akışını izleyin.
+   - **Senaryo Stüdyosu ve Dallanmalı Oynatma:** 8 sn kısa klip veya 45 sn HappyWan segment profiliyle senaryo/klip planı hazırlayın ve hazır D01/D02 dallanmalı eğitim videolarını oynatın.
+
+*(Geliştirici / eski araştırma araçları Release ve normal başlatmada varsayılan olarak gizlidir; ekip geliştirme için `flutter run --dart-define=SHOW_DEV_TOOLS=true` ile açılabilir. Kurulum ve sunucu bağlantısı için ana [Genel Devreye Alma Kılavuzu](../../docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md) belgesine bakın.)*
+
+---
+
+## Tarihsel Geliştirme ve Teknik Detay Notları (Kasım 2026 Arşivi)
+
+Aşağıdaki bölümler erken dönem D01 deneysel pilotu, A/B/C kaynak karşılaştırması ve klip eşleme geliştirme kayıtlarıdır; güncel teslim durumu yukarıdaki özet ve [CURRENT_STATE.md](../../docs/CURRENT_STATE.md) dosyasında yer alır.
+
+### Kayıtlı D01 videolarını kategoriye göre eşleme — 20 Kasım 2026
 
 Ana panel → **Simülasyon ve Eğitim** → **Kayıtlı videolarla D01 senaryosu** yolunu açın. Kaynak anlatı grafa ve klip planına dönüştürülür; yedi kayıtlı video kategori ve dosya özeti kontrolüyle kalıcı eşlenir. **Senaryoyu oynat** → **Başlat** deyin, ortak başlangıç bittikten sonra bir dal seçin. Seçilen devam ve bitiş videoların gerçek sonuyla ilerler. Yeniden açıldığında önceki kayıtlar kullanılır.
 

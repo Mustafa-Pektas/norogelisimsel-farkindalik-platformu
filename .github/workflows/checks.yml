@@ -2,9 +2,9 @@ name: Project checks
 
 on:
   pull_request:
-    branches: [entegrasyon]
+    branches: [main, entegrasyon]
   push:
-    branches: [entegrasyon]
+    branches: [main, entegrasyon]
   workflow_dispatch:
 
 permissions:

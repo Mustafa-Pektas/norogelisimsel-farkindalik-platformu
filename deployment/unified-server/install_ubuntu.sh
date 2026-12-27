@@ -3,9 +3,9 @@
 # Nörogelişimsel Farkındalık Platformu — Ubuntu 24.04 Tek Akış Kurulum Yardımcısı
 # ==============================================================================
 # Kullanım (Ubuntu 24.04 sunucuda):
-#   chmod +x install_ubuntu.sh
-#   sudo ./install_ubuntu.sh --gpu     # NVIDIA GPU'lu sunucu (önerilen)
-#   sudo ./install_ubuntu.sh --cpu     # Yalnız CPU sunucu
+#   sudo bash install_ubuntu.sh --gpu                 # NVIDIA GPU'lu sunucu (önerilen, varsayılan dal: main)
+#   sudo bash install_ubuntu.sh --cpu                 # Yalnız CPU sunucu
+#   sudo bash install_ubuntu.sh --gpu --branch entegrasyon  # İsteğe bağlı özel dal seçimi
 #
 # Not: Bu betik API anahtarlarını (.env) ve DNS alan adını SİZE bırakır;
 # hiçbir gizli anahtarı tahmin etmez veya internete göndermez.
@@ -15,13 +15,21 @@ MODE="gpu"
 APP_USER="norogelisim"
 BASE_DIR="/opt/norogelisim"
 REPO_URL="https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git"
-BRANCH="entegrasyon"
+BRANCH="${BRANCH:-main}"
 
-for arg in "$@"; do
-  case "$arg" in
-    --gpu) MODE="gpu" ;;
-    --cpu) MODE="cpu" ;;
-    *) echo "Bilinmeyen parametre: $arg (kullanım: --gpu veya --cpu)"; exit 1 ;;
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --gpu) MODE="gpu"; shift ;;
+    --cpu) MODE="cpu"; shift ;;
+    --branch)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "[HATA] --branch parametresi bir dal adı gerektirir (ör. --branch main)"
+        exit 1
+      fi
+      BRANCH="$2"
+      shift 2
+      ;;
+    *) echo "Bilinmeyen parametre: $1 (kullanım: --gpu | --cpu | --branch <dal>)"; exit 1 ;;
   esac
 done
 
@@ -133,6 +141,7 @@ echo "    sudo -u $APP_USER bash -lc 'cd $BASE_DIR/app/backend && npm run server
 echo " 4) Servisi ve HTTPS Caddy'yi başlatın:"
 echo "    sudo cp $BASE_DIR/app/deployment/unified-server/Caddyfile /etc/caddy/Caddyfile"
 echo "    sudo nano /etc/caddy/Caddyfile   # api.alanadiniz.com yerine alan adınızı yazın"
+echo "    # UYARI: SSH portunuz 22 değilse (ör. TensorDock özel portu) 22/tcp yerine kendi SSH portunuzu yazın!"
 echo "    sudo ufw allow 22/tcp && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw --force enable"
 echo "    sudo systemctl enable --now norogelisim-api && sudo systemctl reload caddy"
 echo "========================================================================="
