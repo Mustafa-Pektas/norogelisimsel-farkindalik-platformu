@@ -1103,7 +1103,7 @@ class _SyntheticVideoStudioScreenState extends State<SyntheticVideoStudioScreen>
               setState(() {});
             },
           ),
-          if (_selectedEngine == 'server')
+          if (_showDeveloperTools && _selectedEngine == 'server')
             IconButton(icon: const Icon(Icons.copy_all_outlined, size: 20), tooltip: 'Sunucu ham cevabını kopyala',
               onPressed: _normalResult == null ? null : () => _copyToClipboard(_normalResult!.rawResponse, 'Tam ham cevap kopyalandı.'))
           else if (_scenarioType == 'doctor' && _doctorScenario != null)

@@ -220,4 +220,29 @@ void main() {
     expect(find.byKey(const ValueKey('open-d01-pilot-analysis')), findsNothing);
     expect(find.textContaining('Geliştirici Aracı'), findsNothing);
   });
+
+  testWidgets('NeuroAwarenessApp varsayılan uygulama açılışında (kShowDeveloperToolsOnLaunch=false) tüm sekmelerde geliştirici araçlarını gizler', (tester) async {
+    expect(kShowDeveloperToolsOnLaunch, isFalse);
+    await tester.pumpWidget(
+      const NeuroAwarenessApp(showDeveloperTools: kShowDeveloperToolsOnLaunch),
+    );
+    await tester.pumpAndSettle();
+
+    // D01 kart detayında ekip/debug kutusu gizli
+    final d01Tile = find.byKey(const ValueKey('behavior-card:D01'));
+    await tester.ensureVisible(d01Tile);
+    await tester.tap(d01Tile);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('behavior-team-details:D01')), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Simülasyon ve Eğitim sekmesinde eski araştırma/Codex/Admin araçları gizli
+    await tester.tap(find.text('Simülasyon ve Eğitim'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('open-codex-rag-en8-plan')), findsNothing);
+    expect(find.byKey(const ValueKey('studio-advanced-research-card')), findsNothing);
+    expect(find.byTooltip('Sunucu ham cevabını kopyala'), findsNothing);
+    expect(find.byKey(const ValueKey('studio-guided-video')), findsOneWidget);
+  });
 }

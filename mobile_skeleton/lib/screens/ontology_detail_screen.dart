@@ -7,9 +7,14 @@ import '../widgets/app_ui_kit.dart';
 
 /// Mevcut ayrıntı ekranı; güncel kart okur, eski ONT şablonlarına yönlendirmez.
 class OntologyDetailScreen extends StatelessWidget {
-  const OntologyDetailScreen({super.key, required this.card});
+  const OntologyDetailScreen({
+    super.key,
+    required this.card,
+    this.showDeveloperTools,
+  });
 
   final BehaviorCard card;
+  final bool? showDeveloperTools;
 
   Widget _editorialBlock({
     required IconData icon,
@@ -141,7 +146,7 @@ class OntologyDetailScreen extends StatelessWidget {
               ],
             ),
           ),
-          if (kDebugMode) ...[
+          if (showDeveloperTools ?? kDebugMode) ...[
             const SizedBox(height: 16),
             Card(
               clipBehavior: Clip.antiAlias,

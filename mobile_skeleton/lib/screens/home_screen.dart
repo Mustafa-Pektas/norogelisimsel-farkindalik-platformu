@@ -11,8 +11,14 @@ import 'guided_video_screen.dart';
 import '../widgets/server_settings_dialog.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.studio = const SyntheticVideoStudioScreen()});
+  const HomeScreen({
+    super.key,
+    this.studio = const SyntheticVideoStudioScreen(),
+    this.showDeveloperTools,
+  });
+
   final SyntheticVideoStudioScreen studio;
+  final bool? showDeveloperTools;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -129,7 +135,10 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             _buildDashboardTab(),
             _visitedTabs.contains(1)
-                ? VideoAnalysisScreen(tabVisibility: _videoTabVisibility)
+                ? VideoAnalysisScreen(
+                    tabVisibility: _videoTabVisibility,
+                    showDeveloperTools: widget.showDeveloperTools,
+                  )
                 : const SizedBox.shrink(),
             _visitedTabs.contains(2)
                 ? widget.studio
@@ -363,7 +372,10 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => OntologyDetailScreen(card: card),
+          builder: (_) => OntologyDetailScreen(
+            card: card,
+            showDeveloperTools: widget.showDeveloperTools,
+          ),
         ),
       ),
     );
