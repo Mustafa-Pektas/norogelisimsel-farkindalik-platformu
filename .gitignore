@@ -1,0 +1,97 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environments & Secrets (Never commit API keys)
+.env
+.env.*
+*.env
+backend/.env
+backend/.env.*
+!.env.example
+!backend/.env.example
+.venv/
+env/
+venv/
+ENV/
+
+# Media & Temp files
+*.mp4
+!mobile_skeleton/assets/videos/d01_name_turning/*.mp4
+!mobile_skeleton/assets/videos/d02_pointing_direction/*.mp4
+*.avi
+*.mov
+temp/
+outputs/
+*.tmp
+*.log
+/models/
+/mobile_skeleton/models/
+*.gguf
+!mobile_skeleton/lib/models/**
+
+# IDE & Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Mobile (Flutter / React Native)
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+android/.gradle
+android/captures/
+ios/Pods/
+ios/.symlinks/
+node_modules/
+.expo/
+
+# Mobile Builds & Packages (APK, AAB, Build Artifacts)
+*.apk
+*.aab
+*.ipa
+**/build/
+**/android/.gradle/
+**/android/local.properties
+**/ephemeral/
+emulator_*.png
+incele/
+
+# OS & Office temp lock files
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*
+
+# Temporary scratch & large test videos
+scratch/
+vidyo.webm
+
+# Video production records, downloaded media and private live configuration
+backend/data/
+backend/data/video-production/
+backend/video_fal_manifest.local.json
+tmp-analysis/
+backend/tmp-analysis/

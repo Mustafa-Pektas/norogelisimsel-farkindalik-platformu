@@ -4,54 +4,44 @@
 
 **Bursa Uludağ Üniversitesi · Bilgisayar Mühendisliği · Tasarım Projesi**
 
-> **Bilimsel ve Etik Sınır:** Bu platform bir araştırma ve erken farkındalık mühendislik prototipidir. **Klinik tanı koyan veya doğrulanmış otizm risk puanı veren bir tıbbi cihaz değildir.** Video analiz çıktıları Yeşil / Sarı / Kırmızı / Değerlendirilemedi farkındalık göstergeleri sunar; şüpheli durumlarda çocuk ve ergen ruh sağlığı uzmanına yönlendirir. Üretilen sentetik videolar planlanmış gözlem senaryolarıdır; gerçek klinik hasta kaydı yerine geçmez.
+> **Bilimsel ve Etik Sınır:** Bu platform bir araştırma ve erken farkındalık mühendislik prototipidir. **Klinik tanı koyan veya doğrulanmış otizm risk puanı veren bir tıbbi cihaz değildir.** Analiz çıktıları Yeşil / Sarı / Kırmızı / Değerlendirilemedi farkındalık göstergeleri sunar; şüpheli durumlarda çocuk ve ergen ruh sağlığı uzmanına yönlendirir. Üretilen sentetik videolar planlanmış gözlem senaryolarıdır; gerçek klinik hasta kaydı yerine geçmez.
 
 ---
 
-## Güncel Kod, Kurulum Kılavuzu ve Belgeler
+## Hızlı Bağlantılar (Teslim, Kurulum ve Araştırma Belgeleri)
 
-Bu `README.md`, **27 Aralık 2026** itibarıyla platformun tamamlanmış teslim-öncesi durumunu özetler. Uygulama, backend ve analiz kaynak kodunun tamamı **`entegrasyon`** dalında; haftalık ilerleme raporları, deney raporları ve literatür kaynakçası bu **`main`** dalında tutulur.
-
-| Konum | Amaç |
+| Belge / Konum | Açıklama |
 |---|---|
 | **[Genel Devreye Alma ve Sunucuya Taşıma Kılavuzu (Markdown)](docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md)** | Hiç bilmeyen biri için sıfırdan sunucu seçimi, resmi linkler, Ubuntu 24.04 kurulumu, otomatik HTTPS/Caddy, fiziksel Android APK derleme, demo akışı ve sorun giderme |
 | **[Genel Devreye Alma Kılavuzu (Word .docx)](docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.docx)** | Aynı kapsamlı kılavuzun teslim ve yazdırma için hazır Microsoft Word sürümü |
-| **[entegrasyon dalı (Güncel Kaynak Kod)](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/tree/entegrasyon)** | Mobil uygulama (`mobile_skeleton`), birleşik Node API (`backend`), otonom analiz (`research/analysis`) ve sunucu şablonları (`deployment/unified-server`) |
-| **[Davranış Kartları v0.2 (Kanonik Kaynak)](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/blob/entegrasyon/backend/resources/Davranis_Kartlari_v02.md)** | D01–D10 davranış tanımları, yaş kapsamı ve gözlem protokolleri |
-| **[Kullanım Rehberi (Mobil)](https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu/blob/entegrasyon/mobile_skeleton/docs/KULLANIM_REHBERI.md)** | Mobil ekranların amacı, kullanım akışları ve mevcut sınırlar |
+| **[CORDIS Benzer Proje Araştırması (Word .docx)](CORDIS%20Ara%C5%9Ft%C4%B1rmas%C4%B1/)** | Avrupa Komisyonu CORDIS veri tabanında 58 AB projesinin incelenmesi, en yakın 12 projenin karşılaştırması ve özgünlük raporu |
+| **[Tek Akış Ubuntu Kurulum Şablonları](deployment/unified-server/)** | `install_ubuntu.sh`, `norogelisim-api.service` (`systemd`) ve üretim `Caddyfile` |
+| **[Davranış Kartları v0.2 (Kanonik Kaynak)](backend/resources/Davranis_Kartlari_v02.md)** | D01–D10 davranış tanımları, yaş kapsamı ve gözlem protokolü |
+| **[Kullanım Rehberi (Mobil)](mobile_skeleton/docs/KULLANIM_REHBERI.md)** | Uygulama ekranları, kullanım akışları ve mevcut sınırlar |
+| **[Backend Ortam Şablonu](backend/.env.example)** | Tüm sunucu, analiz ve video üretim ortam değişkenlerinin açıklamalı listesi |
 | **[Haftalık Raporlar (1–10. Hafta)](Haftal%C4%B1k%20Raporlar/)** | Proje sürecinin haftalık ilerleme kayıtları |
 | **[Deney Raporları](Deney%20Raporlar%C4%B1/)** | Model karşılaştırma ve stres testi deney sonuçları |
-| **[CORDIS Benzer Proje Araştırması](CORDIS%20Ara%C5%9Ft%C4%B1rmas%C4%B1/)** | Avrupa Komisyonu CORDIS veri tabanında 58 AB projesinin incelenmesi, en yakın 12 projenin karşılaştırması ve özgünlük raporu (Word `.docx`) |
 | **[Literatür Taraması](literatur/README.md)** | Akademik kaynaklar, tıklanabilir bağlantılar ve projeyle ilişkileri |
 | **[RAG Kaynak ve Klinik Dayanaklar](RAG_KAYNAK_VE_KLINIK_DAYANAKLAR.md)** | Davranış kartlarının referans temelleri |
 
 ---
 
-## Amaç ve Kapsam
+## Platformun Ana Özellikleri (27 Aralık 2026)
 
-Platform, iki ana ihtiyacı tek bir uygulamada birleştirir:
-
-1. **Otonom Video Davranış Analizi (`D01–D10`):** Ebeveyn veya gözlemcinin sabit kamerayla çektiği 2–10 dakikalık oyun videosunu **elle yüz/zaman işaretlemesi gerektirmeden** analiz etme; çocuk/yetişkin takibi, Türkçe/çok dilli konuşma dökümü, gerçek bakış hedefi, nesne/jest doğrulaması, **işaretli analiz videosu (annotated MP4)** ve **WP5 farkındalık göstergesi** (Yeşil/Sarı/Kırmızı/Belirsiz) üretme.
-2. **Sentetik Gözlem Videosu Üretimi ve Eğitim Simülasyonu (`D01–D10`):** Davranış kartlarından hem **Tipik (`Gözlendi`)** hem **Atipik (`Gözlenmedi`)**, **Belirsiz** ve **Karma** profillerle sahne planı, başlangıç fotoğrafı ve 45–180 sn kesintisiz sentetik eğitim videoları üretme; ayrıca dallanmalı video oynatma ve ontoloji rehberi sunma.
-
----
-
-## Tamamlanan Özellikler (27 Aralık 2026)
-
-| Alan | Güncel Durum |
+| Modül | Mevcut Yetenekler |
 |---|---|
-| **Otonom Video Analizi (`D01–D10`)** | 10 kartın tamamı (`D01–D10`), ön doğrulama (süre, sabit kamera, yüz/selfie reddi), MediaPipe yüz/iskelet/el takibi + hayalet iz koruması, Faster-Whisper Türkçe/çok dilli ASR + akustik başlangıç düzeltmesi, PaGE gerçek bakış hedefi, seçici 6DRepNet360 yan-profil kurtarma, Grounding DINO nesne doğrulama, yerel Ollama VLM (`qwen2.5vl:3b` / `qwen3-vl:4b` ile D04 Hayali Oyun ve VLM denetimi), işaretli analiz videosu (MP4) ve WP5 karar motoru. |
-| **Sentetik Video Üretimi (`D01–D10`)** | Kart bazında Tipik / Atipik / Belirsiz / Karma profil seçimi (klinik etiket kullanmadan somut davranış tarifleriyle), Gemini sahne planlama (otomatik model failover), Fal.ai FLUX.2 Pro açılış fotoğrafı (onay/yeniden üretim), HappyWan 45–180 sn zincir üretim + FFmpeg birleştirme ve kalıcı SQLite video arşivi. |
-| **Senaryo, Graf ve Simülasyon** | Tek formdan senaryo üretimi, A/B/C RAG karşılaştırması, deterministik olay grafı, klip/prompt planı ve hazır D01 dallanmalı oynatma. |
-| **Mobil Uygulama (Flutter / Android)** | Ana Panel, Video Analizi (zaman damgasına tıklayarak videoda zıplama + Orijinal / İşaretli Analiz geçişi + Sunucu Adresi ve Erişim Anahtarı ayarları), Senaryo Stüdyosu, Otomatik Video Üretimi, Ontoloji ve Kurumlar ekranları. Release APK (`app-release.apk`) fiziksel Android telefon için derlenmeye hazırdır. |
-| **Sunucu Taşıma & Güvenlik** | Birleşik Node API (`backend/server.js`), `BACKEND_MODE=deployment`, `TEAM_ACCESS_KEY` (`Bearer`), HMAC imzalı süreli video URL'leri, gizli anahtar sızdırmayan alt-süreç ortamı, `research/analysis/requirements.txt`, tam otomatik model indirici (`setup_local_models.py`), `npm run server:check` sağlık denetçisi ve hazır Ubuntu 24.04 `install_ubuntu.sh` + `systemd` + `Caddyfile` (otomatik HTTPS). |
+| **1. Otonom Video Davranış Analizi (`D01–D10`)** | Elle yüz veya zaman işaretlemeden 2–10 dk (en fazla 350 MiB) sabit kameralı MP4 videolarını uçtan uca analiz eder: ön doğrulama (süre, sabit kamera, parlaklık, yüz/selfie reddi), MediaPipe yüz/iskelet/el takibi + hayalet iz koruması, Faster-Whisper Türkçe/çok dilli konuşma dökümü + akustik başlangıç düzeltmesi, PaGE 3B bakış hedefi doğrulaması, seçici 6DRepNet360 yan-profil kurtarma, Grounding DINO nesne doğrulama, yerel Ollama VLM (`qwen2.5vl:3b` / `qwen3-vl:4b` ile D04 Hayali Oyun ve VLM denetimi), **işaretli analiz videosu (annotated MP4)** ve **WP5 farkındalık kararı** (Yeşil/Sarı/Kırmızı/Belirsiz + tanı iddiasız Türkçe özet). |
+| **2. Sentetik Video Üretim Stüdyosu (`D01–D10`)** | Seçilen davranış kartları için kart bazında **Tipik (`Gözlendi`)**, **Atipik (`Gözlenmedi`)**, **Belirsiz** ve **Karma** profillerle (klinik tanı etiketi olmadan, analiz motoruyla uyumlu somut davranış tarifleriyle) Gemini sahne planı, FLUX.2 Pro onaylı açılış fotoğrafı ve HappyWan 45–180 sn kesintisiz zincir video üretimi (480p/720p) + FFmpeg birleştirme + SQLite arşiv yönetimi. |
+| **3. Senaryo, Graf ve Dallanmalı Simülasyon** | Davranış kartlarından 8 sn kısa klip veya 45 sn HappyWan segment profilli senaryo üretimi, adım adım Evet/Hayır dallı senaryo grafı, klip/prompt planı ve hazır D01/D02 dallanmalı video oynatma. |
+| **4. Mobil Uygulama (`mobile_skeleton/`)** | Flutter tabanlı Android istemci (**Safir Klinik Hassasiyet** tasarım sistemi): Ana Panel, Video Analizi (zaman damgasına tıklayarak videoda zıplama + Orijinal / İşaretli Analiz geçişi + şifreli `FlutterSecureStorage` sunucu/erişim anahtarı ayarları), Simülasyon ve Eğitim, Ontoloji ve konum izinsiz **81 İl Sağlık Kurumları Rehberi** (15 ilde 19 sabit hastane/ÇERS + 66 il genel yönlendirme). |
+| **5. Güvenlik ve Uzak Dağıtım** | `BACKEND_MODE=deployment` modunda sıkı uç nokta filtresi, fail-closed `systemd` (`.env` yoksa açılmaz), `TEAM_ACCESS_KEY` (`Bearer`), HMAC imzalı süreli işaretli video URL'leri, gizli anahtar sızdırmayan Python alt-süreç ortamı (`buildSafeChildEnv`), `npm run server:check` sağlık denetçisi ve Caddy 2 otomatik HTTPS (`380MB` yükleme / `420s` zaman aşımı). |
 
 ---
 
-## Mimari
+## Mimari Özeti
 
 ```
-[Fiziksel Android Telefon (Flutter Release APK)]
+[Fiziksel Android APK (Flutter)]
         │  HTTPS + Authorization: Bearer
         ▼
 [Caddy 2 Ters Proxy (443 · Otomatik SSL)]
@@ -61,29 +51,49 @@ Platform, iki ana ihtiyacı tek bir uygulamada birleştirir:
    ├──► [Python Otonom Analiz (research/analysis/analyze_video.py · CUDA/CPU)]
    │       └──► [Yerel Ollama VLM (qwen2.5vl:3b / qwen3-vl:4b)]
    ├──► [Google Gemini API] (Senaryo & video planlama, WP5 Türkçe özet)
-   ├──► [Fal.ai API] (FLUX.2 Pro açılış görseli + HappyWan video)
+   ├──► [Fal.ai API] (FLUX.2 Pro başlangıç görseli + HappyWan video)
    └──► [SQLite + Medya Deposu] (Onaylı video arşivi ve iş kayıtları)
+```
+
+---
+
+## Hızlı Başlangıç (Özet)
+
+Ayrıntılı, sıfırdan adım adım kurulum için **[Genel Devreye Alma ve Sunucuya Taşıma Kılavuzu](docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md)** belgesini izleyin.
+
+```bash
+# 1) Ubuntu 24.04 VM sunucuda tek komutluk kurulum tabanı (--gpu veya --cpu)
+git clone https://github.com/Mustafa-Pektas/norogelisimsel-farkindalik-platformu.git /tmp/norogelisim-setup
+sudo bash /tmp/norogelisim-setup/deployment/unified-server/install_ubuntu.sh --gpu
+
+# 2) Gizli anahtarları /opt/norogelisim/app/backend/.env içine girin, manifest + sağlık denetimi yapın
+sudo -u norogelisim bash -lc "cd /opt/norogelisim/app/backend && npm run video:prepare && npm run server:check"
+
+# 3) Fiziksel Android telefon için Release APK derleme (Windows/macOS/Linux PC'de, Flutter 3.47.5)
+#    Not: Kalıcı erişim anahtarını APK'ya gömmek yerine kurulum sonrası uygulama içindeki
+#    "Sunucu Bağlantı Ayarları" ekranından bir kez girin.
+cd mobile_skeleton
+flutter build apk --release \
+  --dart-define=SCENARIO_SERVER_URL=https://api.alanadiniz.com
 ```
 
 ---
 
 ## Doğrulama ve Sürekli Entegrasyon (CI)
 
-`entegrasyon` dalındaki **GitHub Actions (`Project checks`)** her push işleminde 3 ayrı işi otomatik doğrular:
+GitHub Actions CI (`Project checks`), `main` ve `entegrasyon` dallarındaki her push ve PR işleminde üç ayrı işi otomatik çalıştırır (**977 otomatik CI testi**; genişletilmiş yerel Python test keşfiyle toplam **1.131 test**):
 
 | İş (CI Job) | Kapsam | Son Doğrulama |
 |---|---|---|
-| **`backend`** | Node.js birim ve entegrasyon testleri (`backend/test/*.test.js`) | **294 / 294 geçti** |
-| **`analysis-evaluation`** | `research/d01` (54), `headpose_benchmark` (11) ve Python otonom analiz (`test_autonomous_analysis.py`, 75) | **140 / 140 geçti** |
-| **`mobile`** | `flutter analyze --no-pub` + Flutter widget/birim testleri | **Temiz · 537 / 537 geçti** |
-
-Üç CI işinde toplam **971 / 971** otomatik test her push işleminde doğrulanır.
+| **`backend`** | Node.js birim ve entegrasyon testleri (`node --test test/*.test.js`) | **294 / 294 geçti** |
+| **`analysis-evaluation`** | D01 değerlendirme (`research/d01`, 54) + kafa pozu (`headpose_benchmark`, 11) + Python otonom analiz (`test_autonomous_analysis`, 75) | **140 / 140 geçti** |
+| **`mobile`** | Flutter statik analiz (`flutter analyze --no-pub`) + widget/birim testleri | **Temiz · 543 / 543 geçti** |
 
 ---
 
 ## Literatür Taraması
 
-Tam kaynakça ve açıklamalar: **[literatur/README.md](literatur/README.md)**.
+Tam kaynakça ve açıklamalar: **[literatur/README.md](literatur/README.md)** · AB projeleri karşılaştırması: **[CORDIS Araştırması](CORDIS%20Ara%C5%9Ft%C4%B1rmas%C4%B1/)**.
 
 | Konu | Başlıca Kaynaklar |
 |---|---|
@@ -97,7 +107,7 @@ Tam kaynakça ve açıklamalar: **[literatur/README.md](literatur/README.md)**.
 
 ---
 
-## Güvenlik ve Ekip Çalışması
+## Güvenlik ve Gizlilik Kuralları
 
-- Gerçek `.env` dosyaları, `GEMINI_API_KEY`, `FAL_KEY`, `TEAM_ACCESS_KEY`, `VIDEO_ACCESS_TOKENS`, kişisel çocuk video kayıtları ve build/cache çıktıları kaynak kod deposuna **asla** eklenmez.
-- Güncel ortak geliştirme dalı **`entegrasyon`** dalıdır; sunucuya kurulum ve APK derleme için **[Genel Devreye Alma ve Sunucuya Taşıma Kılavuzu](docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md)** belgesini izleyin.
+- Gerçek `.env` dosyaları, `GEMINI_API_KEY`, `FAL_KEY`, `TEAM_ACCESS_KEY`, `VIDEO_ACCESS_TOKENS`, kişisel çocuk video kayıtları ve yerel medya klasörleri (`backend/data/`) **asla** kaynak kod deposuna eklenmez.
+- Sunucuya sıfırdan kurulum ve APK derleme için **[Genel Devreye Alma ve Sunucuya Taşıma Kılavuzu](docs/GENEL_DEVREYE_ALMA_VE_SUNUCU_KILAVUZU.md)** belgesini izleyin.

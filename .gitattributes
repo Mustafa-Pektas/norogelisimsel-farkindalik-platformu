@@ -1,0 +1,5 @@
+# Linux kurulum betikleri ve sunucu şablonları Windows'tan düzenlense bile her zaman LF kalsın
+*.sh text eol=lf
+*.service text eol=lf
+Caddyfile text eol=lf
+Dockerfile text eol=lf

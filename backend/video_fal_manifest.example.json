@@ -1,0 +1,31 @@
+{
+  "generate": {
+    "endpoint": "UNCONFIGURED/UNCONFIGURED",
+    "schemaVerifiedAt": null,
+    "fallbackVerifiedAt": null,
+    "minSeconds": 2,
+    "maxSeconds": 8,
+    "outputMode": "full",
+    "overlapSeconds": 0,
+    "durationParameter": "duration",
+    "parameters": {},
+    "schema": {
+      "type": "object",
+      "required": ["prompt", "duration"],
+      "properties": {
+        "prompt": {"type": "string"},
+        "duration": {"type": "number", "minimum": 2, "maximum": 8}
+      }
+    },
+    "resultPath": "video.url",
+    "price": {
+      "bounded": false,
+      "currency": "USD",
+      "basis": "outputSeconds",
+      "estimateMinorPerUnit": null,
+      "ceilingMinorPerUnit": null,
+      "pricedAt": 0,
+      "expiresAt": 0
+    }
+  }
+}

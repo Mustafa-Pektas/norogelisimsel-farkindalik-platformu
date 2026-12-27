@@ -1,0 +1,22 @@
+{
+    admin off
+    auto_https off
+}
+https://31.77.69.171:18486 {
+    tls /run/credentials/norogelisim-d01-worker-trial-tls.service/tls.crt /run/credentials/norogelisim-d01-worker-trial-tls.service/tls.key
+    request_body {
+        max_size 110MB
+    }
+    @d01 path /health /api/pilot-d01/jobs /api/pilot-d01/jobs/* /api/d01-worker/*
+    handle @d01 {
+        reverse_proxy 127.0.0.1:18086 {
+            header_up X-Forwarded-Proto https
+            transport http {
+                response_header_timeout 120s
+            }
+        }
+    }
+    handle {
+        respond 404
+    }
+}

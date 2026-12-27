@@ -1,0 +1,1750 @@
+{
+  "structure": "branched",
+  "eventStructureVersion": "2.0",
+  "commonStart": "Deniz builds a sequence of distinct wooden block placements. Mother waits behind him.",
+  "commonBehaviorIds": [
+    "D01"
+  ],
+  "continuity": {
+    "entities": [
+      {
+        "id": "child",
+        "role": "child",
+        "appearance": "Deniz; plain blue shirt and navy trousers."
+      },
+      {
+        "id": "mother",
+        "role": "adult",
+        "appearance": "Plain grey shirt."
+      },
+      {
+        "id": "work_area",
+        "role": "environment",
+        "appearance": "Fixed wide camera; rug and empty construction area."
+      },
+      {
+        "id": "block_1",
+        "role": "object",
+        "appearance": "Solid wooden block 1; fixed colour and shape."
+      },
+      {
+        "id": "block_2",
+        "role": "object",
+        "appearance": "Solid wooden block 2; fixed colour and shape."
+      },
+      {
+        "id": "block_3",
+        "role": "object",
+        "appearance": "Solid wooden block 3; fixed colour and shape."
+      },
+      {
+        "id": "block_4",
+        "role": "object",
+        "appearance": "Solid wooden block 4; fixed colour and shape."
+      },
+      {
+        "id": "block_5",
+        "role": "object",
+        "appearance": "Solid wooden block 5; fixed colour and shape."
+      },
+      {
+        "id": "block_6",
+        "role": "object",
+        "appearance": "Solid wooden block 6; fixed colour and shape."
+      },
+      {
+        "id": "block_7",
+        "role": "object",
+        "appearance": "Solid wooden block 7; fixed colour and shape."
+      },
+      {
+        "id": "block_8",
+        "role": "object",
+        "appearance": "Solid wooden block 8; fixed colour and shape."
+      },
+      {
+        "id": "block_9",
+        "role": "object",
+        "appearance": "Solid wooden block 9; fixed colour and shape."
+      },
+      {
+        "id": "block_10",
+        "role": "object",
+        "appearance": "Solid wooden block 10; fixed colour and shape."
+      },
+      {
+        "id": "block_11",
+        "role": "object",
+        "appearance": "Solid wooden block 11; fixed colour and shape."
+      },
+      {
+        "id": "block_12",
+        "role": "object",
+        "appearance": "Solid wooden block 12; fixed colour and shape."
+      },
+      {
+        "id": "block_13",
+        "role": "object",
+        "appearance": "Solid wooden block 13; fixed colour and shape."
+      },
+      {
+        "id": "block_14",
+        "role": "object",
+        "appearance": "Solid wooden block 14; fixed colour and shape."
+      },
+      {
+        "id": "block_15",
+        "role": "object",
+        "appearance": "Solid wooden block 15; fixed colour and shape."
+      },
+      {
+        "id": "block_16",
+        "role": "object",
+        "appearance": "Solid wooden block 16; fixed colour and shape."
+      },
+      {
+        "id": "block_17",
+        "role": "object",
+        "appearance": "Solid wooden block 17; fixed colour and shape."
+      },
+      {
+        "id": "block_18",
+        "role": "object",
+        "appearance": "Solid wooden block 18; fixed colour and shape."
+      }
+    ],
+    "initialState": [
+      {
+        "entityId": "child",
+        "property": "location",
+        "value": "rug"
+      },
+      {
+        "entityId": "child",
+        "property": "posture",
+        "value": "sitting"
+      },
+      {
+        "entityId": "child",
+        "property": "gazeTarget",
+        "value": "work_area"
+      },
+      {
+        "entityId": "mother",
+        "property": "location",
+        "value": "rear_right"
+      },
+      {
+        "entityId": "mother",
+        "property": "posture",
+        "value": "standing"
+      },
+      {
+        "entityId": "mother",
+        "property": "gazeTarget",
+        "value": "child"
+      },
+      {
+        "entityId": "block_1",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_1",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_2",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_2",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_3",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_3",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_4",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_4",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_5",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_5",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_6",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_6",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_7",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_7",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_8",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_8",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_9",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_9",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_10",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_10",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_11",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_11",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_12",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_12",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_13",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_13",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_14",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_14",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_15",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_15",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_16",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_16",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_17",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_17",
+        "property": "status",
+        "value": "loose"
+      },
+      {
+        "entityId": "block_18",
+        "property": "location",
+        "value": "tray"
+      },
+      {
+        "entityId": "block_18",
+        "property": "status",
+        "value": "loose"
+      }
+    ],
+    "nameCall": {
+      "speakerId": "mother",
+      "childId": "child",
+      "name": "Deniz"
+    }
+  },
+  "commonEvents": [
+    {
+      "id": "setup",
+      "title": "setup",
+      "description": "Establish the unchanged child, adult, camera and loose block inventory.",
+      "eventPhase": "preparation",
+      "behaviorIds": [
+        "D01"
+      ],
+      "production": {
+        "actionKind": "establish",
+        "subjects": [
+          "child"
+        ],
+        "minDurationS": 4,
+        "preferredDurationS": 4,
+        "maxDurationS": 4,
+        "preconditions": [],
+        "effects": [],
+        "audio": {
+          "kind": "silence"
+        }
+      }
+    },
+    {
+      "id": "place_1",
+      "title": "place_1",
+      "description": "Deniz places wooden block 1 from its tray at grid position 1.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ],
+      "production": {
+        "actionKind": "change",
+        "subjects": [
+          "child",
+          "block_1"
+        ],
+        "minDurationS": 1,
+        "preferredDurationS": 8,
+        "maxDurationS": 8,
+        "preconditions": [
+          {
+            "entityId": "block_1",
+            "property": "location",
+            "value": "tray"
+          },
+          {
+            "entityId": "block_1",
+            "property": "status",
+            "value": "loose"
+          }
+        ],
+        "effects": [
+          {
+            "entityId": "block_1",
+            "property": "location",
+            "from": "tray",
+            "to": "grid_1"
+          },
+          {
+            "entityId": "block_1",
+            "property": "status",
+            "from": "loose",
+            "to": "placed"
+          }
+        ],
+        "audio": {
+          "kind": "silence"
+        }
+      }
+    },
+    {
+      "id": "place_2",
+      "title": "place_2",
+      "description": "Deniz places wooden block 2 from its tray at grid position 2.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ],
+      "production": {
+        "actionKind": "change",
+        "subjects": [
+          "child",
+          "block_2"
+        ],
+        "minDurationS": 1,
+        "preferredDurationS": 8,
+        "maxDurationS": 8,
+        "preconditions": [
+          {
+            "entityId": "block_2",
+            "property": "location",
+            "value": "tray"
+          },
+          {
+            "entityId": "block_2",
+            "property": "status",
+            "value": "loose"
+          }
+        ],
+        "effects": [
+          {
+            "entityId": "block_2",
+            "property": "location",
+            "from": "tray",
+            "to": "grid_2"
+          },
+          {
+            "entityId": "block_2",
+            "property": "status",
+            "from": "loose",
+            "to": "placed"
+          }
+        ],
+        "audio": {
+          "kind": "silence"
+        }
+      }
+    },
+    {
+      "id": "place_3",
+      "title": "place_3",
+      "description": "Deniz places wooden block 3 from its tray at grid position 3.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ],
+      "production": {
+        "actionKind": "change",
+        "subjects": [
+          "child",
+          "block_3"
+        ],
+        "minDurationS": 1,
+        "preferredDurationS": 8,
+        "maxDurationS": 8,
+        "preconditions": [
+          {
+            "entityId": "block_3",
+            "property": "location",
+            "value": "tray"
+          },
+          {
+            "entityId": "block_3",
+            "property": "status",
+            "value": "loose"
+          }
+        ],
+        "effects": [
+          {
+            "entityId": "block_3",
+            "property": "location",
+            "from": "tray",
+            "to": "grid_3"
+          },
+          {
+            "entityId": "block_3",
+            "property": "status",
+            "from": "loose",
+            "to": "placed"
+          }
+        ],
+        "audio": {
+          "kind": "silence"
+        }
+      }
+    },
+    {
+      "id": "place_4",
+      "title": "place_4",
+      "description": "Deniz places wooden block 4 from its tray at grid position 4.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ],
+      "production": {
+        "actionKind": "change",
+        "subjects": [
+          "child",
+          "block_4"
+        ],
+        "minDurationS": 1,
+        "preferredDurationS": 8,
+        "maxDurationS": 8,
+        "preconditions": [
+          {
+            "entityId": "block_4",
+            "property": "location",
+            "value": "tray"
+          },
+          {
+            "entityId": "block_4",
+            "property": "status",
+            "value": "loose"
+          }
+        ],
+        "effects": [
+          {
+            "entityId": "block_4",
+            "property": "location",
+            "from": "tray",
+            "to": "grid_4"
+          },
+          {
+            "entityId": "block_4",
+            "property": "status",
+            "from": "loose",
+            "to": "placed"
+          }
+        ],
+        "audio": {
+          "kind": "silence"
+        }
+      }
+    },
+    {
+      "id": "place_5",
+      "title": "place_5",
+      "description": "Deniz places wooden block 5 from its tray at grid position 5.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ],
+      "production": {
+        "actionKind": "change",
+        "subjects": [
+          "child",
+          "block_5"
+        ],
+        "minDurationS": 1,
+        "preferredDurationS": 8,
+        "maxDurationS": 8,
+        "preconditions": [
+          {
+            "entityId": "block_5",
+            "property": "location",
+            "value": "tray"
+          },
+          {
+            "entityId": "block_5",
+            "property": "status",
+            "value": "loose"
+          }
+        ],
+        "effects": [
+          {
+            "entityId": "block_5",
+            "property": "location",
+            "from": "tray",
+            "to": "grid_5"
+          },
+          {
+            "entityId": "block_5",
+            "property": "status",
+            "from": "loose",
+            "to": "placed"
+          }
+        ],
+        "audio": {
+          "kind": "silence"
+        }
+      }
+    },
+    {
+      "id": "place_6",
+      "title": "place_6",
+      "description": "Deniz places wooden block 6 from its tray at grid position 6.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ],
+      "production": {
+        "actionKind": "change",
+        "subjects": [
+          "child",
+          "block_6"
+        ],
+        "minDurationS": 1,
+        "preferredDurationS": 8,
+        "maxDurationS": 8,
+        "preconditions": [
+          {
+            "entityId": "block_6",
+            "property": "location",
+            "value": "tray"
+          },
+          {
+            "entityId": "block_6",
+            "property": "status",
+            "value": "loose"
+          }
+        ],
+        "effects": [
+          {
+            "entityId": "block_6",
+            "property": "location",
+            "from": "tray",
+            "to": "grid_6"
+          },
+          {
+            "entityId": "block_6",
+            "property": "status",
+            "from": "loose",
+            "to": "placed"
+          }
+        ],
+        "audio": {
+          "kind": "silence"
+        }
+      }
+    },
+    {
+      "id": "place_7",
+      "title": "place_7",
+      "description": "Deniz places wooden block 7 from its tray at grid position 7.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ],
+      "production": {
+        "actionKind": "change",
+        "subjects": [
+          "child",
+          "block_7"
+        ],
+        "minDurationS": 1,
+        "preferredDurationS": 8,
+        "maxDurationS": 8,
+        "preconditions": [
+          {
+            "entityId": "block_7",
+            "property": "location",
+            "value": "tray"
+          },
+          {
+            "entityId": "block_7",
+            "property": "status",
+            "value": "loose"
+          }
+        ],
+        "effects": [
+          {
+            "entityId": "block_7",
+            "property": "location",
+            "from": "tray",
+            "to": "grid_7"
+          },
+          {
+            "entityId": "block_7",
+            "property": "status",
+            "from": "loose",
+            "to": "placed"
+          }
+        ],
+        "audio": {
+          "kind": "silence"
+        }
+      }
+    },
+    {
+      "id": "place_8",
+      "title": "place_8",
+      "description": "Deniz places wooden block 8 from its tray at grid position 8.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ],
+      "production": {
+        "actionKind": "change",
+        "subjects": [
+          "child",
+          "block_8"
+        ],
+        "minDurationS": 1,
+        "preferredDurationS": 8,
+        "maxDurationS": 8,
+        "preconditions": [
+          {
+            "entityId": "block_8",
+            "property": "location",
+            "value": "tray"
+          },
+          {
+            "entityId": "block_8",
+            "property": "status",
+            "value": "loose"
+          }
+        ],
+        "effects": [
+          {
+            "entityId": "block_8",
+            "property": "location",
+            "from": "tray",
+            "to": "grid_8"
+          },
+          {
+            "entityId": "block_8",
+            "property": "status",
+            "from": "loose",
+            "to": "placed"
+          }
+        ],
+        "audio": {
+          "kind": "silence"
+        }
+      }
+    },
+    {
+      "id": "call",
+      "title": "call",
+      "description": "Mother says the registered name once, without touching or another instruction.",
+      "eventPhase": "name_call",
+      "behaviorIds": [
+        "D01"
+      ],
+      "production": {
+        "actionKind": "name_call",
+        "subjects": [
+          "child",
+          "mother"
+        ],
+        "minDurationS": 2,
+        "preferredDurationS": 2,
+        "maxDurationS": 2,
+        "preconditions": [],
+        "effects": [],
+        "audio": {
+          "kind": "speech",
+          "speakerId": "mother",
+          "text": "Deniz"
+        }
+      }
+    }
+  ],
+  "closingEvents": [],
+  "alternatives": [
+    {
+      "title": "turn",
+      "continuation": "Visible turn response, followed by concrete closing actions.",
+      "ending": "Close after the specified actions.",
+      "behaviorIds": [
+        "D01"
+      ],
+      "events": [
+        {
+          "id": "orient",
+          "title": "orient",
+          "description": "Deniz turns his gaze toward mother.",
+          "eventPhase": "response_observation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "observe",
+            "subjects": [
+              "child"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 2,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "child",
+                "property": "gazeTarget",
+                "value": "work_area"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "child",
+                "property": "gazeTarget",
+                "from": "work_area",
+                "to": "mother"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "observe_turn",
+          "title": "observe_turn",
+          "description": "Keep the completed response visible without another stimulus.",
+          "eventPhase": "response_observation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "observe",
+            "subjects": [
+              "child"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 10,
+            "preconditions": [],
+            "effects": [],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_turn_0",
+          "title": "continue_turn_0",
+          "description": "Deniz places wooden block 9 from its tray at grid position 9.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_9"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_9",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_9",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_9",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_9"
+              },
+              {
+                "entityId": "block_9",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_turn_1",
+          "title": "continue_turn_1",
+          "description": "Deniz places wooden block 10 from its tray at grid position 10.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_10"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_10",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_10",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_10",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_10"
+              },
+              {
+                "entityId": "block_10",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_turn_2",
+          "title": "continue_turn_2",
+          "description": "Deniz places wooden block 11 from its tray at grid position 11.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_11"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_11",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_11",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_11",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_11"
+              },
+              {
+                "entityId": "block_11",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_turn_3",
+          "title": "continue_turn_3",
+          "description": "Deniz places wooden block 12 from its tray at grid position 12.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_12"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_12",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_12",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_12",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_12"
+              },
+              {
+                "entityId": "block_12",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_turn_4",
+          "title": "continue_turn_4",
+          "description": "Deniz places wooden block 13 from its tray at grid position 13.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_13"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_13",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_13",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_13",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_13"
+              },
+              {
+                "entityId": "block_13",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_turn_5",
+          "title": "continue_turn_5",
+          "description": "Deniz places wooden block 14 from its tray at grid position 14.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_14"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_14",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_14",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_14",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_14"
+              },
+              {
+                "entityId": "block_14",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_turn_6",
+          "title": "continue_turn_6",
+          "description": "Deniz places wooden block 15 from its tray at grid position 15.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_15"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_15",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_15",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_15",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_15"
+              },
+              {
+                "entityId": "block_15",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "look_back",
+          "title": "look_back",
+          "description": "Deniz returns his gaze to the work area.",
+          "eventPhase": "closure",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 2,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "child",
+                "property": "gazeTarget",
+                "value": "mother"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "child",
+                "property": "gazeTarget",
+                "from": "mother",
+                "to": "work_area"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "last_block_turn",
+          "title": "last_block_turn",
+          "description": "Deniz places wooden block 16 from its tray at grid position 16.",
+          "eventPhase": "closure",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_16"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 6,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_16",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_16",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_16",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_16"
+              },
+              {
+                "entityId": "block_16",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "settle_turn",
+          "title": "settle_turn",
+          "description": "Deniz shifts from sitting to kneeling after placing the last block.",
+          "eventPhase": "closure",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 6,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "child",
+                "property": "posture",
+                "value": "sitting"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "child",
+                "property": "posture",
+                "from": "sitting",
+                "to": "kneeling"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "stay",
+      "continuation": "Visible stay response, followed by concrete closing actions.",
+      "ending": "Close after the specified actions.",
+      "behaviorIds": [
+        "D01"
+      ],
+      "events": [
+        {
+          "id": "observe_stay",
+          "title": "observe_stay",
+          "description": "Observe Deniz continuing to look at the work area, without another stimulus.",
+          "eventPhase": "response_observation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "observe",
+            "subjects": [
+              "child"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 10,
+            "maxDurationS": 10,
+            "preconditions": [],
+            "effects": [],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_stay_0",
+          "title": "continue_stay_0",
+          "description": "Deniz places wooden block 9 from its tray at grid position 9.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_9"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_9",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_9",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_9",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_9"
+              },
+              {
+                "entityId": "block_9",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_stay_1",
+          "title": "continue_stay_1",
+          "description": "Deniz places wooden block 10 from its tray at grid position 10.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_10"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_10",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_10",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_10",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_10"
+              },
+              {
+                "entityId": "block_10",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_stay_2",
+          "title": "continue_stay_2",
+          "description": "Deniz places wooden block 11 from its tray at grid position 11.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_11"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_11",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_11",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_11",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_11"
+              },
+              {
+                "entityId": "block_11",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_stay_3",
+          "title": "continue_stay_3",
+          "description": "Deniz places wooden block 12 from its tray at grid position 12.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_12"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_12",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_12",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_12",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_12"
+              },
+              {
+                "entityId": "block_12",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_stay_4",
+          "title": "continue_stay_4",
+          "description": "Deniz places wooden block 13 from its tray at grid position 13.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_13"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_13",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_13",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_13",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_13"
+              },
+              {
+                "entityId": "block_13",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_stay_5",
+          "title": "continue_stay_5",
+          "description": "Deniz places wooden block 14 from its tray at grid position 14.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_14"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_14",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_14",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_14",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_14"
+              },
+              {
+                "entityId": "block_14",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "continue_stay_6",
+          "title": "continue_stay_6",
+          "description": "Deniz places wooden block 15 from its tray at grid position 15.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_15"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 8,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_15",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_15",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_15",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_15"
+              },
+              {
+                "entityId": "block_15",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "last_block_stay",
+          "title": "last_block_stay",
+          "description": "Deniz places wooden block 16 from its tray at grid position 16.",
+          "eventPhase": "closure",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child",
+              "block_16"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 7,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "block_16",
+                "property": "location",
+                "value": "tray"
+              },
+              {
+                "entityId": "block_16",
+                "property": "status",
+                "value": "loose"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "block_16",
+                "property": "location",
+                "from": "tray",
+                "to": "grid_16"
+              },
+              {
+                "entityId": "block_16",
+                "property": "status",
+                "from": "loose",
+                "to": "placed"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        },
+        {
+          "id": "settle_stay",
+          "title": "settle_stay",
+          "description": "Deniz shifts from sitting to kneeling after placing the last block.",
+          "eventPhase": "closure",
+          "behaviorIds": [
+            "D01"
+          ],
+          "production": {
+            "actionKind": "change",
+            "subjects": [
+              "child"
+            ],
+            "minDurationS": 1,
+            "preferredDurationS": 7,
+            "maxDurationS": 8,
+            "preconditions": [
+              {
+                "entityId": "child",
+                "property": "posture",
+                "value": "sitting"
+              }
+            ],
+            "effects": [
+              {
+                "entityId": "child",
+                "property": "posture",
+                "from": "sitting",
+                "to": "kneeling"
+              }
+            ],
+            "audio": {
+              "kind": "silence"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

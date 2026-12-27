@@ -1,0 +1,24 @@
+[Unit]
+Description=Independent D01 worker trial TLS proxy
+After=network-online.target norogelisim-d01-worker-trial.service
+Wants=network-online.target
+Requires=norogelisim-d01-worker-trial.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=norogelisim-d01-worker-trial-tls
+Environment=HOME=/var/lib/norogelisim-d01-worker-trial-tls
+LoadCredential=tls.crt:@@CERT@@
+LoadCredential=tls.key:@@KEY@@
+ExecStart=/usr/local/bin/norogelisim-d01-caddy run --config /etc/norogelisim-d01-worker-trial/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,572 @@
+{
+  "description": "Edited production fixture, not a raw provider recording; source retained outside Git.",
+  "sourceSha256": "5b16b15e307b8f481488ba3f592314a79676c7f7cd5f5d0aeb2687e3d87f1479",
+  "request": {
+    "requestVersion": "3.0",
+    "behaviors": [
+      {
+        "behaviorId": "D01",
+        "cardVersion": "0.2"
+      }
+    ],
+    "ageGroup": {
+      "contractVersion": "1.0",
+      "id": "24_36"
+    },
+    "sceneContext": "Living room. Fictional 30-month-old Deniz builds a wooden block tower wile mother is nearby. Include a one-time name call, one response, and distinct natural play acts before and after the observation window.",
+    "additionalInstructions": "Every_path_150_seconds_branches_stay_separate_distinct_meaningful_event_per_clip_no_repeated_static_pose_no_slow_motion_same_child_mother_clothes_room_blocks_camera_initial_and_final_states_in_every_visual_prompt_separate_audio_instructions",
+    "production": {
+      "structure": "branched",
+      "targetDurationS": 150,
+      "maxClipDurationS": 8,
+      "acceptedDurationRangeS": {
+        "min": 120,
+        "max": 180
+      }
+    }
+  },
+  "graph": {
+    "schemaVersion": "1.2",
+    "scenarioId": "generated-1795276947060433-1",
+    "title": "İsme tepki verme senaryo taslağı",
+    "language": "tr",
+    "ageGroup": {
+      "contractVersion": "1.0",
+      "id": "24_36"
+    },
+    "behaviorId": "D01",
+    "cardVersion": "0.2",
+    "behaviors": [
+      {
+        "cardVersion": "0.2",
+        "behaviorId": "D01"
+      }
+    ],
+    "startSceneId": "start",
+    "scenes": [
+      {
+        "title": "Ortak başlangıç",
+        "description": "Oturma odasında, 30 aylik Deniz ahşap bloklarla kule inşa etmece oynuyor. Annesi, Deniz'in görüş alanının biraz dışında ve arkasına yakın bir konumda sessizce duruyor. Deniz oyna odaklanmış durumda ve başı bloklara dönük.",
+        "id": "start",
+        "behaviorIds": [
+          "D01"
+        ]
+      },
+      {
+        "title": "Tipik Yönelme",
+        "description": "Anne, Deniz'in adını doğal bir ses tonuyla bir kez söyler. Deniz, çağrıyı duymasının ardından elindeki blokları bırakmadan başını ve üst gövdesini net bir şekilde arkaya, annesinin bulunduğu yöne doğru çevirir.",
+        "id": "alternative_1",
+        "behaviorIds": [
+          "D01"
+        ]
+      },
+      {
+        "title": "Bitiş: Tipik Yönelme",
+        "description": "Deniz, annesine yöneldikten sonra oyununa geri döner ve blokları üst üste koymaya devam eder.",
+        "id": "ending_1",
+        "behaviorIds": [
+          "D01"
+        ]
+      },
+      {
+        "title": "Atipik Yönelmeme",
+        "description": "Anne, Deniz'in adını doğal bir ses tonuyla bir kez söyler. Deniz, çağrıya herhangi bir baş veya bakış hareketi tepkisi vermeden bloklarla oynamaya ve kuleyi incelemeye devam eder.",
+        "id": "alternative_2",
+        "behaviorIds": [
+          "D01"
+        ]
+      },
+      {
+        "title": "Bitiş: Atipik Yönelmeme",
+        "description": "Tanımlı gözlem penceresi süresince Deniz annesine doğru yönelme belirtisi göstermeden kendi oyuncağıyla ilgilenmeyi sürdürür.",
+        "id": "ending_2",
+        "behaviorIds": [
+          "D01"
+        ]
+      }
+    ],
+    "transitions": [
+      {
+        "label": "Tipik Yönelme",
+        "fromSceneId": "start",
+        "description": "Anne, Deniz'in adını doğal bir ses tonuyla bir kez söyler. Deniz, çağrıyı duymasının ardından elindeki blokları bırakmadan başını ve üst gövdesini net bir şekilde arkaya, annesinin bulunduğu yöne doğru çevirir.",
+        "toSceneId": "alternative_1"
+      },
+      {
+        "label": "Bitiş",
+        "fromSceneId": "alternative_1",
+        "description": "Deniz, annesine yöneldikten sonra oyununa geri döner ve blokları üst üste koymaya devam eder.",
+        "toSceneId": "ending_1"
+      },
+      {
+        "label": "Atipik Yönelmeme",
+        "fromSceneId": "start",
+        "description": "Anne, Deniz'in adını doğal bir ses tonuyla bir kez söyler. Deniz, çağrıya herhangi bir baş veya bakış hareketi tepkisi vermeden bloklarla oynamaya ve kuleyi incelemeye devam eder.",
+        "toSceneId": "alternative_2"
+      },
+      {
+        "label": "Bitiş",
+        "fromSceneId": "alternative_2",
+        "description": "Tanımlı gözlem penceresi süresince Deniz annesine doğru yönelme belirtisi göstermeden kendi oyuncağıyla ilgilenmeyi sürdürür.",
+        "toSceneId": "ending_2"
+      }
+    ],
+    "endSceneIds": [
+      "ending_1",
+      "ending_2"
+    ],
+    "authoringNote": "Kaynak beyanı: gerçek model çıktısı; bu servis çıkarım çalıştırmaz. Planlanan alternatiflerdir; gözlenmiş davranış veya video ground_truth değildir. İçeriğin doğruluğu bu dönüşümle onaylanmaz."
+  },
+  "plan": {
+    "schemaVersion": "1.1",
+    "planId": "generated-local-stimulus-contract-1795333202207",
+    "scenarioId": "generated-1795276947060433-1",
+    "authoringNote": "Düzenlenmiş üretim revizyonu 1. Kayıtlı gerçek model yanıtından editoryal olarak hazırlanmıştır; yeni sağlayıcı çağrısı veya gerçek video kabulü değildir.",
+    "continuityNotes": "Deniz 30 aylık; kısa koyu kahverengi saç, açık mavi uzun kollu düz üst, lacivert pantolon, beyaz çorap. Anne krem uzun kollu üst, koyu gri pantolon; Deniz’in başlangıç görüş alanı dışında, arka sağda, aynı sabit yerde ve kadrajda. Açık bej halı, açık meşe zemin, sol pencereden yumuşak gün ışığı. Kamera sabit geniş açı, kesintisiz aynı eksen; yüz, eller, tüm blok yapısı ve anne görünür. Sol önde hasır sepet; ortada mavi ve sarı taban küpleri, kırmızı kiriş, yeşil küp ve üçgen çatı; sağda turuncu silindir. Klip sınırlarında nesne konumları, eldeki parça, bakış ve el pozisyonu son kareden aynen devralınır. Yeni kişi, oyuncak, sesli uyaran veya isim çağrısı eklenmez.",
+    "visualSuggestions": "Düzenlenmiş görünüm kilidi: gerçekçi doğal hareket, aynı yüzler/kıyafetler/ışık/oda/kamera. Kıyafetlerde desen veya yazı yok. Blokların boyut ve rengi sahneler arasında değişmez. Üçgen çatı yeşil küp üzerinde, kırmızı kiriş iki tabanın üzerinde. Çekim ekseni değişmez; yakın plan kesmesi, ağır çekim, döngü ve statik bekleme ile süre doldurulmaz.",
+    "clips": [
+      {
+        "id": "draft-start-1",
+        "sceneId": "start",
+        "orderInScene": 1,
+        "targetDurationS": 7.445,
+        "plannedAction": "Deniz sepetten büyük mavi küpü alır ve halının ortasına düz yüzü alta gelecek şekilde yerleştirir.",
+        "initialState": "Deniz halıda oturur; boş yapı alanı ortada, sepet sol önde; iki eli boştur.",
+        "finalState": "Mavi küp merkez solda durur; Deniz’in elleri serbesttir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz sepetten büyük mavi küpü alır ve halının ortasına düz yüzü alta gelecek şekilde yerleştirir. Başlangıç: Deniz halıda oturur; boş yapı alanı ortada, sepet sol önde; iki eli boştur. Bitiş: Mavi küp merkez solda durur; Deniz’in elleri serbesttir. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-start-2",
+        "sceneId": "start",
+        "orderInScene": 2,
+        "targetDurationS": 7.445,
+        "plannedAction": "Deniz sarı küpü seçip mavi küpün sağına, aralarında kırmızı kirişin geçebileceği bir boşluk bırakarak koyar.",
+        "initialState": "Mavi küp merkez soldadır; Deniz’in elleri serbesttir.",
+        "finalState": "Mavi ve sarı küpler aynı hizada iki tabandır; eller serbesttir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz sarı küpü seçip mavi küpün sağına, aralarında kırmızı kirişin geçebileceği bir boşluk bırakarak koyar. Başlangıç: Mavi küp merkez soldadır; Deniz’in elleri serbesttir. Bitiş: Mavi ve sarı küpler aynı hizada iki tabandır; eller serbesttir. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-start-3",
+        "sceneId": "start",
+        "orderInScene": 3,
+        "targetDurationS": 7.445,
+        "plannedAction": "Deniz uzun kırmızı kirişi iki eliyle tutar, tabanlar arasına uzatıp iki ucunu tabanların üzerine indirir.",
+        "initialState": "İki taban aynı hizada, araları boştur; eller serbesttir.",
+        "finalState": "Kırmızı kiriş iki tabanı birleştirir; ortada açık bir kemer vardır; eller serbesttir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz uzun kırmızı kirişi iki eliyle tutar, tabanlar arasına uzatıp iki ucunu tabanların üzerine indirir. Başlangıç: İki taban aynı hizada, araları boştur; eller serbesttir. Bitiş: Kırmızı kiriş iki tabanı birleştirir; ortada açık bir kemer vardır; eller serbesttir. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-start-4",
+        "sceneId": "start",
+        "orderInScene": 4,
+        "targetDurationS": 7.445,
+        "plannedAction": "Deniz yeşil küpü sepetten alır, sol eliyle kirişi sabitlerken sağ eliyle kirişi ortalayarak üzerine yerleştirir.",
+        "initialState": "Kırmızı kiriş iki tabanın üzerinde, ortada açık kemer; eller serbesttir.",
+        "finalState": "Yeşil küp kırmızı kirişin tam ortasındadır; tabanlar kaymamıştır; eller serbesttir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz yeşil küpü sepetten alır, sol eliyle kirişi sabitlerken sağ eliyle kirişi ortalayarak üzerine yerleştirir. Başlangıç: Kırmızı kiriş iki tabanın üzerinde, ortada açık kemer; eller serbesttir. Bitiş: Yeşil küp kırmızı kirişin tam ortasındadır; tabanlar kaymamıştır; eller serbesttir. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-start-5",
+        "sceneId": "start",
+        "orderInScene": 5,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz üçgen çatı parçasını geniş tabanı alta gelecek biçimde çevirir ve yeşil küpün üstüne yerleştirir.",
+        "initialState": "Yeşil küp kırmızı kirişin ortasında; eller serbesttir.",
+        "finalState": "Üçgen çatı yeşil küpün üzerindedir; kemer açık kalır; eller serbesttir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz üçgen çatı parçasını geniş tabanı alta gelecek biçimde çevirir ve yeşil küpün üstüne yerleştirir. Başlangıç: Yeşil küp kırmızı kirişin ortasında; eller serbesttir. Bitiş: Üçgen çatı yeşil küpün üzerindedir; kemer açık kalır; eller serbesttir. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-start-6",
+        "sceneId": "start",
+        "orderInScene": 6,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz turuncu silindiri alır, yapının önündeki boş halıda bir elinden öbürüne kısa mesafede yuvarlayıp durdurur; yapıya çarpmaz.",
+        "initialState": "Çatılı kemer ortadadır; turuncu silindir sepetin içindedir.",
+        "finalState": "Turuncu silindir Deniz’in sol avucunda; yapı değişmemiştir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz turuncu silindiri alır, yapının önündeki boş halıda bir elinden öbürüne kısa mesafede yuvarlayıp durdurur; yapıya çarpmaz. Başlangıç: Çatılı kemer ortadadır; turuncu silindir sepetin içindedir. Bitiş: Turuncu silindir Deniz’in sol avucunda; yapı değişmemiştir. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-start-7",
+        "sceneId": "start",
+        "orderInScene": 7,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz silindiri yapının sağındaki boş halıya yatay koyar, yuvarlanmayacak şekilde düz yüzünü dengeleyip elini çeker.",
+        "initialState": "Turuncu silindir sol avuçtadır; yapı değişmemiştir.",
+        "finalState": "Turuncu silindir sağ kenarda sabittir; eller boştur.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz silindiri yapının sağındaki boş halıya yatay koyar, yuvarlanmayacak şekilde düz yüzünü dengeleyip elini çeker. Başlangıç: Turuncu silindir sol avuçtadır; yapı değişmemiştir. Bitiş: Turuncu silindir sağ kenarda sabittir; eller boştur. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-start-8",
+        "sceneId": "start",
+        "orderInScene": 8,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz sepet içindeki uzun doğal ahşap levha ile yuvarlak diski ayırır, levhayı sepetin önüne ve diski yanına bırakır.",
+        "initialState": "Silindir sağdadır; sepet sol önde; eller boştur.",
+        "finalState": "Levha ve disk sol önde ayrı durur; yapı ve silindir yerindedir; eller boştur.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz sepet içindeki uzun doğal ahşap levha ile yuvarlak diski ayırır, levhayı sepetin önüne ve diski yanına bırakır. Başlangıç: Silindir sağdadır; sepet sol önde; eller boştur. Bitiş: Levha ve disk sol önde ayrı durur; yapı ve silindir yerindedir; eller boştur. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-start-9",
+        "sceneId": "start",
+        "orderInScene": 9,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz sepetten küçük mor küpü sağ eline alır, yapının sol tabanına yaklaştırır; başı ve bakışı bloklardadır.",
+        "initialState": "Levha ve disk sol önde, yapı ortada, silindir sağdadır; eller boştur.",
+        "finalState": "Mor küp sağ elde sol tabana yakın tutulur; sol el halıda, baş bloklara dönüktür.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz sepetten küçük mor küpü sağ eline alır, yapının sol tabanına yaklaştırır; başı ve bakışı bloklardadır. Başlangıç: Levha ve disk sol önde, yapı ortada, silindir sağdadır; eller boştur. Bitiş: Mor küp sağ elde sol tabana yakın tutulur; sol el halıda, baş bloklara dönüktür. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-alternative_1-1",
+        "sceneId": "alternative_1",
+        "orderInScene": 1,
+        "targetDurationS": 6,
+        "plannedAction": "İlk 0–2 sn anne yalnız bir kez Deniz der; Deniz bu sırada oyuna bakar. Çağrı bittikten sonra, 2–6 sn içinde mor küpü elinde tutarak başını ve üst gövdesini arka sağdaki annesine çevirir.",
+        "initialState": "Mor küp sağ elde sol tabana yakın; sol el halıda, baş bloklara dönük; anne arka sağdadır.",
+        "finalState": "Deniz annesine dönüktür; mor küp sağ elinde, sol el halıda; yapı ve tüm parçalar yerindedir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: İlk 0–2 sn anne yalnız bir kez Deniz der; Deniz bu sırada oyuna bakar. Çağrı bittikten sonra, 2–6 sn içinde mor küpü elinde tutarak başını ve üst gövdesini arka sağdaki annesine çevirir. Başlangıç: Mor küp sağ elde sol tabana yakın; sol el halıda, baş bloklara dönük; anne arka sağdadır. Bitiş: Deniz annesine dönüktür; mor küp sağ elinde, sol el halıda; yapı ve tüm parçalar yerindedir. Ortak görünüm kilidine uy; bu klip 6 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "0–2 sn: anne doğal tek çağrıyla 'Deniz' der; çağrı tam 2. saniyede biter. 2. saniyeden klip sonuna ve sonraki gözlem klibinde ikinci çağrı, anlatıcı, müzik veya ek uyaran yoktur."
+      },
+      {
+        "id": "draft-alternative_1-2",
+        "sceneId": "alternative_1",
+        "orderInScene": 2,
+        "targetDurationS": 6,
+        "plannedAction": "Deniz tek çağrıdan sonra annesinin yüzüne bakarak yönelmesini tamamlar; anne sessiz ve sabittir. Bu 6 sn önceki klibin son 4 sn’siyle 10 sn gözlemi tamamlar; oyuncağa geri dönüş henüz başlamaz.",
+        "initialState": "Deniz annesine dönük; mor küp sağ elinde, sol el halıdadır.",
+        "finalState": "Deniz hâlâ annesine dönüktür; mor küp sağ elde, sol el halıda; nesneler değişmemiştir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz tek çağrıdan sonra annesinin yüzüne bakarak yönelmesini tamamlar; anne sessiz ve sabittir. Bu 6 sn önceki klibin son 4 sn’siyle 10 sn gözlemi tamamlar; oyuncağa geri dönüş henüz başlamaz. Başlangıç: Deniz annesine dönük; mor küp sağ elinde, sol el halıdadır. Bitiş: Deniz hâlâ annesine dönüktür; mor küp sağ elde, sol el halıda; nesneler değişmemiştir. Ortak görünüm kilidine uy; bu klip 6 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_1-1",
+        "sceneId": "ending_1",
+        "orderInScene": 1,
+        "targetDurationS": 7.445,
+        "plannedAction": "Gözlem penceresi bittikten sonra Deniz başını ve üst gövdesini anneden bloklara geri çevirir; sağ elindeki mor küpü düşürmeden sol tabana yaklaştırır.",
+        "initialState": "Deniz hâlâ annesine dönüktür; mor küp sağ elde, sol el halıda; nesneler yerindedir.",
+        "finalState": "Baş ve bakış yeniden bloklarda; mor küp sağ elde, sol el halıdadır.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Gözlem penceresi bittikten sonra Deniz başını ve üst gövdesini anneden bloklara geri çevirir; sağ elindeki mor küpü düşürmeden sol tabana yaklaştırır. Başlangıç: Deniz hâlâ annesine dönüktür; mor küp sağ elde, sol el halıda; nesneler yerindedir. Bitiş: Baş ve bakış yeniden bloklarda; mor küp sağ elde, sol el halıdadır. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_1-2",
+        "sceneId": "ending_1",
+        "orderInScene": 2,
+        "targetDurationS": 7.445,
+        "plannedAction": "Deniz mor küpü kemerin sol girişinin yanına indirir ve tabana değdirmeden ayrı bir işaret taşı gibi yerleştirip elini çeker.",
+        "initialState": "Baş ve bakış yeniden bloklarda; mor küp sağ elde, sol el halıdadır.",
+        "finalState": "Mor küp kemer girişinin solunda, eller boştur; kemer ve çatı sabittir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz mor küpü kemerin sol girişinin yanına indirir ve tabana değdirmeden ayrı bir işaret taşı gibi yerleştirip elini çeker. Başlangıç: Baş ve bakış yeniden bloklarda; mor küp sağ elde, sol el halıdadır. Bitiş: Mor küp kemer girişinin solunda, eller boştur; kemer ve çatı sabittir. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_1-3",
+        "sceneId": "ending_1",
+        "orderInScene": 3,
+        "targetDurationS": 7.445,
+        "plannedAction": "Deniz doğal ahşap levhayı iki eliyle kaldırır, bir ucunu halıya bir ucunu sağ sarı tabanın yan kenarına dayayarak alçak rampa kurar.",
+        "initialState": "Mor küp girişin solunda; levha ve disk sol önde; eller boştur.",
+        "finalState": "Rampa yapının sağ yanına dayanır; disk hâlâ sol önde; eller boştur.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz doğal ahşap levhayı iki eliyle kaldırır, bir ucunu halıya bir ucunu sağ sarı tabanın yan kenarına dayayarak alçak rampa kurar. Başlangıç: Mor küp girişin solunda; levha ve disk sol önde; eller boştur. Bitiş: Rampa yapının sağ yanına dayanır; disk hâlâ sol önde; eller boştur. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_1-4",
+        "sceneId": "ending_1",
+        "orderInScene": 4,
+        "targetDurationS": 7.445,
+        "plannedAction": "Deniz diski alır, rampanın üstüne dik koyar; bir eliyle diski tutarken öbür avucunu rampanın alt ucuna getirir.",
+        "initialState": "Rampa sağ yanda, disk sol önde; eller boştur.",
+        "finalState": "Disk rampanın üstünde sağ elde tutulur; sol avuç alt uçta hazırdır.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz diski alır, rampanın üstüne dik koyar; bir eliyle diski tutarken öbür avucunu rampanın alt ucuna getirir. Başlangıç: Rampa sağ yanda, disk sol önde; eller boştur. Bitiş: Disk rampanın üstünde sağ elde tutulur; sol avuç alt uçta hazırdır. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_1-5",
+        "sceneId": "ending_1",
+        "orderInScene": 5,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz diski rampadan kısa mesafe yuvarlar, alt uçta sol avucuyla yakalar; disk yapıya veya silindire çarpmaz.",
+        "initialState": "Disk sağ elle rampanın üstünde tutulur; sol avuç alt uçta hazırdır.",
+        "finalState": "Disk sol avuçtadır; rampa ve blok yapısı kaymamıştır.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz diski rampadan kısa mesafe yuvarlar, alt uçta sol avucuyla yakalar; disk yapıya veya silindire çarpmaz. Başlangıç: Disk sağ elle rampanın üstünde tutulur; sol avuç alt uçta hazırdır. Bitiş: Disk sol avuçtadır; rampa ve blok yapısı kaymamıştır. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_1-6",
+        "sceneId": "ending_1",
+        "orderInScene": 6,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz diski sol avucundan sepetin boş bölmesine götürüp düz olarak bırakır ve elini geri çeker.",
+        "initialState": "Disk sol avuçtadır; rampa sağda, sepet sol öndedir.",
+        "finalState": "Disk sepetin içindedir; iki el serbest, yapı ve rampa sabittir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz diski sol avucundan sepetin boş bölmesine götürüp düz olarak bırakır ve elini geri çeker. Başlangıç: Disk sol avuçtadır; rampa sağda, sepet sol öndedir. Bitiş: Disk sepetin içindedir; iki el serbest, yapı ve rampa sabittir. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_1-7",
+        "sceneId": "ending_1",
+        "orderInScene": 7,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz yalnız boş ön köşedeki halı kıvrımını avucuyla düzeltir; tabanların altındaki halıyı çekmez ve yapıya dokunmaz.",
+        "initialState": "Disk sepette; yapı ortada ve rampa sağda; halının boş ön köşesi hafif kıvrılmıştır.",
+        "finalState": "Boş ön köşe düzdür; yapı, mor küp ve rampa konumları değişmemiştir; eller serbesttir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz yalnız boş ön köşedeki halı kıvrımını avucuyla düzeltir; tabanların altındaki halıyı çekmez ve yapıya dokunmaz. Başlangıç: Disk sepette; yapı ortada ve rampa sağda; halının boş ön köşesi hafif kıvrılmıştır. Bitiş: Boş ön köşe düzdür; yapı, mor küp ve rampa konumları değişmemiştir; eller serbesttir. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_1-8",
+        "sceneId": "ending_1",
+        "orderInScene": 8,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz işaret parmağıyla halı üzerinde rampanın altından kemerin açık girişine kadar bir yol çizer gibi iz sürer; parçalara dokunmaz.",
+        "initialState": "Halının ön köşesi düz; yapı ve rampa sabit; eller serbesttir.",
+        "finalState": "Sağ işaret parmağı kemerin önünde, sol el dizde; kemer açık ve parçalar sabittir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz işaret parmağıyla halı üzerinde rampanın altından kemerin açık girişine kadar bir yol çizer gibi iz sürer; parçalara dokunmaz. Başlangıç: Halının ön köşesi düz; yapı ve rampa sabit; eller serbesttir. Bitiş: Sağ işaret parmağı kemerin önünde, sol el dizde; kemer açık ve parçalar sabittir. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_1-9",
+        "sceneId": "ending_1",
+        "orderInScene": 9,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz sağ elini geri çekip sepetteki kullanılmayan iki küçük parçayı boylarına göre yan yana dizer; mevcut yapıyı değiştirmez.",
+        "initialState": "Sağ parmak kemerin önünde, sol el dizde; disk sepettedir.",
+        "finalState": "Sepetteki iki parça yan yanadır; Deniz’in elleri dizlerine döner; yapı, mor küp, rampa ve silindir yerindedir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz sağ elini geri çekip sepetteki kullanılmayan iki küçük parçayı boylarına göre yan yana dizer; mevcut yapıyı değiştirmez. Başlangıç: Sağ parmak kemerin önünde, sol el dizde; disk sepettedir. Bitiş: Sepetteki iki parça yan yanadır; Deniz’in elleri dizlerine döner; yapı, mor küp, rampa ve silindir yerindedir. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_1-10",
+        "sceneId": "ending_1",
+        "orderInScene": 10,
+        "targetDurationS": 4,
+        "plannedAction": "Deniz bitmiş kemer ve rampaya son kez bakıp ellerini dizlerinde dinlendirerek oyun bölümünü kapatır; anne aynı yerde sessizdir.",
+        "initialState": "Eller dizlerde; yapı, mor küp, rampa ve silindir son konumlarındadır.",
+        "finalState": "Deniz bloklara bakar, eller dizlerde; tamamlanmış yapı ve oda son karede aynı konumda kalır.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz bitmiş kemer ve rampaya son kez bakıp ellerini dizlerinde dinlendirerek oyun bölümünü kapatır; anne aynı yerde sessizdir. Başlangıç: Eller dizlerde; yapı, mor küp, rampa ve silindir son konumlarındadır. Bitiş: Deniz bloklara bakar, eller dizlerde; tamamlanmış yapı ve oda son karede aynı konumda kalır. Ortak görünüm kilidine uy; bu klip 4 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-alternative_2-1",
+        "sceneId": "alternative_2",
+        "orderInScene": 1,
+        "targetDurationS": 6,
+        "plannedAction": "İlk 0–2 sn anne yalnız bir kez Deniz der. Deniz çağrı sırasında ve bittikten sonra başını/bakışını annesine çevirmeden mor küpün yüzünü parmağıyla inceler; küpü bırakmaz.",
+        "initialState": "Mor küp sağ elde sol tabana yakın; sol el halıda, baş bloklara dönük; anne arka sağdadır.",
+        "finalState": "Baş ve bakış bloklarda; mor küp sağ elde sol tabana yakın, sol el halıda; yapı değişmemiştir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: İlk 0–2 sn anne yalnız bir kez Deniz der. Deniz çağrı sırasında ve bittikten sonra başını/bakışını annesine çevirmeden mor küpün yüzünü parmağıyla inceler; küpü bırakmaz. Başlangıç: Mor küp sağ elde sol tabana yakın; sol el halıda, baş bloklara dönük; anne arka sağdadır. Bitiş: Baş ve bakış bloklarda; mor küp sağ elde sol tabana yakın, sol el halıda; yapı değişmemiştir. Ortak görünüm kilidine uy; bu klip 6 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "0–2 sn: anne doğal tek çağrıyla 'Deniz' der; çağrı tam 2. saniyede biter. 2. saniyeden klip sonuna ve sonraki gözlem klibinde ikinci çağrı, anlatıcı, müzik veya ek uyaran yoktur."
+      },
+      {
+        "id": "draft-alternative_2-2",
+        "sceneId": "alternative_2",
+        "orderInScene": 2,
+        "targetDurationS": 6,
+        "plannedAction": "Deniz mor küpü sağ avucunda çevirerek düz yüzünü tabana paralel hale getirir; annesine yönelmez. Önceki klibin çağrı sonrası 4 sn’siyle birlikte 10 sn gözlem boyunca ikinci çağrı veya uyaran yoktur.",
+        "initialState": "Baş ve bakış bloklarda; mor küp sağ elde, sol el halıdadır.",
+        "finalState": "Baş bloklarda; mor küp sağ elde düz yüzü aşağı, sol el halıda; nesneler değişmemiştir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz mor küpü sağ avucunda çevirerek düz yüzünü tabana paralel hale getirir; annesine yönelmez. Önceki klibin çağrı sonrası 4 sn’siyle birlikte 10 sn gözlem boyunca ikinci çağrı veya uyaran yoktur. Başlangıç: Baş ve bakış bloklarda; mor küp sağ elde, sol el halıdadır. Bitiş: Baş bloklarda; mor küp sağ elde düz yüzü aşağı, sol el halıda; nesneler değişmemiştir. Ortak görünüm kilidine uy; bu klip 6 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_2-1",
+        "sceneId": "ending_2",
+        "orderInScene": 1,
+        "targetDurationS": 7.445,
+        "plannedAction": "Gözlem penceresi bittikten sonra Deniz mor küpü sol tabanın yanındaki boş yere yaklaştırır, yerleştireceği alanı gözleriyle kontrol eder; başı bloklarda kalır.",
+        "initialState": "Baş bloklarda; mor küp sağ elde düz yüzü aşağı, sol el halıda; nesneler yerindedir.",
+        "finalState": "Baş ve bakış yeniden bloklarda; mor küp sağ elde, sol el halıdadır.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Gözlem penceresi bittikten sonra Deniz mor küpü sol tabanın yanındaki boş yere yaklaştırır, yerleştireceği alanı gözleriyle kontrol eder; başı bloklarda kalır. Başlangıç: Baş bloklarda; mor küp sağ elde düz yüzü aşağı, sol el halıda; nesneler yerindedir. Bitiş: Baş ve bakış yeniden bloklarda; mor küp sağ elde, sol el halıdadır. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_2-2",
+        "sceneId": "ending_2",
+        "orderInScene": 2,
+        "targetDurationS": 7.445,
+        "plannedAction": "Deniz mor küpü kemerin sol girişinin yanına indirir ve tabana değdirmeden ayrı bir işaret taşı gibi yerleştirip elini çeker.",
+        "initialState": "Baş ve bakış yeniden bloklarda; mor küp sağ elde, sol el halıdadır.",
+        "finalState": "Mor küp kemer girişinin solunda, eller boştur; kemer ve çatı sabittir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz mor küpü kemerin sol girişinin yanına indirir ve tabana değdirmeden ayrı bir işaret taşı gibi yerleştirip elini çeker. Başlangıç: Baş ve bakış yeniden bloklarda; mor küp sağ elde, sol el halıdadır. Bitiş: Mor küp kemer girişinin solunda, eller boştur; kemer ve çatı sabittir. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_2-3",
+        "sceneId": "ending_2",
+        "orderInScene": 3,
+        "targetDurationS": 7.445,
+        "plannedAction": "Deniz doğal ahşap levhayı iki eliyle kaldırır, bir ucunu halıya bir ucunu sağ sarı tabanın yan kenarına dayayarak alçak rampa kurar.",
+        "initialState": "Mor küp girişin solunda; levha ve disk sol önde; eller boştur.",
+        "finalState": "Rampa yapının sağ yanına dayanır; disk hâlâ sol önde; eller boştur.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz doğal ahşap levhayı iki eliyle kaldırır, bir ucunu halıya bir ucunu sağ sarı tabanın yan kenarına dayayarak alçak rampa kurar. Başlangıç: Mor küp girişin solunda; levha ve disk sol önde; eller boştur. Bitiş: Rampa yapının sağ yanına dayanır; disk hâlâ sol önde; eller boştur. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_2-4",
+        "sceneId": "ending_2",
+        "orderInScene": 4,
+        "targetDurationS": 7.445,
+        "plannedAction": "Deniz diski alır, rampanın üstüne dik koyar; bir eliyle diski tutarken öbür avucunu rampanın alt ucuna getirir.",
+        "initialState": "Rampa sağ yanda, disk sol önde; eller boştur.",
+        "finalState": "Disk rampanın üstünde sağ elde tutulur; sol avuç alt uçta hazırdır.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz diski alır, rampanın üstüne dik koyar; bir eliyle diski tutarken öbür avucunu rampanın alt ucuna getirir. Başlangıç: Rampa sağ yanda, disk sol önde; eller boştur. Bitiş: Disk rampanın üstünde sağ elde tutulur; sol avuç alt uçta hazırdır. Ortak görünüm kilidine uy; bu klip 7.445 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_2-5",
+        "sceneId": "ending_2",
+        "orderInScene": 5,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz diski rampadan kısa mesafe yuvarlar, alt uçta sol avucuyla yakalar; disk yapıya veya silindire çarpmaz.",
+        "initialState": "Disk sağ elle rampanın üstünde tutulur; sol avuç alt uçta hazırdır.",
+        "finalState": "Disk sol avuçtadır; rampa ve blok yapısı kaymamıştır.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz diski rampadan kısa mesafe yuvarlar, alt uçta sol avucuyla yakalar; disk yapıya veya silindire çarpmaz. Başlangıç: Disk sağ elle rampanın üstünde tutulur; sol avuç alt uçta hazırdır. Bitiş: Disk sol avuçtadır; rampa ve blok yapısı kaymamıştır. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_2-6",
+        "sceneId": "ending_2",
+        "orderInScene": 6,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz diski sol avucundan sepetin boş bölmesine götürüp düz olarak bırakır ve elini geri çeker.",
+        "initialState": "Disk sol avuçtadır; rampa sağda, sepet sol öndedir.",
+        "finalState": "Disk sepetin içindedir; iki el serbest, yapı ve rampa sabittir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz diski sol avucundan sepetin boş bölmesine götürüp düz olarak bırakır ve elini geri çeker. Başlangıç: Disk sol avuçtadır; rampa sağda, sepet sol öndedir. Bitiş: Disk sepetin içindedir; iki el serbest, yapı ve rampa sabittir. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_2-7",
+        "sceneId": "ending_2",
+        "orderInScene": 7,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz yalnız boş ön köşedeki halı kıvrımını avucuyla düzeltir; tabanların altındaki halıyı çekmez ve yapıya dokunmaz.",
+        "initialState": "Disk sepette; yapı ortada ve rampa sağda; halının boş ön köşesi hafif kıvrılmıştır.",
+        "finalState": "Boş ön köşe düzdür; yapı, mor küp ve rampa konumları değişmemiştir; eller serbesttir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz yalnız boş ön köşedeki halı kıvrımını avucuyla düzeltir; tabanların altındaki halıyı çekmez ve yapıya dokunmaz. Başlangıç: Disk sepette; yapı ortada ve rampa sağda; halının boş ön köşesi hafif kıvrılmıştır. Bitiş: Boş ön köşe düzdür; yapı, mor küp ve rampa konumları değişmemiştir; eller serbesttir. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_2-8",
+        "sceneId": "ending_2",
+        "orderInScene": 8,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz işaret parmağıyla halı üzerinde rampanın altından kemerin açık girişine kadar bir yol çizer gibi iz sürer; parçalara dokunmaz.",
+        "initialState": "Halının ön köşesi düz; yapı ve rampa sabit; eller serbesttir.",
+        "finalState": "Sağ işaret parmağı kemerin önünde, sol el dizde; kemer açık ve parçalar sabittir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz işaret parmağıyla halı üzerinde rampanın altından kemerin açık girişine kadar bir yol çizer gibi iz sürer; parçalara dokunmaz. Başlangıç: Halının ön köşesi düz; yapı ve rampa sabit; eller serbesttir. Bitiş: Sağ işaret parmağı kemerin önünde, sol el dizde; kemer açık ve parçalar sabittir. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_2-9",
+        "sceneId": "ending_2",
+        "orderInScene": 9,
+        "targetDurationS": 7.444,
+        "plannedAction": "Deniz sağ elini geri çekip sepetteki kullanılmayan iki küçük parçayı boylarına göre yan yana dizer; mevcut yapıyı değiştirmez.",
+        "initialState": "Sağ parmak kemerin önünde, sol el dizde; disk sepettedir.",
+        "finalState": "Sepetteki iki parça yan yanadır; Deniz’in elleri dizlerine döner; yapı, mor küp, rampa ve silindir yerindedir.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz sağ elini geri çekip sepetteki kullanılmayan iki küçük parçayı boylarına göre yan yana dizer; mevcut yapıyı değiştirmez. Başlangıç: Sağ parmak kemerin önünde, sol el dizde; disk sepettedir. Bitiş: Sepetteki iki parça yan yanadır; Deniz’in elleri dizlerine döner; yapı, mor küp, rampa ve silindir yerindedir. Ortak görünüm kilidine uy; bu klip 7.444 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      },
+      {
+        "id": "draft-ending_2-10",
+        "sceneId": "ending_2",
+        "orderInScene": 10,
+        "targetDurationS": 4,
+        "plannedAction": "Deniz bitmiş kemer ve rampaya son kez bakıp ellerini dizlerinde dinlendirerek oyun bölümünü kapatır; anne aynı yerde sessizdir.",
+        "initialState": "Eller dizlerde; yapı, mor küp, rampa ve silindir son konumlarındadır.",
+        "finalState": "Deniz bloklara bakar, eller dizlerde; tamamlanmış yapı ve oda son karede aynı konumda kalır.",
+        "productionPrompt": "Düzenlenmiş görsel üretim: Deniz bitmiş kemer ve rampaya son kez bakıp ellerini dizlerinde dinlendirerek oyun bölümünü kapatır; anne aynı yerde sessizdir. Başlangıç: Eller dizlerde; yapı, mor küp, rampa ve silindir son konumlarındadır. Bitiş: Deniz bloklara bakar, eller dizlerde; tamamlanmış yapı ve oda son karede aynı konumda kalır. Ortak görünüm kilidine uy; bu klip 4 sn. Görsel hareketi doğal hızda, komşu klipte aynı nesne ve el konumlarıyla sürdür.",
+        "voiceoverInstructions": "İsim çağrısı, anlatıcı, müzik, yeni yönerge veya ek sesli uyaran yok. Anne sessizdir; bu klipte ses olayı planlanmamıştır."
+      }
+    ],
+    "ageGroup": {
+      "contractVersion": "1.0",
+      "id": "24_36"
+    },
+    "durationBudget": {
+      "scenes": [
+        {
+          "sceneId": "start",
+          "targetDurationS": 67,
+          "clipCount": 9
+        },
+        {
+          "sceneId": "alternative_1",
+          "targetDurationS": 12,
+          "clipCount": 2
+        },
+        {
+          "sceneId": "ending_1",
+          "targetDurationS": 71,
+          "clipCount": 10
+        },
+        {
+          "sceneId": "alternative_2",
+          "targetDurationS": 12,
+          "clipCount": 2
+        },
+        {
+          "sceneId": "ending_2",
+          "targetDurationS": 71,
+          "clipCount": 10
+        }
+      ],
+      "paths": [
+        {
+          "sceneIds": [
+            "start",
+            "alternative_1",
+            "ending_1"
+          ],
+          "targetDurationS": 150,
+          "clipCount": 21
+        },
+        {
+          "sceneIds": [
+            "start",
+            "alternative_2",
+            "ending_2"
+          ],
+          "targetDurationS": 150,
+          "clipCount": 21
+        }
+      ]
+    },
+    "d01CallTiming": [
+      {
+        "clipId": "draft-alternative_1-1",
+        "callEndS": 2
+      },
+      {
+        "clipId": "draft-alternative_2-1",
+        "callEndS": 2
+      }
+    ]
+  },
+  "matchingExpectation": {
+    "common": {
+      "category": "common",
+      "clipCount": 9
+    },
+    "typical": {
+      "category": "toward_mother",
+      "clipCount": 12
+    },
+    "atypical": {
+      "category": "continue_playing",
+      "clipCount": 12
+    },
+    "catalogCompatible": false,
+    "reason": "Existing catalog has common=1 and each branch=2; duration/appearance/event continuity is unverified."
+  }
+}

@@ -1,0 +1,161 @@
+{
+  "structure": "branched",
+  "eventStructureVersion": "1.0",
+  "commonBehaviorIds": [
+    "D01"
+  ],
+  "commonStart": "Ada masada halkaları dizer; baba arka solda görünür, Ada babaya bakmamaktadır.",
+  "commonEvents": [
+    {
+      "id": "setup",
+      "title": "setup",
+      "description": "Ada sarı üstle masada oturur; baba arka solda kadrajda, başlangıç görüş alanı dışındadır.",
+      "eventPhase": "preparation",
+      "behaviorIds": [
+        "D01"
+      ]
+    },
+    {
+      "id": "rings",
+      "title": "rings",
+      "description": "Ada kırmızı ve mavi halkaları ayrı ayrı masaya dizer.",
+      "eventPhase": "play",
+      "behaviorIds": [
+        "D01"
+      ]
+    }
+  ],
+  "closingEvents": [
+    {
+      "id": "shared_close",
+      "title": "shared_close",
+      "description": "Ada ellerini masanın kenarında dinlendirir; baba yeni ses çıkarmaz.",
+      "eventPhase": "closure",
+      "behaviorIds": [
+        "D01"
+      ]
+    }
+  ],
+  "alternatives": [
+    {
+      "title": "Baş yönelmesi",
+      "continuation": "Baba doğal sesle bir kez \"Ada\" der; başka uyaran vermez. Ada başını ve bakışını babaya çevirir. Ada yeniden halkalara bakıp kırmızı halkayı mavi halkanın yanına koyar.",
+      "ending": "Ada ellerini masanın kenarında dinlendirir; baba yeni ses çıkarmaz.",
+      "behaviorIds": [
+        "D01"
+      ],
+      "events": [
+        {
+          "id": "call_head",
+          "title": "call_head",
+          "description": "Baba doğal sesle bir kez \"Ada\" der; başka uyaran vermez.",
+          "eventPhase": "name_call",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "turn_head",
+          "title": "turn_head",
+          "description": "Ada başını ve bakışını babaya çevirir.",
+          "eventPhase": "response_observation",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "continue_head",
+          "title": "continue_head",
+          "description": "Ada yeniden halkalara bakıp kırmızı halkayı mavi halkanın yanına koyar.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Yönelmeme",
+      "continuation": "Baba doğal sesle bir kez \"Ada\" der; başka uyaran vermez. Ada babaya yönelmeden halkalara bakar. Ada mavi halkayı incelemeyi sürdürür; ek uyaran yoktur. Ada mavi halkayı masanın ortasına yerleştirir.",
+      "ending": "Ada ellerini masanın kenarında dinlendirir; baba yeni ses çıkarmaz.",
+      "behaviorIds": [
+        "D01"
+      ],
+      "events": [
+        {
+          "id": "call_stay",
+          "title": "call_stay",
+          "description": "Baba doğal sesle bir kez \"Ada\" der; başka uyaran vermez.",
+          "eventPhase": "name_call",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "stay_rings",
+          "title": "stay_rings",
+          "description": "Ada babaya yönelmeden halkalara bakar.",
+          "eventPhase": "response_observation",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "observe_stay",
+          "title": "observe_stay",
+          "description": "Ada mavi halkayı incelemeyi sürdürür; ek uyaran yoktur.",
+          "eventPhase": "response_observation",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "continue_stay",
+          "title": "continue_stay",
+          "description": "Ada mavi halkayı masanın ortasına yerleştirir.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Yalnız bakış yönelmesi",
+      "continuation": "Baba doğal sesle bir kez \"Ada\" der; başka uyaran vermez. Ada başını sabit tutarak bakışını babaya çevirir. Ada bakışını yeniden halkalara getirir ve ellerini indirir.",
+      "ending": "Ada ellerini masanın kenarında dinlendirir; baba yeni ses çıkarmaz.",
+      "behaviorIds": [
+        "D01"
+      ],
+      "events": [
+        {
+          "id": "call_look",
+          "title": "call_look",
+          "description": "Baba doğal sesle bir kez \"Ada\" der; başka uyaran vermez.",
+          "eventPhase": "name_call",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "look_back",
+          "title": "look_back",
+          "description": "Ada başını sabit tutarak bakışını babaya çevirir.",
+          "eventPhase": "response_observation",
+          "behaviorIds": [
+            "D01"
+          ]
+        },
+        {
+          "id": "continue_look",
+          "title": "continue_look",
+          "description": "Ada bakışını yeniden halkalara getirir ve ellerini indirir.",
+          "eventPhase": "continuation",
+          "behaviorIds": [
+            "D01"
+          ]
+        }
+      ]
+    }
+  ]
+}

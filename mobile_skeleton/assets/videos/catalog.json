@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "1.0",
+  "catalogId": "d01-library-20261120-v1",
+  "behaviorId": "D01",
+  "cardVersion": "0.2",
+  "sourceGraph": "assets/scenarios/d01_name_turning_graph.json",
+  "sourcePlan": "assets/scenarios/d01_name_turning_clip_plan.json",
+  "mappingSource": "Ekip onayı, 20 Kasım 2026: anneye yönelme → tipik; oyuna devam → atipik. Diğer kategori kaynak örnekteki adıyla korunur.",
+  "notice": "Kayıtlı sentetik videolar kategoriye göre eşlenir. Bu eşleme otomatik analiz sonucu değildir; yaş, ortam, video içeriği ve klipler arası süreklilik ayrıca incelenmelidir.",
+  "categories": [
+    {
+      "id": "common",
+      "label": "Ortak başlangıç",
+      "aliases": [],
+      "videos": [
+        {"assetPath": "assets/videos/d01_name_turning/20261024200425.mp4", "sha256": "6e5ea8ff3406992fd6cb67e1222480ee4e0e30859a7ff3a1eea521ebf5042bef"}
+      ]
+    },
+    {
+      "id": "toward_mother",
+      "label": "Anne yönüne dönme",
+      "aliases": ["Anne yönüne dönme", "Anneye yönelme", "Yönelme", "Çağrı ve yönelme", "A · Yönelme", "Tipik", "Tipik tepki", "typical"],
+      "videos": [
+        {"assetPath": "assets/videos/d01_name_turning/20261024200833.mp4", "sha256": "b6e12246983f8852f2cef4397b328ec9c0412294564a17212a4021a653eaf605"},
+        {"assetPath": "assets/videos/d01_name_turning/20261024204922.mp4", "sha256": "563bd5786f3d0794668656f9c084103546d9d0b9f5bd1a24f0d111dd5969b388"}
+      ]
+    },
+    {
+      "id": "continue_playing",
+      "label": "Oyuna devam",
+      "aliases": ["Oyuna devam", "Çağrı ve oyun", "B · Oyuna devam", "Atipik", "Atipik tepki", "atypical"],
+      "videos": [
+        {"assetPath": "assets/videos/d01_name_turning/20261024201633.mp4", "sha256": "f6d7e33e0f52744598428bdb8d00455a7ac5dc6818e2e24cc01230f0b6f52f9f"},
+        {"assetPath": "assets/videos/d01_name_turning/20261024202154.mp4", "sha256": "642d16b84bd4e74d4f54f2371a213b2e51e2c7f71b6f3ae95e7f0d1c60a4c637"}
+      ]
+    },
+    {
+      "id": "other_direction",
+      "label": "Başka yöne dönme",
+      "aliases": ["Başka yöne dönme"],
+      "videos": [
+        {"assetPath": "assets/videos/d01_name_turning/20261024202847.mp4", "sha256": "63da7fc42d30624da5d6a44f7334cf7adfd1f818f9af8694a22a80d3c4c15fa0"},
+        {"assetPath": "assets/videos/d01_name_turning/20261024203806.mp4", "sha256": "b507aa60ac6cb2986ea56414aaeeb7370c21c94c85c38aa51bfa67c5b1556a5b"}
+      ]
+    }
+  ]
+}

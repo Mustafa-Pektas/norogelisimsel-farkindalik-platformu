@@ -1,0 +1,9 @@
+# Seri üretim hattı. torch/torchaudio ayrıca (CPU ya da CUDA sürümü) kurulur:
+#   pip install torch==2.6.0 && pip install --no-deps torchaudio==2.6.0
+av
+numpy
+opencv-python
+faster-whisper
+speechbrain==1.0.3
+rapidocr-onnxruntime
+requests

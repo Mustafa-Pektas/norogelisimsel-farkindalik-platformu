@@ -1,0 +1,10 @@
+{"kimlik": "seri1_v1_babakiz",
+ "aciklama": "Denenmemiş atipik tarifler: D02, D05, D10; parça 3'te ikinci seslenme ve ikinci gülümseme denemesi",
+ "baslangic_gorseli": "baslangic_v3_baba_kiz.jpeg",
+ "cocuk_adi": "Deniz", "cocuk": "toddler girl", "zamir": "she", "yetiskin": "father", "yetiskin_rol": "baba",
+ "ses_tarifi": "a soft, warm, medium-low male voice speaking Turkish",
+ "hedef_oyuncak": "the red ball on the white shelf behind them",
+ "parcalar": [
+  [["D01","tipik"], ["D02","atipik"], ["D06","atipik"]],
+  [["D05","atipik"], ["D09","tipik"], ["D07","tipik"]],
+  [["D10","atipik"], ["D01","tipik"], ["D07","tipik"]]]}
