@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Neuro Awareness App</string>
+	<string>Nörogelişim</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -61,9 +61,19 @@
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Gelişimsel video analizi ve senaryo klipleri yüklemek için galeri erişimi gereklidir.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Onaylı gözlem videolarını cihaza kaydetmek için fotoğraf arşivi izni gereklidir.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Çocuk gelişimsel gözlem videosu kaydetmek için kamera erişimi gereklidir.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Video kaydı sırasında ses sinyallerini işlemek için mikrofon erişimi gereklidir.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>https</string>
+		<string>http</string>
+		<string>tel</string>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>
