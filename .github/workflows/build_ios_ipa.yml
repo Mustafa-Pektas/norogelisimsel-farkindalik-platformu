@@ -1,0 +1,63 @@
+name: Build iOS IPA (Physical Device · Unsigned)
+
+on:
+  workflow_dispatch: # GitHub web arayüzünden "Run workflow" butonuna basıldığında çalışır
+    inputs:
+      server_url:
+        description: 'Opsiyonel uzak HTTPS sunucu adresi (ör. https://api.alanadiniz.com)'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  build-ios-ipa:
+    name: Build Unsigned iOS IPA (ARM64)
+    runs-on: macos-latest
+
+    steps:
+      - name: Kodu Çek (Checkout)
+        uses: actions/checkout@v4
+
+      - name: Flutter Ortamını Hazırla
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: 'stable'
+          cache: true
+
+      - name: Flutter iOS Ön Belleğini Hazırla
+        working-directory: mobile_skeleton
+        run: |
+          flutter precache --ios
+          flutter pub get
+
+      - name: CocoaPods Bağımlılıklarını Senkronize Et
+        working-directory: mobile_skeleton/ios
+        run: pod install
+
+      - name: Fiziksel iPhone Release Derlemesi Al (--release --no-codesign)
+        working-directory: mobile_skeleton
+        env:
+          SERVER_URL: ${{ github.event.inputs.server_url }}
+        run: |
+          if [ -n "$SERVER_URL" ]; then
+            flutter build ios --release --no-codesign --dart-define="SCENARIO_SERVER_URL=$SERVER_URL"
+          else
+            flutter build ios --release --no-codesign
+          fi
+
+      - name: Standart Apple IPA Paketini Oluştur (Payload/Runner.app)
+        working-directory: mobile_skeleton
+        run: |
+          rm -rf build/ipa
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/Runner.app
+          cd build/ipa
+          zip -r -y Norogelisim-iOS-unsigned.ipa Payload
+          ls -lh Norogelisim-iOS-unsigned.ipa
+
+      - name: IPA Dosyasını GitHub Actions Çıktısı Olarak Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: norogelisim-ios-unsigned-ipa
+          path: mobile_skeleton/build/ipa/Norogelisim-iOS-unsigned.ipa
